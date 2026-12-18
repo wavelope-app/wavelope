@@ -202,7 +202,8 @@ bootstrap() {
 }
 
 # What the administrator sets up, each part again if it's missing: the route that keeps mail in,
-# and the accounts, each with a key in the Keychain (a new password for one without).
+# its limits raised, and the accounts, each with a key in the Keychain (a new password for
+# one without).
 configure() {
   local secret admin account domain response
   secret=$(keychain_get "$admin_service" admin@example.com) ||
@@ -226,6 +227,31 @@ configure() {
       "if":"is_local_domain(rcpt_domain)","then":"'"'local'"'"}},"else":"'"'nowhere'"'"}}}},
     "0"]]}')
   check "$response" "keeping mail in"
+  # Stalwart's limits are for a server on the internet, and a run of `script/stalwart test` makes
+  # about a thousand requests: 1,000 a minute from one who's signed in (429 then, for a run just
+  # after another), an account's 1,000 uploads (50 MB) an hour, and 25 messages an hour from one
+  # domain to one address (mail to friend@ never coming). Here, a hundred times as many. The
+  # largest upload stays 50 MB, as the session says, and anonymous requests stay limited.
+  response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[
+    ["x:Http/set",{"accountId":"'"$account"'","update":{"singleton":{
+      "rateLimitAuthenticated":{"count":100000,"period":60000}}}},"0"],
+    ["x:Jmap/set",{"accountId":"'"$account"'","update":{"singleton":{"maxUploadCount":100000,
+      "uploadQuota":5000000000}}},"1"]]}')
+  check "$response" "raising the request and upload limits"
+  local hourly
+  hourly=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:MtaInboundThrottle/get",
+    {"accountId":"'"$account"'"},"0"]]}' |
+    jq -c '[.methodResponses[0][1].list[] | select(.rate.period >= 3600000) |
+      {(.id): {"rate": {"count": 10000, "period": .rate.period}}}] | add // {}')
+  if [[ "$hourly" != "{}" ]]; then
+    response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:MtaInboundThrottle/set",
+      {"accountId":"'"$account"'","update":'"$hourly"'},"0"]]}')
+    check "$response" "raising the delivery limits"
+  fi
+  # What's set through JMAP applies once the settings are reloaded (or the server restarted).
+  response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Action/set",
+    {"accountId":"'"$account"'","create":{"r":{"@type":"ReloadSettings"}}},"0"]]}')
+  check "$response" "reloading its settings"
   local existing
   existing=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Account/get",
     {"accountId":"'"$account"'","properties":["name"]},"0"]]}' |
