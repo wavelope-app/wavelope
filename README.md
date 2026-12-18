@@ -295,6 +295,7 @@ cargo fmt --check # the code is rustfmt's (rustfmt.toml); `cargo fmt` formats it
 cargo clippy --all-targets  # and again with --features ui-tests
 script/ui-test    # the UI off screen on this Mac, in scenarios (below)
 script/cargo-link-test  # the linker's cleanup (Running) on fixtures, and real builds and tests from a path with a space
+script/prune-e2e-runs-test  # which VM runs go (Testing in a macOS VM), on fixtures
 script/stalwart test  # the sync against the local Stalwart (`--ignored` tests, as test@example.com)
 script/vm/e2e core  # the app end to end in a macOS VM, its core tier (below); alone, all of it
 ```
@@ -314,4 +315,7 @@ The test's machinery is the `macos-vm-e2e` skill's kit (`~/.claude/skills/macos-
 ```sh
 script/vm/start             # starts it, its window hidden; script/vm/e2e does too
 limactl stop macos-dev      # only when you're asked: Self's sessions test in it too
+script/prune-e2e-runs       # which runs in target/e2e-vm can go, and how much they hold; --delete removes them
 ```
+
+`script/prune-e2e-runs [--keep N] [--days D] [--delete]` keeps the newest 20 runs, every one from the last 14 days, every one a tracked file names (WORK.md's records of what was checked), and every one changed within the hour (one still being copied out). It takes the VM's lock as `script/vm/e2e` does and holds it to the end, so it removes nothing while a run is on, and a run that starts meanwhile waits. Without `--delete` it only lists. It stops before removing anything when it can't tell what to keep (an argument missing, the checkout unreadable, a folder of runs that's a link), touches only `<YYYYMMDD-HHMMSS>` folders, says what it removed once it has, and fails if any is left.

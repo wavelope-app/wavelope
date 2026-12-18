@@ -1,0 +1,141 @@
+#!/bin/bash
+# Which of the VM's e2e runs (target/e2e-vm/<YYYYMMDD-HHMMSS>/, as script/vm/e2e copies them out)
+# can go: it lists them and what they hold, and with --delete removes them. It keeps
+# - the newest 20 runs (--keep N) and every one from the last 14 days (--days D), by the time in
+#   its name;
+# - every run a tracked file names (`e2e-vm/<run>`: WORK.md's records of what was checked);
+# - every run changed within the last hour (one still being copied out);
+# - everything while a run holds the VM: it takes the VM's lock as script/vm/e2e does (fd 9 on
+#   ~/Library/Caches/macos-vm-e2e/macos-dev.lock) and holds it to the end, or stops;
+# and never touches what isn't a run's folder (another name, a link), nor a folder of runs that
+# is a link. When it can't tell what to keep (an argument missing, the checkout unreadable), it
+# stops before removing anything. It says what it removed once it has, and fails if any is left.
+#
+# script/prune-e2e-runs [--keep N] [--days D] [--delete] [--root DIR] [--repo DIR]
+#   --root   the folder of runs (target/e2e-vm by default)
+#   --repo   the checkout whose tracked files may name runs (this one by default)
+# The lock can be named in E2E_VM_LOCK. script/prune-e2e-runs-test tests it on fixtures.
+
+set -u
+usage() {
+  echo "usage: $0 [--keep N] [--days D] [--delete] [--root DIR] [--repo DIR]" >&2
+  exit 2
+}
+fail() {
+  echo "prune-e2e-runs: $1; nothing removed" >&2
+  exit 1
+}
+
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+repo=$(cd "$here/.." && pwd) || exit 1
+root=$repo/target/e2e-vm
+keep=20
+days=14
+delete=false
+lock=${E2E_VM_LOCK:-$HOME/Library/Caches/macos-vm-e2e/macos-dev.lock}
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --keep | --days | --root | --repo)
+      [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
+      case $1 in
+        --keep) keep=$2 ;;
+        --days) days=$2 ;;
+        --root) root=$2 ;;
+        --repo) repo=$2 ;;
+      esac
+      shift 2
+      ;;
+    --delete) delete=true; shift ;;
+    *) usage ;;
+  esac
+done
+[[ $keep =~ ^[0-9]+$ && $days =~ ^[0-9]+$ ]] || usage
+
+[[ -L $root ]] && fail "$root is a link"
+if [[ ! -e $root ]]; then
+  echo "No runs: there's no $root." >&2
+  exit 0
+fi
+[[ -d $root ]] || fail "$root isn't a folder"
+
+# The VM's lock, as script/vm/e2e takes it, held to the end: a run that starts meanwhile waits.
+mkdir -p "$(dirname "$lock")" || fail "no folder for the lock $lock"
+exec 9>>"$lock" || fail "can't open the lock $lock"
+if ! lockf -s -t 0 9; then
+  echo "A run holds the VM ($lock): nothing listed, nothing removed." >&2
+  exit 0
+fi
+
+# The runs named in tracked files: the checkout must be readable, and git grep must answer
+# (1 is no names, anything else an error).
+git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "$repo isn't a readable checkout"
+named=$(git -C "$repo" grep -h -o -E 'e2e-vm/[0-9]{8}-[0-9]{6}')
+status=$?
+[[ $status == 0 || $status == 1 ]] || fail "git grep failed in $repo"
+named=$(printf '%s\n' "$named" | sort -u)
+
+# The runs, newest first: folders named for their time, not links.
+listing=$(cd "$root" && for path in [0-9]*; do
+  [[ $path =~ ^[0-9]{8}-[0-9]{6}$ && -d $path && ! -L $path ]] && printf '%s\n' "$path"
+done | sort -r) || fail "can't read $root"
+runs=()
+while IFS= read -r name; do
+  [[ -n $name ]] && runs+=("$name")
+done <<<"$listing"
+
+cutoff=$(date -v-"${days}"d +%Y%m%d-%H%M%S) || fail "can't tell the date $days days ago"
+now=$(date +%s)
+gone=()
+sizes=()
+for ((i = 0; i < ${#runs[@]}; i++)); do
+  name=${runs[i]}
+  ((i < keep)) && continue
+  [[ ! $name < $cutoff ]] && continue
+  printf '%s\n' "$named" | grep -q -x "e2e-vm/$name" && continue
+  changed=$(stat -f %m "$root/$name") || fail "can't read $root/$name"
+  ((now - changed < 3600)) && continue
+  size=$(du -sk "$root/$name" | cut -f1)
+  [[ $size =~ ^[0-9]+$ ]] || fail "can't measure $root/$name"
+  gone+=("$name")
+  sizes+=("$size")
+done
+
+policy="keeping the newest $keep, the last $days days, those named, those changed this hour"
+total=0
+if [[ ${#gone[@]} -eq 0 ]]; then
+  printf '0 of %s runs go (%s)\n' "${#runs[@]}" "$policy"
+  exit 0
+fi
+
+if ! $delete; then
+  for ((i = 0; i < ${#gone[@]}; i++)); do
+    printf '%s  %s MiB\n' "${gone[i]}" "$((sizes[i] / 1024))"
+    total=$((total + sizes[i]))
+  done
+  printf '%s of %s runs, %s MiB, would go: --delete removes them (%s)\n' \
+    "${#gone[@]}" "${#runs[@]}" "$((total / 1024))" "$policy"
+  exit 0
+fi
+
+# Removed, then said: each checked again first, and gone after.
+removed=0
+left=0
+for ((i = 0; i < ${#gone[@]}; i++)); do
+  name=${gone[i]}
+  path=$root/$name
+  if [[ $name =~ ^[0-9]{8}-[0-9]{6}$ && -d $path && ! -L $path ]] && rm -rf -- "$path" 2>/dev/null &&
+    [[ ! -e $path ]]; then
+    printf 'removed %s  %s MiB\n' "$name" "$((sizes[i] / 1024))"
+    removed=$((removed + 1))
+    total=$((total + sizes[i]))
+  else
+    printf 'could not remove %s\n' "$name" >&2
+    left=$((left + 1))
+  fi
+done
+printf '%s of %s runs removed, %s MiB (%s)\n' "$removed" "${#runs[@]}" "$((total / 1024))" "$policy"
+if [[ $left -gt 0 ]]; then
+  printf '%s could not be removed\n' "$left" >&2
+  exit 1
+fi
