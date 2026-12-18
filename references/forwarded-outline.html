@@ -329,10 +329,11 @@
   <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
   <span class="group"><span class="label">Window:</span><span class="segmented" id="size"><button data-v="main">Main</button><button data-v="own">A message's own</button></span></span>
   <span class="group" id="nest-group"><span class="label">Nesting:</span><span class="segmented" id="nest"><button data-v="inside">Inside</button><button data-v="turn">In turn</button></span></span>
+  <span class="group"><span class="label">Forwards' writers:</span><span class="segmented" id="writers"><button data-v="shown">Shown</button><button data-v="hidden">Hidden</button></span></span>
   <span class="group"><span class="label">Corners:</span><span class="segmented" id="corners"><button data-v="read">Read</button><button data-v="unread">Unread</button></span></span>
   <span class="hint">
     <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>5</kbd> cases <i>·</i>
-    <kbd>J</kbd><kbd>K</kbd> the current message <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>W</kbd> window <i>·</i> <kbd>N</kbd> nesting <i>·</i> <kbd>U</kbd> unread
+    <kbd>J</kbd><kbd>K</kbd> the current message <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>W</kbd> window <i>·</i> <kbd>N</kbd> nesting <i>·</i> <kbd>P</kbd> forwards' writers <i>·</i> <kbd>U</kbd> unread
   </span>
 </header>
 <main>
@@ -517,18 +518,18 @@ const WAYS = [
 
 // MARK: State
 
-const DEFAULTS = { way: 'outline', theme: 'light', size: 'main', nest: 'inside', corners: 'read', case: 'note', cur: -1 };
+const DEFAULTS = { way: 'outline', theme: 'light', size: 'main', nest: 'inside', writers: 'shown', corners: 'read', case: 'note', cur: -1 };
 const KEY = 'waterway-forwarded-outline';
 const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
 for (const part of location.hash.slice(1).split('&')) {
   const [k, v] = part.split('=');
   if (k in DEFAULTS && v) state[k] = decodeURIComponent(v);
 }
-const CHOICES = { way: WAYS.map(w => w.key), theme: ['light', 'dark'], size: ['main', 'own'], nest: ['inside', 'turn'], corners: ['read', 'unread'], case: Object.keys(CASES) };
+const CHOICES = { way: WAYS.map(w => w.key), theme: ['light', 'dark'], size: ['main', 'own'], nest: ['inside', 'turn'], writers: ['shown', 'hidden'], corners: ['read', 'unread'], case: Object.keys(CASES) };
 for (const [k, list] of Object.entries(CHOICES)) if (!list.includes(state[k])) state[k] = DEFAULTS[k];
 const save = () => {
   localStorage.setItem(KEY, JSON.stringify(state));
-  history.replaceState(null, '', '#' + ['way', 'case', 'theme', 'size', 'nest', 'corners', 'cur'].map(k => `${k}=${state[k]}`).join('&'));
+  history.replaceState(null, '', '#' + ['way', 'case', 'theme', 'size', 'nest', 'writers', 'corners', 'cur'].map(k => `${k}=${state[k]}`).join('&'));
 };
 let curId = '';
 
@@ -695,7 +696,8 @@ function afterLayout(win) {
     }
   };
 
-  for (const sw of win.querySelectorAll('.sw')) {
+  // Forwards' writers hidden: none in the margin, and no room made for them.
+  for (const sw of state.writers === 'shown' ? win.querySelectorAll('.sw') : []) {
     const blocks = [...sw.querySelectorAll('[data-writer]')];
     if (!blocks.length) continue;
     const half = names ? 26 : 18;
@@ -738,6 +740,7 @@ function afterLayout(win) {
   for (const b of win.querySelectorAll('.fw.thread')) {
     const sw = b.closest('.sw');
     const writer = sw.querySelector(`:scope > [data-for="${b.dataset.stop}"]`);
+    if (!writer) continue;
     const pic = rel(writer.querySelector('.face'), sw), box = rel(b, sw);
     const right = writer.classList.contains('right');
     const y = pic.y + pic.h / 2;
@@ -790,7 +793,7 @@ function apply() {
   }
 
   const way = WAYS.find(x => x.key === state.way);
-  for (const id of ['theme', 'size', 'nest', 'corners'])
+  for (const id of ['theme', 'size', 'nest', 'writers', 'corners'])
     for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
   document.getElementById('nest-group').classList.toggle('off', !way.nests);
   document.getElementById('nav').innerHTML = `<p class="intro">The forward set apart <b>by a line, not paint</b>: no cream, no crease shadow, the sheet’s white throughout. Nine ways, and Now to compare.</p>` +
@@ -807,6 +810,7 @@ const NOTES = `<ul>
   <li><b>The gold dot</b> stays in the middle of the sheet’s left padding (18 in), level with the forward memo’s first row, outside every box, as a message’s is: j and k move it straight down the sheet. <b>The writer</b> in the margin is centred on the same row (<code>margin::beside_part</code>); where a short message would put them within 16 of the writer above, the forward comes down (the app’s <code>room</code>: see case 2).</li>
   <li><b>The last forward</b> ends 44 above the sheet’s bottom, as far as the box is from the sheet’s sides; an unread sheet’s folded corner (Corners: Unread) is the sheet’s, in its padding, clear of every line. A message’s attachments are at the end of the last forward, inside its box (case 5).</li>
   <li><b>Nesting</b> (case 3): Inside, a forward in a forward is in the box it came in, 24 in, so the printer’s text is 696 wide, room for 70-odd characters a line; In turn, one under another at the same width, as Folded does, the memo’s Subject (Fwd: …) saying which came in which.</li>
+  <li><b>Forwards’ writers</b> (P): Hidden leaves the margin beside a forward empty, its From in the memo saying who wrote it, and makes no room for a writer there; the message’s own writer stays. Thread then has no picture to run from, and draws no hairline.</li>
   <li><b>A message’s own window</b> (W): the same 880 sheet; the writer’s picture alone, 36, in the margin beside the forward’s first row; their name is the memo’s From.</li>
 </ul>`;
 
@@ -840,6 +844,7 @@ document.addEventListener('keydown', e => {
   } else if (k === 't') state.theme = state.theme === 'light' ? 'dark' : 'light';
   else if (k === 'w') state.size = state.size === 'main' ? 'own' : 'main';
   else if (k === 'n') state.nest = state.nest === 'inside' ? 'turn' : 'inside';
+  else if (k === 'p') state.writers = state.writers === 'shown' ? 'hidden' : 'shown';
   else if (k === 'u') state.corners = state.corners === 'read' ? 'unread' : 'read';
   else return;
   e.preventDefault();
