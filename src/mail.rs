@@ -198,13 +198,18 @@ struct MailGlobal(Entity<Mail>);
 impl Global for MailGlobal {}
 
 /// How often what's been in the Trash its days (`store::TRASH_DAYS`) is deleted for good, after
-/// once as the app starts.
+/// once as the app starts (`purge_trash_hourly`).
 const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
 
 pub fn init(cx: &mut App) {
     let mail = cx.new(|_| Mail::default());
-    cx.set_global(MailGlobal(mail.clone()));
-    let mail = mail.downgrade();
+    cx.set_global(MailGlobal(mail));
+}
+
+/// Deletes for good what's been in the Trash its days, now and every `PURGE_EVERY`: once the
+/// database is the app's (`crate::started`), after a vacuum as it starts.
+pub fn purge_trash_hourly(cx: &mut App) {
+    let mail = mail(cx).downgrade();
     cx.spawn(async move |cx| {
         loop {
             if mail.update(cx, |mail, cx| mail.purge_trash(cx)).is_err() {

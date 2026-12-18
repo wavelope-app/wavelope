@@ -153,6 +153,11 @@ impl Archiver {
     /// What's new in the log read, a segment written if it's time (or `now`), and the log
     /// checkpointed once it's long.
     pub fn pass(&mut self, now: bool) -> Result<()> {
+        // A vacuum has the write lock, which a new generation's base and a checkpoint would wait
+        // on: what it wrote is read once it's done (the thread wakes every second anyway).
+        if super::vacuuming(&self.database) {
+            return Ok(());
+        }
         self.read_new()?;
         let due = self.now() - self.written_at >= self.thresholds.segment_ms;
         if !self.pending.is_empty() && (now || due) {

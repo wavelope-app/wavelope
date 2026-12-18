@@ -67,6 +67,17 @@ pub(super) struct Backfill {
     pub done: bool,
 }
 
+/// Whether the account's mail is still coming in, or being checked, as the database has it
+/// (nothing kept yet: it hasn't started).
+pub(super) fn bringing_in(store: &Store) -> Result<bool> {
+    let Some(kept) = store.sync_value(KEY)? else {
+        return Ok(true);
+    };
+    Ok(serde_json::from_str::<Backfill>(&kept)
+        .ok()
+        .is_none_or(|progress| !progress.done))
+}
+
 impl Backfill {
     /// Before any of it: the first pass, from its newest message.
     pub fn start(total: Option<usize>) -> Self {

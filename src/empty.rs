@@ -131,35 +131,33 @@ static LAYERS: LazyLock<HashMap<Drawn, Vec<(Ink, String)>>> = LazyLock::new(|| {
         .collect()
 });
 
-/// An SVG of the groups of each ink, in the order they're drawn (`Ink::ALL`): the file's start
-/// (the `<svg>` element and anything before its first group) and each group of that ink, which
-/// mustn't have groups inside it. An ink with no group has no layer.
+/// An SVG of the groups of each ink, in the order they're drawn (`Ink::ALL`). An ink with no
+/// group has no layer.
 fn layers(source: &str) -> Vec<(Ink, String)> {
+    Ink::ALL
+        .into_iter()
+        .filter_map(|ink| groups(source, ink.id()).map(|layer| (ink, layer)))
+        .collect()
+}
+
+/// An SVG of `source`'s groups whose id is `id`, in their order: the file's start (the `<svg>`
+/// element and anything before its first group) and those groups, which mustn't have groups
+/// inside them. None if it has none. The vacuum's drawing is split so too (`vacuuming.rs`).
+pub fn groups(source: &str, id: &str) -> Option<String> {
     let start = source.find("<g").unwrap_or(source.len());
-    let mut groups: Vec<(&str, &str)> = Vec::new();
+    let mut inked = String::new();
     let mut rest = &source[start..];
     while let Some(open) = rest.find("<g") {
         let Some(close) = rest[open..].find("</g>") else {
             break;
         };
         let group = &rest[open..open + close + "</g>".len()];
-        if let Some(id) = attribute(group, "id") {
-            groups.push((id, group));
+        if attribute(group, "id") == Some(id) {
+            inked.push_str(group);
         }
         rest = &rest[open + close + "</g>".len()..];
     }
-    Ink::ALL
-        .into_iter()
-        .filter_map(|ink| {
-            let inked: Vec<&str> = groups
-                .iter()
-                .filter(|(id, _)| *id == ink.id())
-                .map(|(_, group)| *group)
-                .collect();
-            (!inked.is_empty())
-                .then(|| (ink, format!("{}{}</svg>", &source[..start], inked.concat())))
-        })
-        .collect()
+    (!inked.is_empty()).then(|| format!("{}{inked}</svg>", &source[..start]))
 }
 
 /// The value of an attribute of the element `tag` starts with.

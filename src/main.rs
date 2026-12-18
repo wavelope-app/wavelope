@@ -72,6 +72,7 @@ mod ui;
 #[cfg(feature = "ui-tests")]
 mod ui_tests;
 mod underline;
+mod vacuuming;
 mod wheel;
 mod window_state;
 
@@ -79,8 +80,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::{
-    App, AppContext, DisplayId, Menu, MenuItem, OsAction, TitlebarOptions, Window, WindowBounds,
-    WindowHandle, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext, Context, DisplayId, Menu, MenuItem, OsAction, Render,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 
 use keys::{CloseWindow, Minimize, Quit, Zoom};
@@ -479,7 +480,7 @@ fn main() {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
     let overrides = account::Overrides::from_env();
-    let (store, archiving) = Args::parse(std::env::args_os().skip(1))
+    let (store, archiving, vacuum) = Args::parse(std::env::args_os().skip(1))
         .and_then(|args| args.only_installed_opens_mine(installed()))
         .and_then(|mut args| {
             app_log::start(&app_log::path_for(&args.database));
@@ -512,7 +513,15 @@ fn main() {
             args.env_account = overrides.account();
             // The archive ready before anything is written, so it has every commit.
             let archiving = recovery::prepare(&args.database);
-            Ok((args.open()?, archiving))
+            let store = args.open()?;
+            // Vacuumed as it starts, if that gives back enough: only by the Waterway that
+            // archives it (another has it open, which a VACUUM would hold up).
+            let vacuum = archiving.as_ref().and_then(|_| {
+                recovery::vacuum_due(&store)
+                    .log_err("see whether to vacuum")
+                    .flatten()
+            });
+            Ok((store, archiving, vacuum))
         })
         .unwrap_or_else(|error| {
             eprintln!("Waterway can't start: {error:#}");
@@ -541,8 +550,10 @@ fn main() {
         cx.on_action(|_: &Quit, cx| {
             quit(cx);
         });
-        // However the app quits (⌘Q, the Dock, logging out): everything archived first.
-        cx.on_app_quit(|_| {
+        // However the app quits (⌘Q, the Dock, logging out): a vacuum stopped (rolled back) and
+        // everything archived first.
+        cx.on_app_quit(|cx| {
+            vacuuming::stop(cx);
             recovery::stop();
             async {}
         })
@@ -587,14 +598,29 @@ fn main() {
         ]);
 
         Spelling::load_in_background(cx);
-        if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
-            sync::start(path, cx);
-        }
-
-        let (display_id, window_bounds) = window_state::restore(cx);
-        open_main_window(main_window_options(display_id, window_bounds), cx);
+        launch(vacuum, main_window_now(cx), cx);
         cx.activate(true);
     });
+}
+
+/// The main window opened, and what runs on as the app does started (`started`). With a vacuum
+/// due, the window shows it first (`vacuuming.rs`), and the rest waits till it's done. The
+/// off-screen tests start so too (`ui_tests.rs`).
+fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -> AnyWindowHandle {
+    let path = cx.global::<Store>().path().map(Path::to_path_buf);
+    if let (Some(due), Some(path)) = (vacuum, path) {
+        return vacuuming::start(due, path, options, cx);
+    }
+    started(cx);
+    open_main_window(options, cx).into()
+}
+
+/// What runs on once the database is the app's: the sync, and the Trash's purge.
+pub fn started(cx: &mut App) {
+    if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
+        sync::start(path, cx);
+    }
+    mail::purge_trash_hourly(cx);
 }
 
 /// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the
@@ -705,29 +731,53 @@ pub fn closing_main_window(window: &mut Window, cx: &mut App) -> bool {
 
 /// Opens the main window again, closed: where it was put last, a new page on Sort through.
 pub fn reopen_main_window(cx: &mut App) -> WindowHandle<Root> {
-    let (display_id, window_bounds) = window_state::restore(cx);
-    let window = open_main_window(main_window_options(display_id, window_bounds), cx);
+    let window = open_main_window(main_window_now(cx), cx);
     log::info!("opened the main window again");
     window
 }
 
+/// The main window where it was put last (`window_state.rs`).
+pub fn main_window_now(cx: &mut App) -> WindowOptions {
+    let (display_id, window_bounds) = window_state::restore(cx);
+    main_window_options(display_id, window_bounds)
+}
+
 /// Opens the main window.
 fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> {
-    let window = cx
-        .open_window(place_window(options), |window, cx| {
-            theme::scale_window(window);
-            window.on_window_should_close(cx, closing_main_window);
-            cx.new(|cx| {
-                window_state::remember(window, cx);
-                Root::new(window, cx)
-            })
-        })
-        .expect("failed to open the window");
-    cx.set_global(root::MainWindow(window));
+    let window = open_as_main_window(options, cx, main_root);
+    become_main_window(window.into(), cx);
+    window
+}
+
+/// The main window's `Root`, its place remembered as it moves (not before: saving it is a
+/// write, which a vacuum would hold up).
+pub fn main_root(window: &mut Window, cx: &mut Context<Root>) -> Root {
+    window_state::remember(window, cx);
+    Root::new(window, cx)
+}
+
+/// Opens a window as the main window opens, on `view`: its place, its scale, closing as it
+/// closes (the app running on). The vacuum's screen opens so (`vacuuming.rs`).
+pub fn open_as_main_window<V: Render>(
+    options: WindowOptions,
+    cx: &mut App,
+    view: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+) -> WindowHandle<V> {
+    cx.open_window(place_window(options), |window, cx| {
+        theme::scale_window(window);
+        window.on_window_should_close(cx, closing_main_window);
+        cx.new(|cx| view(window, cx))
+    })
+    .expect("failed to open the window")
+}
+
+/// `window`, its root a `Root` (`main_root`: opened on it, or put in the vacuum's screen's
+/// place), is the main window: the menu bar's items and the Dock's icon go to it.
+pub fn become_main_window(window: AnyWindowHandle, cx: &mut App) {
+    cx.set_global(root::MainWindow(WindowHandle::new(window.window_id())));
     // For the VM's test to click it (`relaunch`): its middle.
     let (x, y) = TRAFFIC_LIGHTS;
     layout::log_position("close button".into(), point(px(x + 7.), px(y + 7.)));
-    window
 }
 
 #[cfg(test)]

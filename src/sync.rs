@@ -1848,6 +1848,15 @@ impl Engine {
     }
 }
 
+/// Whether the sync is still bringing in the account's mail (`backfill.rs`): a database that
+/// syncs, with mail still to come in or be checked.
+pub fn bringing_in(store: &Store) -> Result<bool> {
+    if store.sync_account()?.is_none() {
+        return Ok(false);
+    }
+    backfill::bringing_in(store)
+}
+
 mod backfill;
 #[cfg(test)]
 mod tests;

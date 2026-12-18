@@ -112,6 +112,20 @@ impl Store {
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
+
+    /// The database's pages, those free in it, and their size (what a VACUUM would give back).
+    pub fn free_pages(&self) -> Result<(u64, u64, u64)> {
+        let get = |pragma: &str| -> Result<u64> {
+            Ok(self
+                .connection
+                .pragma_query_value(None, pragma, |row| row.get(0))?)
+        };
+        Ok((
+            get("page_count")?,
+            get("freelist_count")?,
+            get("page_size")?,
+        ))
+    }
 }
 
 impl Store {

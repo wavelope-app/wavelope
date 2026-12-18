@@ -51,6 +51,7 @@ mod search;
 mod spam;
 mod thread;
 mod trash;
+mod vacuum;
 mod wheel;
 
 use std::{
@@ -117,6 +118,8 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("contact-moves", contact_moves::run),
     ("merge", merge::run),
     ("preview", preview::run),
+    ("vacuum", vacuum::run),
+    ("vacuum-quit", vacuum::quit),
 ];
 
 /// What a scenario's database starts with.
@@ -128,6 +131,9 @@ enum With {
     Preview,
     /// Nothing: my own, as the app opens it with no arguments (`Args::mine`).
     Nothing,
+    /// The sample, in a database a lot of which is free (`vacuum::free_space`): it's vacuumed as
+    /// the app starts (`vacuuming.rs`), held on its screen till the scenario lets it go.
+    Vacuum,
 }
 
 impl With {
@@ -135,6 +141,7 @@ impl With {
         match name {
             "preview" => Self::Preview,
             "first-launch" | "empty" => Self::Nothing,
+            "vacuum" | "vacuum-quit" => Self::Vacuum,
             _ => Self::Sample,
         }
     }
@@ -399,6 +406,8 @@ pub struct Ui {
     db: PathBuf,
     /// Where the log was at `log_mark`.
     mark: usize,
+    /// The vacuum's go-ahead, while it's held (`vacuuming::hold`).
+    vacuum: Option<mpsc::Sender<()>>,
 }
 
 impl Ui {
@@ -423,6 +432,14 @@ impl Ui {
         // Light, whatever the Mac's appearance (Auto turns it dark at sunset): the checks of
         // colors are of the light theme, and the menu's own scenario switches to dark.
         store.set_setting("theme", "light").unwrap();
+        let (due, vacuum) = if with == With::Vacuum {
+            vacuum::free_space(&db);
+            let due = crate::recovery::vacuum_due(&store).expect("see whether to vacuum");
+            assert!(due.is_some(), "a vacuum isn't due");
+            (due, Some(crate::vacuuming::hold()))
+        } else {
+            (None, None)
+        };
 
         let mut cx = VisualTestAppContext::with_asset_source(
             gpui_platform::current_platform(false),
@@ -438,19 +455,22 @@ impl Ui {
             size: size(px(width), px(height)),
         });
         let options = crate::main_window_options(None, bounds);
-        let window = cx.update(|cx| crate::open_main_window(options, cx)).into();
+        let window = cx.update(|cx| crate::launch(due, options, cx));
         let mut ui = Self {
             cx,
             window,
             dir: dir.to_path_buf(),
             db,
             mark: 0,
+            vacuum,
         };
         ui.settle();
         let threads = match with {
             With::Sample => 10,
             With::Preview => 10 + sample::scenarios::THREADS,
             With::Nothing => 0,
+            // Its list loads once it's vacuumed.
+            With::Vacuum => return ui,
         };
         assert!(
             ui.log_has(&format!("loaded {threads} emails in inbox")),
@@ -471,11 +491,16 @@ impl Ui {
     /// A frame, as the display's would be: what was asked of it first (`Window::on_next_frame`:
     /// the wheel's steps, `wheel.rs`), then the window drawn.
     /// With the main window closed (⌘W), nothing is drawn; opened again, the new one is.
+    /// Before that, the window showing the vacuum (`vacuuming.rs`).
     fn frame(&mut self) {
-        let Some(main) = self.cx.update(|cx| crate::root::main_window_open(cx)) else {
+        let main = self.cx.update(|cx| {
+            let main = crate::root::main_window_open(cx).map(AnyWindowHandle::from);
+            main.or_else(|| crate::vacuuming::window(cx))
+        });
+        let Some(main) = main else {
             return;
         };
-        self.window = main.into();
+        self.window = main;
         self.cx
             .update_window(self.window, |_, window, cx| {
                 window.simulate_next_frame(cx);

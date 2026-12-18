@@ -575,3 +575,107 @@ fn reads_times_as_given() {
     );
     assert!(parse_time("yesterday").is_err());
 }
+
+/// Space made free in the database at `path`, as a lot of mail deleted at once leaves it:
+/// `gone` MiB written and dropped, beside `kept` MiB that stay, in rows of `blob` bytes. SQLite
+/// writes new rows into what's free first.
+fn free_space(path: &Path, kept: u64, gone: u64, blob: u64) {
+    let connection = crate::store::connect(path).unwrap();
+    let rows = |mib: u64| (mib << 20) / blob;
+    connection
+        .execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS kept (b BLOB);
+             CREATE TABLE gone (b BLOB);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {})
+               INSERT INTO kept SELECT zeroblob({blob}) FROM n WHERE {kept} > 0;
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {})
+               INSERT INTO gone SELECT zeroblob({blob}) FROM n;
+             DROP TABLE gone;",
+            rows(kept).max(1),
+            rows(gone),
+        ))
+        .unwrap();
+}
+
+#[test]
+fn a_vacuum_is_due_once_a_lot_is_free_and_not_while_mail_comes_in() {
+    let mib = |n: u64| n << 20;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = crate::store::Store::open(&path).unwrap();
+    assert_eq!(vacuum_due(&store).unwrap(), None, "a new database");
+
+    // Most of it free, but less than 64 MiB.
+    free_space(&path, 10, 60, 1 << 20);
+    assert_eq!(vacuum_due(&store).unwrap(), None, "less than 64 MiB");
+    // 70 MiB more written (the 60 free first) and deleted: 70 MiB free of 80.
+    free_space(&path, 0, 70, 1 << 20);
+    let due = vacuum_due(&store).unwrap().expect("due");
+    assert!(due.free > mib(70) && due.free < mib(71), "{due:?}");
+    assert!(due.size > mib(80) && due.size < mib(82), "{due:?}");
+
+    // An account's mail still coming in, which would fill it again: not yet.
+    let account = crate::store::SyncAccount::new("https://jmap.example.com", "me@example.com");
+    store.set_sync_account(&account).unwrap();
+    assert_eq!(vacuum_due(&store).unwrap(), None, "nothing brought in yet");
+    let coming = r#"{"pass":"all","position":2000,"total":9000}"#;
+    store.set_sync_value("backfill", coming).unwrap();
+    assert_eq!(vacuum_due(&store).unwrap(), None, "bringing it in");
+    let done = r#"{"pass":"check","position":9000,"total":9000,"done":true}"#;
+    store.set_sync_value("backfill", done).unwrap();
+    assert_eq!(vacuum_due(&store).unwrap(), Some(due), "all of it here");
+
+    // 300 MiB more kept (the 70 free first), then 70 MiB free again: of 380, not worth it.
+    free_space(&path, 300, 70, 1 << 20);
+    let (pages, free, page_size) = store.free_pages().unwrap();
+    assert!(free * page_size > mib(70), "{free} free");
+    assert!(pages * page_size > mib(380), "{pages} pages");
+    assert_eq!(vacuum_due(&store).unwrap(), None, "a small share of it");
+}
+
+#[test]
+fn a_vacuum_interrupted_as_it_runs_changes_nothing_and_is_due_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = crate::store::Store::open(&path).unwrap();
+    // In rows of a kilobyte: many, each a step of the VACUUM's copying it.
+    free_space(&path, 16, 80, 1000);
+    let due = vacuum_due(&store).unwrap().expect("due");
+
+    let connection = crate::store::connect(&path).unwrap();
+    let interrupt = connection.get_interrupt_handle();
+    let (running, began) = std::sync::mpsc::channel();
+    // Every so many of its steps: it's running, and slowly enough to be interrupted then.
+    connection.progress_handler(
+        100,
+        Some(move || {
+            running.send(()).ok();
+            std::thread::sleep(std::time::Duration::from_micros(200));
+            false
+        }),
+    );
+    let checked = path.clone();
+    let interrupting = std::thread::spawn(move || {
+        began.recv().unwrap();
+        // The archiver leaves the log alone meanwhile.
+        assert!(vacuuming(&checked));
+        interrupt.interrupt();
+    });
+    let error = vacuum(&connection, &path).unwrap_err();
+    interrupting.join().unwrap();
+    let code = error.downcast_ref::<rusqlite::Error>();
+    assert_eq!(
+        code.and_then(rusqlite::Error::sqlite_error_code),
+        Some(rusqlite::ErrorCode::OperationInterrupted),
+        "{error:#}"
+    );
+    assert!(!vacuuming(&path));
+    assert_eq!(vacuum_due(&store).unwrap(), Some(due), "nothing changed");
+
+    // Let be, it's done: nothing free.
+    connection.progress_handler(0, None::<fn() -> bool>);
+    let after = vacuum(&connection, &path).unwrap();
+    assert!(after <= due.size - due.free && after > 16 << 20, "{after}");
+    assert_eq!(vacuum_due(&store).unwrap(), None);
+    assert_eq!(store.free_pages().unwrap().1, 0);
+}

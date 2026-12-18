@@ -13,8 +13,8 @@
 //! is as it was.
 //!
 //! VACUUM goes through the log like anything else: the archive keeps the whole database it
-//! rewrote. So it's done only when it gives back a lot (`vacuum_due`), at launch, or when asked
-//! (`--vacuum`).
+//! rewrote. So it's done only when it gives back a lot (`vacuum_due`), at launch (on a screen of
+//! its own: `vacuuming.rs`), or when asked (`--vacuum`).
 
 pub mod archive;
 pub mod archiver;
@@ -496,7 +496,7 @@ pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<S
 pub fn vacuum_now(database: &Path) -> Result<String> {
     let (mut archiver, _archiving) = take_over(database, system_clock())?;
     let before = fs::metadata(database)?.len();
-    vacuum(database)?;
+    vacuum(&crate::store::connect(database)?, database)?;
     archiver.flush()?;
     let after = fs::metadata(database)?.len();
     Ok(format!(
@@ -507,11 +507,65 @@ pub fn vacuum_now(database: &Path) -> Result<String> {
     ))
 }
 
-/// VACUUM, on a connection of its own (`Store::open`'s kind, so the archive has it).
-pub fn vacuum(database: &Path) -> Result<()> {
-    let connection = crate::store::connect(database)?;
-    connection.execute_batch("VACUUM")?;
-    Ok(())
+// MARK: Vacuum
+
+/// A VACUUM gives back enough to be worth it (and worth the archive's copy of the whole
+/// database) once this share of the file is free, and at least `VACUUM_MIN` bytes.
+const VACUUM_SHARE: f64 = 0.25;
+const VACUUM_MIN: u64 = 64 << 20;
+
+/// How large the database is, and how much of it is free: what a vacuum would give back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub size: u64,
+    pub free: u64,
+}
+
+/// What a vacuum would give back, when it's worth it: a quarter of the file free and at least
+/// 64 MiB, and the sync not still bringing in the account's mail, which would fill it again.
+pub fn vacuum_due(store: &crate::store::Store) -> Result<Option<Due>> {
+    let (pages, free, page_size) = store.free_pages()?;
+    let due = Due {
+        size: pages * page_size,
+        free: free * page_size,
+    };
+    let worth = due.free >= VACUUM_MIN && due.free as f64 >= due.size as f64 * VACUUM_SHARE;
+    if !worth || crate::sync::bringing_in(store)? {
+        return Ok(None);
+    }
+    Ok(Some(due))
+}
+
+/// The databases being vacuumed in this process: their archivers wait till it's done, the write
+/// lock being the vacuum's all along (`Archiver::pass`).
+static VACUUMING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Whether `database` is being vacuumed (`vacuum`).
+fn vacuuming(database: &Path) -> bool {
+    VACUUMING
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|path| path == database)
+}
+
+/// VACUUM on `connection`, one of `store::connect`'s (so the archive has the database it
+/// rewrites, as one commit), to `database`: its size after, in bytes. In WAL mode the file
+/// itself shrinks once the log is checkpointed, after. Interrupted
+/// (`Connection::get_interrupt_handle`), it's rolled back, and nothing changes.
+pub fn vacuum(connection: &rusqlite::Connection, database: &Path) -> Result<u64> {
+    VACUUMING.lock().unwrap().push(database.to_path_buf());
+    let result = connection.execute_batch("VACUUM");
+    let mut vacuuming = VACUUMING.lock().unwrap();
+    if let Some(at) = vacuuming.iter().position(|path| path == database) {
+        vacuuming.remove(at);
+    }
+    drop(vacuuming);
+    result?;
+    let get = |pragma: &str| -> Result<u64> {
+        Ok(connection.pragma_query_value(None, pragma, |row| row.get(0))?)
+    };
+    Ok(get("page_count")? * get("page_size")?)
 }
 
 // MARK: Words

@@ -28,7 +28,7 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread find history attachment reply sent-thread later compose
-  news window dark search toolbar relaunch recovery installed settings contacts jmap)
+  news window dark search toolbar relaunch recovery vacuum installed settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread history reply later compose news dark relaunch)
@@ -1572,6 +1572,41 @@ scenario_recovery() {
     "select coalesce(t.mailbox, 'none') from emails e join threads t on t.id = e.thread_id
      where e.id = $build")" inbox
   check "and still archived in the database" equals "$(mailbox_of "$build")" archive
+}
+
+# The database vacuumed as the app starts, once a lot of it is free (recovery.rs's vacuum_due): its
+# own screen in the main window while it runs, then Sort through in its place (vacuuming.rs). What
+# the keys, the menu bar's items, ⌘W and quitting do meanwhile is tested off screen, where it's
+# held on its screen (src/ui_tests/vacuum.rs); here, a real one, as long as copying 800 MB takes.
+scenario_vacuum() {
+  step "A database a lot of which is free is vacuumed as the app starts, on a screen of its own"
+  key $KEY_Q cmd
+  check "⌘Q quits" wait_for 5 app_exited
+  sqlite3 "$db" "create table e2e_kept (b blob); create table e2e_gone (b blob);
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < 800)
+      insert into e2e_kept select zeroblob(1048576) from n;
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < 400)
+      insert into e2e_gone select zeroblob(1048576) from n;
+    drop table e2e_gone;"
+  check "a third of it free" test "$(sqlite3 "$db" "pragma freelist_count")" -gt 100000
+  log_mark
+  launch
+  check "it shows it's vacuuming" wait_for 5 log_since "showed vacuuming"
+  shot 20-vacuuming
+  check "still vacuuming as it was shot" \
+    bash -c "! (tail -n +$log_start '$log' | grep -q 'vacuumed the database')"
+  check "vacuumed, saying how much it gave back" wait_for 90 log_since "vacuumed the database: "
+  check "then Sort through, in the same window" wait_for 10 log_since "loaded 10 emails in inbox"
+  check "one window" windows_are 1
+  check "nothing free" equals "$(sql "pragma freelist_count")" 0
+  # Written by sqlite3 while the app was quit, the database starts a generation of its own in the
+  # archive, its base the database vacuumed; the log, the whole of it, is checkpointed after.
+  check "the archive has it" wait_for 60 log_since "recovery: started generation "
+  check "and checkpoints the log" wait_for 60 log_since "recovery: checkpointed "
+  check "nothing held up meanwhile, nor failed" \
+    bash -c "! (tail -n +$log_start '$log' | grep -qE 'database is locked|archiving failed')"
+  shot 20a-vacuumed
+  check "logged" file_log_has " INFO  vacuuming +vacuumed the database: [0-9.]+ [GMK]B to "
 }
 
 # Only the installed app opens my own database, the one in Application Support (main.rs's

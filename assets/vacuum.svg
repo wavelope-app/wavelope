@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tint" fill="#f0c43a" opacity="0.28"><circle cx="80" cy="64" r="48"/></g>
+  <g id="paper" fill="#ffffff"><path d="M34 42 V90 A26 8 0 0 0 86 90 V42 Z"/></g>
+  <g id="accent" fill="#f0c43a"><ellipse cx="60" cy="42" rx="26" ry="8"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <ellipse cx="60" cy="42" rx="26" ry="8"/>
+    <path d="M34 42 V90 A26 8 0 0 0 86 90 V42"/>
+    <path d="M34 58 A26 8 0 0 0 86 58"/>
+    <path d="M34 74 A26 8 0 0 0 86 74"/>
+    <path d="M100 24 V32 M96 28 H104"/>
+    <path d="M22 46 V52 M19 49 H25"/>
+  </g>
+  <g id="dust-1" fill="#6b7280"><circle cx="134" cy="99" r="1.8"/></g>
+  <g id="dust-2" fill="#6b7280"><circle cx="135" cy="94" r="1.4"/></g>
+  <g id="dust-3" fill="#6b7280"><circle cx="132" cy="90" r="1.1"/></g>
+  <g id="broom-paper" fill="#ffffff"><path d="M112 77 L128 82 L126 88 L110 83 Z"/></g>
+  <g id="broom-accent" fill="#f0c43a"><path d="M110 83 L126 88 L131 101 H101 Z"/></g>
+  <g id="broom-line" stroke="#6b7280" stroke-width="3">
+    <path d="M137 22 L120 79"/>
+    <path d="M112 77 L128 82 L126 88 L110 83 Z"/>
+    <path d="M110 83 L126 88 L131 101 H101 Z"/>
+    <path d="M109 90 L106 98 M117 92 L116 98 M123 93 L126 98" stroke-width="2" stroke-opacity="0.45"/>
+  </g>
+</svg>

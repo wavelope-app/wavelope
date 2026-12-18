@@ -139,6 +139,11 @@ fn in_main_window(
     cx: &mut App,
     then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static,
 ) {
+    // The database being vacuumed as the app starts, its screen comes up, and nothing else
+    // happens till it's done.
+    if crate::vacuuming::show(cx) {
+        return;
+    }
     let main = match main_window_open(cx) {
         Some(main) => main,
         None => crate::reopen_main_window(cx),
