@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: drawings for Contacts' empty drawers</title>
+<!--
+  Contacts' drawers say they're empty in one line ("No new senders.", "No one blocked.",
+  "No spammers."), with no drawing, where every mailbox has one over its line (empty.rs,
+  assets/empty/). Three drawings for each drawer, in the same hand:
+
+  - Approved: a guest list on a clipboard, its boxes not ticked; an address book open, its pages
+    blank; a contact's index card with nobody on it. Approved is never empty today (I'm on it),
+    so its window shows my card over the drawing, and a line that allows for me.
+  - New senders: a "Hello, my name is" tag left blank; a doorbell nobody's rung; a postbox, its
+    flag down.
+  - Blocked: a velvet rope with no one behind it; a door's chain hanging loose; the Blocked
+    mailbox's door hanger, as News's archive has the archive's box.
+  - Spammers: a mousetrap, the cheese still on it; a wanted poster with nobody on it; Spam's
+    shield and its check.
+
+  Each is an SVG as assets/empty/'s are: 160 × 120, a group for each ink (tint, paper, accent,
+  line, check, drawn in that order), the colours in the file only for looking at it. Here they're
+  drawn as empty.rs draws them, each ink's groups a mask in its colour from the theme (the
+  sheets' white, the drawer's own colour for the tint and the accent, the icons' grey, the
+  drawers' green check), light and dark. "Copy SVG" on the board copies the file as it would go
+  in assets/empty/. The window is the app's (theme.rs's colours, Atkinson Hyperlegible Next from
+  assets/fonts; the list's name, drawers and type as contact_list.rs and mail_list.rs draw them).
+  What's picked is kept in localStorage; a link can say it (#drawer=blocked&view=board).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .says { font-size: 12.5px; color: var(--muted); }
+  .item p { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .item.on p { display: block; }
+
+  #stage { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 3px 0; }
+
+  /* A drawing: its inks, each a mask in its colour, one over the other (empty.rs) */
+  .drawing { position: relative; flex: none; }
+  .drawing > i { position: absolute; inset: 0; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+
+  /* ---- The app's window ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .icons { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 12px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding-top: 20px; }
+  .title-row { position: relative; height: 42px; margin-bottom: 26px; display: flex; justify-content: center; }
+  .title { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .title svg { position: absolute; left: -8px; right: -8px; bottom: -3.25px; width: calc(100% + 16px); height: 8px; overflow: visible; }
+  .new-contact {
+    position: absolute; right: 0; top: 4px; height: 35px; display: flex; align-items: center; gap: 9px; padding: 0 14px 0 7px;
+    border-radius: 9px; background: var(--sheet); box-shadow: 0 0 0 1px var(--border); font-size: 16.8px; font-weight: 600; color: var(--text);
+  }
+  .new-contact kbd, .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .heading { display: flex; align-items: center; gap: 14px; padding-left: 28px; margin: 8px 0 12px; font-size: 15.75px; line-height: 21px; color: var(--heading); }
+  .heading::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+  .card { display: flex; align-items: center; gap: 16px; height: 76px; padding: 0 28px; background: var(--sheet); box-shadow: var(--shadow); }
+  .card .face { --s: 44px; }
+  .card b { display: block; font-size: 21px; line-height: 26px; font-weight: 600; }
+  .card span.addr { display: block; font-size: 15.75px; line-height: 22px; color: var(--secondary); }
+  .empty { padding-top: 30px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .empty .says { font-size: 23.1px; line-height: 31.5px; font-weight: 600; color: var(--text); }
+
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center;
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2)); }
+
+  .drawers { position: absolute; z-index: 7; left: 0; right: 12px; bottom: 11px; height: 34px; }
+  .dr {
+    position: absolute; top: 0; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 999px;
+    white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+    background: var(--drawer-field); box-shadow: 0 1px 2px var(--pill-shadow);
+  }
+  .dr.open { background: var(--tab-pill); color: var(--text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .dr.ic { padding: 0 9px 0 13px; }
+  .dr.ic > svg { width: 19px; height: 19px; color: var(--icon); }
+  .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; background: var(--drawer-count); color: var(--drawer-count-text); }
+  .dr .ok { width: 19px; height: 19px; color: var(--drawer-check); }
+
+  /* ---- The board: every drawing, beside the Inbox's ---- */
+  .board { display: grid; grid-template-columns: 150px repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+  .board .rowname { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding-right: 6px; }
+  .board .rowname b { font-size: 14px; }
+  .board .rowname span { font-size: 12px; color: var(--muted); }
+  .cell {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 10px 16px; border-radius: 12px; cursor: pointer;
+    background: var(--background); color: var(--text); font-family: 'Waterway Sans', sans-serif; border: 1px solid transparent;
+  }
+  .cell.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .cell .tag { align-self: stretch; display: flex; align-items: center; gap: 6px; font: 12px -apple-system, system-ui, sans-serif; color: var(--secondary); }
+  .cell .tag b { color: var(--text); font-weight: 600; }
+  .cell .tag button { margin-left: auto; font: 11.5px -apple-system, system-ui, sans-serif; color: var(--secondary); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+  .cell .says { font-size: 17px; font-weight: 600; }
+  .cell.ref { cursor: default; opacity: 0.92; }
+  .board .sep { grid-column: 1 / -1; height: 1px; background: var(--line); margin: 6px 0; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 13px; opacity: 0; transition: opacity 200ms; pointer-events: none; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Contacts' empty drawers</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group"><span class="label">View:</span><span class="segmented" id="view"><button data-v="window">In the window</button><button data-v="board">All of them</button></span></span>
+  <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> drawers <i>·</i> <kbd>1</kbd>–<kbd>3</kbd> drawings <i>·</i> <kbd>B</kbd> window, all <i>·</i> <kbd>T</kbd> light, dark</span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="above" id="above"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them)
+
+const ICON = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite", and the drawers' own
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', icon: 'oklch(0.560 0.012 78)',
+    separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'drawer-count': 'oklch(0.905 0.012 88)', 'drawer-count-text': 'oklch(0.400 0.011 78)', 'drawer-check': 'oklch(0.600 0.170 142)',
+    shadow: '0 0 0 0.5px oklch(0.300 0.040 88 / 0.07), 0 1px 3px oklch(0.300 0.040 88 / 0.07), 0 8px 22px -8px oklch(0.300 0.040 88 / 0.14)',
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', icon: 'oklch(0.680 0.010 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'pill-shadow': 'oklch(0 0 0 / 0.40)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'drawer-count': 'oklch(0.340 0.007 70)', 'drawer-count-text': 'oklch(0.880 0.010 85)', 'drawer-check': 'oklch(0.760 0.150 142)',
+    shadow: '0 0 0 0.5px oklch(0 0 0 / 0.35), 0 1px 3px oklch(0 0 0 / 0.30), 0 10px 26px -8px oklch(0 0 0 / 0.45)',
+  },
+};
+// Each list's own colour (Theme::section, Theme::contacts_drawer): the Contacts drawers' and, to
+// compare, the Inbox's whose drawings are beside them on the board.
+const COLOR = {
+  light: { approved: 'oklch(0.660 0.160 148)', new: 'oklch(0.540 0.200 305)', blocked: 'oklch(0.580 0.190 305)', spammers: 'oklch(0.540 0.085 55)',
+    inbox: 'oklch(0.840 0.165 88)', later: 'oklch(0.635 0.195 27)' },
+  dark: { approved: 'oklch(0.700 0.140 150)', new: 'oklch(0.740 0.150 305)', blocked: 'oklch(0.660 0.150 305)', spammers: 'oklch(0.620 0.080 60)',
+    inbox: 'oklch(0.740 0.120 90)', later: 'oklch(0.600 0.145 27)' },
+};
+
+// MARK: The drawings, as files (the colours only for looking at them)
+
+const head = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">';
+const tint = (hex, opacity) => `\n  <g id="tint" fill="${hex}" opacity="${opacity}"><circle cx="80" cy="64" r="48"/></g>`;
+const file = body => `${head}${body}\n</svg>\n`;
+const GREEN = '#3a9a55', PURPLE = '#8b44d6', VIOLET = '#9b5de5', BROWN = '#9c6b4a', CHECK = '#2f9e46';
+
+const DRAWINGS = {
+  approved: [
+    { key: 'list', name: 'Guest list', blurb: 'A guest list on a clipboard, none of its boxes ticked.', svg: file(`${tint(GREEN, 0.16)}
+  <g id="paper" fill="#ffffff"><rect x="50" y="28" width="60" height="76" rx="6"/></g>
+  <g id="accent" fill="${GREEN}"><rect x="66" y="21" width="28" height="13" rx="4"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <rect x="50" y="28" width="60" height="76" rx="6"/>
+    <rect x="66" y="21" width="28" height="13" rx="4"/>
+    <rect x="60" y="46" width="9" height="9" rx="2" stroke-width="2.5"/>
+    <rect x="60" y="63" width="9" height="9" rx="2" stroke-width="2.5"/>
+    <rect x="60" y="80" width="9" height="9" rx="2" stroke-width="2.5"/>
+    <path d="M77 50.5 H100 M77 67.5 H96 M77 84.5 H98" stroke-width="2.5" stroke-opacity="0.45"/>
+  </g>`) },
+    { key: 'book', name: 'Address book', blurb: 'An address book lying open, its letters’ tabs down the side, its pages blank.', svg: file(`${tint(GREEN, 0.16)}
+  <g id="paper" fill="#ffffff">
+    <path d="M36 36 Q58 29 79 36 V98 Q58 91 36 98 Z"/>
+    <path d="M81 36 Q102 29 122 36 V98 Q102 91 81 98 Z"/>
+  </g>
+  <g id="accent" fill="${GREEN}">
+    <rect x="119" y="42" width="9" height="11" rx="2.5"/>
+    <rect x="119" y="57" width="9" height="11" rx="2.5"/>
+    <rect x="119" y="72" width="9" height="11" rx="2.5"/>
+  </g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M36 36 Q58 29 79 36 V98 Q58 91 36 98 Z"/>
+    <path d="M81 36 Q102 29 122 36 V98 Q102 91 81 98 Z"/>
+    <path d="M46 52 H68 M46 62 H64 M91 52 H112 M91 62 H107" stroke-width="2.5" stroke-opacity="0.3"/>
+  </g>`) },
+    { key: 'card', name: 'Index card', blurb: 'A contact’s index card, its tab green, nobody on it: a dashed outline where they’d be.', svg: file(`${tint(GREEN, 0.16)}
+  <g id="paper" fill="#ffffff"><path d="M36 48 Q36 42 42 42 H60 L65 34 H87 L92 42 H118 Q124 42 124 48 V92 Q124 98 118 98 H42 Q36 98 36 92 Z"/></g>
+  <g id="accent" fill="${GREEN}"><path d="M60 42 L65 34 H87 L92 42 Z"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M36 48 Q36 42 42 42 H60 L65 34 H87 L92 42 H118 Q124 42 124 48 V92 Q124 98 118 98 H42 Q36 98 36 92 Z"/>
+    <circle cx="58" cy="63" r="7" stroke-width="2.5" stroke-dasharray="3 4" stroke-opacity="0.55"/>
+    <path d="M46 87 Q46 75 58 75 Q70 75 70 87" stroke-width="2.5" stroke-dasharray="3 4" stroke-opacity="0.55"/>
+    <path d="M80 62 H112 M80 72 H106 M80 82 H110" stroke-width="2.5" stroke-opacity="0.4"/>
+  </g>`) },
+  ],
+  new: [
+    { key: 'tag', name: 'Name tag', blurb: 'A “Hello, my name is” tag, its band purple, nothing written on it.', svg: file(`${tint(PURPLE, 0.14)}
+  <g id="paper" fill="#ffffff"><rect x="34" y="36" width="92" height="58" rx="8"/></g>
+  <g id="accent" fill="${PURPLE}"><path d="M34 44 Q34 36 42 36 H118 Q126 36 126 44 V57 H34 Z"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <rect x="34" y="36" width="92" height="58" rx="8"/>
+    <path d="M34 57 H126"/>
+    <path d="M48 80 H112" stroke-width="2.5" stroke-opacity="0.4" stroke-dasharray="1 6"/>
+  </g>`) },
+    { key: 'bell', name: 'Doorbell', blurb: 'A doorbell nobody’s rung: its button purple, its name plate blank.', svg: file(`${tint(PURPLE, 0.14)}
+  <g id="paper" fill="#ffffff"><rect x="60" y="24" width="40" height="80" rx="20"/></g>
+  <g id="accent" fill="${PURPLE}"><circle cx="80" cy="54" r="10"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <rect x="60" y="24" width="40" height="80" rx="20"/>
+    <circle cx="80" cy="54" r="14.5"/>
+    <rect x="70" y="80" width="20" height="9" rx="2" stroke-width="2.5" stroke-opacity="0.5"/>
+  </g>`) },
+    { key: 'post', name: 'Postbox', blurb: 'A postbox, its flag down: nothing’s come from anyone new.', svg: file(`${tint(PURPLE, 0.14)}
+  <g id="paper" fill="#ffffff"><path d="M38 86 V60 Q38 40 58 40 H102 Q122 40 122 60 V86 Z"/></g>
+  <g id="accent" fill="${PURPLE}"><path d="M94 66 H112 V60 Q112 58 114 58 H126 Q128 58 128 60 V72 Q128 74 126 74 H114 Q112 74 112 72 V70 H94 Z"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M38 86 V60 Q38 40 58 40 H102 Q122 40 122 60 V86 Z"/>
+    <path d="M58 40 Q76 40 76 60 V86"/>
+    <path d="M80 86 V106" stroke-width="5"/>
+    <circle cx="94" cy="68" r="2.5" fill="#6b7280"/>
+  </g>`) },
+  ],
+  blocked: [
+    { key: 'rope', name: 'Velvet rope', blurb: 'A velvet rope between two posts, and nobody held behind it.', svg: file(`${tint(VIOLET, 0.14)}
+  <g id="paper" fill="#ffffff">
+    <circle cx="46" cy="40" r="6"/><circle cx="114" cy="40" r="6"/>
+    <ellipse cx="46" cy="96" rx="13" ry="5"/><ellipse cx="114" cy="96" rx="13" ry="5"/>
+  </g>
+  <g id="accent" stroke="${VIOLET}" stroke-width="6"><path d="M46 53 Q80 86 114 53"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M46 46 V91 M114 46 V91" stroke-width="4"/>
+    <circle cx="46" cy="40" r="6"/><circle cx="114" cy="40" r="6"/>
+    <ellipse cx="46" cy="96" rx="13" ry="5"/><ellipse cx="114" cy="96" rx="13" ry="5"/>
+  </g>`) },
+    { key: 'chain', name: 'Door chain', blurb: 'A door, its chain hanging loose: not on for anyone.', svg: file(`${tint(VIOLET, 0.14)}
+  <g id="paper" fill="#ffffff"><rect x="42" y="22" width="56" height="84" rx="3"/></g>
+  <g id="accent" fill="${VIOLET}" stroke="${VIOLET}">
+    <rect x="104" y="38" width="8" height="18" rx="2" stroke="none"/>
+    <ellipse cx="91" cy="51" rx="2.6" ry="4" fill="none" stroke-width="2.5"/>
+    <ellipse cx="92.5" cy="58" rx="2.6" ry="4" fill="none" stroke-width="2.5"/>
+    <ellipse cx="94.5" cy="65" rx="2.6" ry="4" fill="none" stroke-width="2.5"/>
+    <ellipse cx="97" cy="72" rx="2.6" ry="4" fill="none" stroke-width="2.5"/>
+    <circle cx="99.5" cy="79" r="3.5" stroke="none"/>
+  </g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <rect x="42" y="22" width="56" height="84" rx="3"/>
+    <path d="M108 16 V110" stroke-width="4"/>
+    <rect x="86" y="38" width="9" height="9" rx="2" stroke-width="2.5"/>
+    <rect x="52" y="34" width="26" height="28" rx="2" stroke-width="2.5" stroke-opacity="0.35"/>
+    <rect x="52" y="70" width="26" height="26" rx="2" stroke-width="2.5" stroke-opacity="0.35"/>
+  </g>`) },
+    { key: 'hanger', name: 'Door hanger', blurb: 'The Blocked mailbox’s own: its door hanger, as News’s archive has the archive’s box.', svg: null, from: 'blocked' },
+  ],
+  spammers: [
+    { key: 'trap', name: 'Mousetrap', blurb: 'A mousetrap, set, the cheese still on it: nothing caught.', svg: file(`${tint(BROWN, 0.16)}
+  <g id="paper" fill="#ffffff"><path d="M90 65 L115 45 L125 65 Z"/></g>
+  <g id="accent" fill="${BROWN}"><rect x="28" y="68" width="104" height="21" rx="4"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <rect x="28" y="68" width="104" height="21" rx="4"/>
+    <path d="M40 68 V53 Q40 46 47 46 H69 Q76 46 76 53 V68"/>
+    <circle cx="81" cy="64" r="4" stroke-width="2.5"/>
+    <path d="M87 67 H128" stroke-width="2.5"/>
+    <path d="M90 65 L115 45 L125 65 Z"/>
+    <circle cx="111" cy="57" r="2.6" stroke-width="2"/>
+    <circle cx="118" cy="52.5" r="1.6" stroke-width="1.8"/>
+    <circle cx="103" cy="61" r="1.6" stroke-width="1.8"/>
+    <path d="M38 78.5 H62 M84 81 H120" stroke-width="2" stroke-opacity="0.35"/>
+  </g>`) },
+    { key: 'poster', name: 'Wanted poster', blurb: 'A wanted poster with nobody on it: a dashed frame where the face goes.', svg: file(`${tint(BROWN, 0.16)}
+  <g id="paper" fill="#ffffff"><path d="M46 24 H114 V104 H46 Z"/></g>
+  <g id="accent" fill="${BROWN}"><rect x="46" y="24" width="68" height="15"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M46 24 H114 V104 H46 Z"/>
+    <path d="M46 39 H114"/>
+    <rect x="61" y="47" width="38" height="33" rx="3" stroke-width="2.5" stroke-dasharray="4 4" stroke-opacity="0.6"/>
+    <path d="M60 89 H100 M67 96 H93" stroke-width="2.5" stroke-opacity="0.45"/>
+  </g>`) },
+    { key: 'shield', name: 'Shield', blurb: 'Spam’s own: its shield and the green check, the same in both places.', svg: null, from: 'junk' },
+  ],
+};
+
+// The Inbox's drawings, as assets/empty/ has them: two to borrow, and two to judge the hand by.
+const ASSETS = {
+  inbox: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tint" fill="#f0c43a" opacity="0.28"><circle cx="80" cy="64" r="48"/></g>
+  <g id="paper" fill="#ffffff">
+    <path d="M44 56 H116 L128 72 H32 Z"/>
+  </g>
+  <g id="accent" fill="#f0c43a"><path d="M32 72 H128 V92 Q128 98 122 98 H38 Q32 98 32 92 Z"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M32 72 L44 56 H116 L128 72"/>
+    <path d="M32 72 H128 V92 Q128 98 122 98 H38 Q32 98 32 92 Z"/>
+    <path d="M68 82 H92"/>
+    <path d="M42 66 H118" stroke-opacity="0.35"/>
+    <path d="M58 28 V38 M53 33 H63"/>
+    <path d="M104 22 V30 M100 26 H108"/>
+    <path d="M118 42 V48 M115 45 H121"/>
+  </g>
+</svg>
+`,
+  later: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tint" fill="#e2483d" opacity="0.18"><circle cx="80" cy="64" r="48"/></g>
+  <g id="paper" fill="#ffffff"><circle cx="76" cy="68" r="28"/></g>
+  <g id="accent" fill="#e2483d" stroke="#e2483d">
+    <circle cx="76" cy="68" r="28" fill="none" stroke-width="5"/>
+    <path d="M50 46 A12 12 0 0 1 64 36 Z" stroke-width="3"/>
+    <path d="M102 46 A12 12 0 0 0 88 36 Z" stroke-width="3"/>
+    <path d="M58 92 L52 100 M94 92 L100 100" stroke-width="5"/>
+  </g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M76 68 L66 60 M76 68 L88 60"/>
+    <circle cx="76" cy="68" r="1.5" fill="#6b7280"/>
+    <path d="M76 45 V48 M76 88 V91 M53 68 H56 M96 68 H99" stroke-opacity="0.5"/>
+    <path d="M110 34 H118 L110 42 H118" stroke-width="2.5"/>
+    <path d="M122 20 H132 L122 30 H132" stroke-width="2.5"/>
+  </g>
+</svg>
+`,
+  blocked: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tint" fill="#e2483d" opacity="0.14"><circle cx="80" cy="64" r="48"/></g>
+  <g id="paper" fill="#ffffff"><path d="M56 22 H104 Q110 22 110 28 V98 Q110 104 104 104 H56 Q50 104 50 98 V28 Q50 22 56 22 Z"/></g>
+  <g id="accent" stroke="#e2483d" stroke-width="5"><circle cx="80" cy="68" r="16"/><path d="M69 79 L91 57"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="3">
+    <path d="M56 22 H104 Q110 22 110 28 V98 Q110 104 104 104 H56 Q50 104 50 98 V28 Q50 22 56 22 Z"/>
+    <circle cx="80" cy="36" r="7"/>
+    <path d="M68 94 H92" stroke-opacity="0.45" stroke-width="2.5"/>
+  </g>
+</svg>
+`,
+  junk: `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tint" fill="#e2483d" opacity="0.14"><circle cx="80" cy="64" r="48"/></g>
+  <g id="paper" fill="#ffffff"><path d="M80 24 L112 36 V62 Q112 88 80 102 Q48 88 48 62 V36 Z"/></g>
+  <g id="accent" stroke="#e2483d" stroke-width="4"><path d="M80 24 L112 36 V62 Q112 88 80 102 Q48 88 48 62 V36 Z"/></g>
+  <g id="line" stroke="#6b7280" stroke-width="2.5" stroke-opacity="0.4"><path d="M80 32 L105 41 V62 Q105 83 80 94 Q55 83 55 62 V41 Z"/></g>
+  <g id="check" stroke="#2f9e46" stroke-width="5"><path d="M66 62 L76 72 L96 50"/></g>
+</svg>
+`,
+};
+for (const list of Object.values(DRAWINGS)) for (const d of list) if (!d.svg) d.svg = ASSETS[d.from];
+
+// MARK: The drawers
+
+const DRAWERS = [
+  { key: 'approved', name: 'Approved', title: 'Approved Contacts', says: 'No one else yet.', now: 'No one approved yet.', keycap: 'A',
+    blurb: 'Never empty today: I’m on it. With no one else, the drawing goes under my card, and its line allows for me.' },
+  { key: 'new', name: 'New senders', title: 'New senders', says: 'No new senders.', keycap: 'S',
+    blurb: 'Who’s written but isn’t approved yet: empty, everyone who’s written is sorted.' },
+  { key: 'blocked', name: 'Blocked', title: 'Blocked Contacts', says: 'No one blocked.', keycap: 'D',
+    blurb: 'Whoever’s blocked, their mail all in Blocked.' },
+  { key: 'spammers', name: 'Spammers', title: 'Spammers', says: 'No spammers.', keycap: 'X',
+    blurb: 'New senders whose mail I marked spam.' },
+];
+
+// MARK: State
+
+const DEFAULTS = { drawer: 'new', theme: 'light', view: 'window', approved: 'list', new: 'tag', blocked: 'rope', spammers: 'trap' };
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('contacts-empty') || '{}'));
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) state[k] = v;
+}
+const save = () => {
+  localStorage.setItem('contacts-empty', JSON.stringify(state));
+  history.replaceState(null, '', `#drawer=${state.drawer}&view=${state.view}`);
+};
+
+// MARK: Drawing, as empty.rs does
+
+const INKS = ['paper', 'tint', 'accent', 'line', 'check'];
+
+// Each ink's groups on their own, after the file's start, as `empty::layers` splits them.
+function layers(source) {
+  const start = source.indexOf('<g');
+  const groups = [...source.slice(start).matchAll(/<g\b[^>]*\bid="(\w+)"[^>]*>[\s\S]*?<\/g>/g)];
+  return INKS.map(ink => {
+    const inked = groups.filter(g => g[1] === ink).map(g => g[0]);
+    return inked.length ? [ink, `${source.slice(0, start)}${inked.join('')}</svg>`] : null;
+  }).filter(Boolean);
+}
+
+function inkColor(ink, list) {
+  const t = THEMES[state.theme], c = COLOR[state.theme][list];
+  return { paper: t.sheet, tint: c, accent: c, line: t.icon, check: t['drawer-check'] }[ink];
+}
+
+function drawing(source, list, w = 160) {
+  const h = w * 120 / 160;
+  return `<div class="drawing" style="width:${w}px;height:${h}px">${layers(source).map(([ink, layer]) => {
+    // In single quotes: the style attribute it goes in has double ones.
+    const url = `url('data:image/svg+xml;charset=utf-8,${encodeURIComponent(layer)}')`;
+    return `<i style="background:${inkColor(ink, list)};-webkit-mask-image:${url};mask-image:${url}"></i>`;
+  }).join('')}</div>`;
+}
+
+const picked = key => DRAWINGS[key].find(d => d.key === state[key]) || DRAWINGS[key][0];
+
+// MARK: The window
+
+const W = 1280, H = 1050;
+
+// A list's name, underlined in its colour (underline.rs): a stroke a little bowed and tilted,
+// fading in from its left end.
+function title(text, color) {
+  const id = `fade${Math.random().toString(36).slice(2, 7)}`;
+  return `<span class="title">${text}<svg viewBox="0 0 100 8" preserveAspectRatio="none">
+    <defs><linearGradient id="${id}" x1="0" x2="1"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.22" stop-color="${color}"/></linearGradient></defs>
+    <path d="M1 5.6 Q50 4.6 99 2.6" stroke="url(#${id})" stroke-width="4.5" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke"/></svg></span>`;
+}
+
+function windowHtml() {
+  const d = DRAWERS.find(x => x.key === state.drawer);
+  const c = COLOR[state.theme][d.key];
+  const me = d.key === 'approved' ? `<div class="heading">ME</div>
+    <div class="card"><span class="face" style="--p1:oklch(0.80 0.07 60);--p2:oklch(0.62 0.09 40);--skin:oklch(0.86 0.05 60);--shirt:oklch(0.38 0.06 140)"></span>
+      <div><b>Me</b><span class="addr">me@example.com</span></div></div>` : '';
+  const open = k => (state.drawer === k ? 'open' : '');
+  return `<div class="win" style="width:${W}px;height:${H}px">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="tabs"><span class="tab">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab open">Contacts</span></div>
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="col">
+      <div class="title-row">${title(d.title, c)}${d.key === 'approved' ? '<span class="new-contact"><kbd>N</kbd>New contact</span>' : ''}</div>
+      ${me}
+      <div class="empty">${drawing(picked(d.key).svg, d.key)}<div class="says">${d.says}</div></div>
+    </div>
+    <div class="drawers">
+      <span class="dr ${open('approved')}" style="left:396px">Approved <span class="cnt">0</span><kbd>A</kbd></span>
+      <span class="dr ${open('new')}" style="left:560px">New senders <span class="ok">${svg('check', 3)}</span><kbd>S</kbd></span>
+      <span class="dr ${open('blocked')}" style="left:745px">Blocked <span class="cnt">0</span><kbd>D</kbd></span>
+      <span class="dr ic ${open('spammers')}" style="right:0">${svg('shield')}<kbd>X</kbd></span>
+    </div></div></div>`;
+}
+
+// MARK: The board
+
+function boardHtml() {
+  const ref = [['inbox', 'Sort through', 'All sorted.'], ['later', 'Get back to', 'Nothing to get back to.'], ['blocked', 'Blocked', 'Nothing blocked.'], ['junk', 'Spam', 'No spam.']];
+  const refColor = { inbox: 'inbox', later: 'later', blocked: 'blocked', junk: 'spammers' };
+  let html = `<div class="board"><div class="rowname"><b>The Inbox’s</b><span>as they are, to judge the hand by</span></div>` +
+    ref.map(([k, name, says]) => `<div class="cell ref"><div class="tag"><b>${name}</b></div>${drawing(ASSETS[k], refColor[k], 176)}<div class="says">${says}</div></div>`).join('') +
+    `<div class="sep"></div>`;
+  for (const d of DRAWERS) {
+    html += `<div class="rowname"><b>${d.name}</b><span>${d.says}</span></div>` +
+      DRAWINGS[d.key].map((x, n) => `<div class="cell ${state[d.key] === x.key ? 'on' : ''}" data-drawer="${d.key}" data-pick="${x.key}">
+        <div class="tag"><b>${n + 1}. ${x.name}</b>${x.from ? ' (as now)' : ''}<button data-copy="${d.key}:${x.key}">Copy SVG</button></div>
+        ${drawing(x.svg, d.key, 176)}<div class="says">${d.says}</div></div>`).join('') + '<div></div>';
+  }
+  return html + '</div>';
+}
+
+// MARK: Apply
+
+function apply() {
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const fit = document.getElementById('fit');
+  const d = DRAWERS.find(x => x.key === state.drawer);
+  if (state.view === 'window') {
+    fit.innerHTML = windowHtml();
+    const win = fit.firstElementChild;
+    for (const [k, v] of Object.entries(t)) win.style.setProperty(`--${k}`, v);
+    const scale = Math.min(1, fit.clientWidth / W);
+    win.style.transform = `scale(${scale})`;
+    fit.style.height = `${H * scale}px`;
+  } else {
+    fit.innerHTML = boardHtml();
+    fit.style.height = '';
+    for (const [k, v] of Object.entries(t)) fit.firstElementChild.style.setProperty(`--${k}`, v);
+  }
+  for (const id of ['theme', 'view'])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('nav').innerHTML = `<p class="intro"><b>A drawing over each empty drawer’s line</b>, in its colour, as every mailbox has: three for each of Contacts’ drawers.</p>` +
+    DRAWERS.map(x => `<button class="item ${x.key === state.drawer ? 'on' : ''}" data-drawer="${x.key}">
+      <div class="top"><span class="swatch" style="background:${COLOR[state.theme][x.key]}"></span><span class="name">${x.name}</span><span class="says">${picked(x.key).name}</span></div>
+      <p>${x.blurb}</p></button>`).join('');
+  document.getElementById('above').innerHTML = state.view === 'window'
+    ? `<span class="label">${d.name}:</span><span class="segmented" id="pick">${DRAWINGS[d.key].map((x, n) =>
+        `<button data-v="${x.key}" class="${state[d.key] === x.key ? 'on' : ''}">${n + 1} ${x.name}</button>`).join('')}</span>
+       <span class="label">${picked(d.key).blurb}</span>`
+    : `<span class="label">Click a drawing to see it in the window.</span>`;
+  document.getElementById('caption').innerHTML = CAPTION;
+  save();
+}
+
+const CAPTION = `<ul>
+  <li><b>In the same hand</b> as the Inbox’s (on the board, above them): 160 × 120, a faint disc of the drawer’s colour behind, paper white, the outlines in the icons’ grey 3 wide, details 2.5 and fainter, one part in the drawer’s colour. Things with nothing on them or in them, not people: a blank tag, an empty frame, a rope with nobody behind it.</li>
+  <li><b>Two borrowed</b>: Blocked’s door hanger and Spam’s shield are the mailboxes’ own, as News’s archive has the archive’s box and Read later Get back to’s clock. The drawers would then say the same thing twice over (Blocked holds the mail, Blocked Contacts the people), which is the argument for drawings of their own.</li>
+  <li><b>Approved</b> is never empty today: I’m on it, so its line today (“No one approved yet.”) can’t show. With only me there, the drawing could go under my card with a line that allows for me (“No one else yet.”), as the window shows.</li>
+  <li><b>In the app</b> each would be a file in assets/empty/ (contacts’ drawers named after them: <code>approved.svg</code>, <code>new_senders.svg</code>…) and <code>empty::drawing</code> would take the drawer’s colour (<code>Theme::contacts_drawer</code>) as a mailbox’s takes <code>Theme::section</code>. The search finding no one stays without a drawing, as mail’s search does.</li>
+</ul>`;
+
+// MARK: Input
+
+function toast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('on');
+  setTimeout(() => el.classList.remove('on'), 1600);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const area = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.append(area); area.select(); document.execCommand('copy'); area.remove();
+  }
+}
+
+window.addEventListener('resize', apply);
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b && b.parentElement.id in DEFAULTS) { state[b.parentElement.id] = b.dataset.v; apply(); }
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-drawer]');
+  if (b) { state.drawer = b.dataset.drawer; apply(); }
+});
+document.getElementById('above').addEventListener('click', e => {
+  const b = e.target.closest('#pick button');
+  if (b) { state[state.drawer] = b.dataset.v; apply(); }
+});
+document.getElementById('fit').addEventListener('click', e => {
+  const c = e.target.closest('[data-copy]');
+  if (c) {
+    const [k, key] = c.dataset.copy.split(':');
+    const d = DRAWINGS[k].find(x => x.key === key);
+    copy(d.svg).then(() => toast(`Copied ${d.name}’s SVG`));
+    return;
+  }
+  const cell = e.target.closest('[data-pick]');
+  if (cell) { state.drawer = cell.dataset.drawer; state[cell.dataset.drawer] = cell.dataset.pick; state.view = 'window'; apply(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const keys = DRAWERS.map(d => d.key), k = e.key.toLowerCase();
+  if (k === 'arrowdown' || k === 'arrowup') {
+    const n = keys.indexOf(state.drawer) + (k === 'arrowdown' ? 1 : -1);
+    state.drawer = keys[(n + keys.length) % keys.length];
+  } else if (/^[1-3]$/.test(k)) state[state.drawer] = DRAWINGS[state.drawer][Number(k) - 1].key;
+  else if (k === 'b') state.view = state.view === 'window' ? 'board' : 'window';
+  else if (k === 't') state.theme = state.theme === 'light' ? 'dark' : 'light';
+  else return;
+  e.preventDefault();
+  apply();
+});
+
+document.fonts.ready.then(apply);
+apply();
+const headerHeight = () => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`);
+headerHeight();
+window.addEventListener('resize', headerHeight);
+</script>
+</body>
+</html>
