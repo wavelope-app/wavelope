@@ -26,6 +26,13 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-18 — Escape from the search goes back to the thread it was opened over (main)
+
+- [x] Reported: on a thread from Sort through, `/` and then Escape landed on Sort through's list, not the thread. `find` replaced the page with the results and `close_search` always showed the mailbox's list (3afd765).
+- [x] Built: `Root::search_over` keeps the thread the search was opened over (a `Back`: the tab, the list and its row selected, the page), and closing the search (Escape, the search button) goes back to it, as it was left, through `history::thread_again` (passed over if it's gone, and the list shown as before). Opened over a list, nothing's kept, so Escape shows the list as before. In Contacts nothing changed.
+- [x] Decisions: `/` on one of the search's results is kept too (`result_over`): Escape from the field goes back to that result, the search's words as they were, and the search stays open; once the results take the keyboard (Return, ↓, a result opened) it's forgotten, and Escape closes the search, back to the thread it was opened over. A history place keeps `search_over`, so a search gone back to still closes onto its thread. `Root::back_here` builds the `Back` that a contact's page uses too.
+- [x] Checks: formatting and both Clippy runs clean. 445 Rust tests. 1,706 off-screen checks: `search`, 18 new (`/` on a thread from Sort through and Escape back to it, its row still selected under it; `/` on a result, words typed, Escape back to it with the search's words as they were, then the results, then the thread the search was opened over). In the VM, `core` and `search`, 223 checks, all passed; the screenshots look right.
+
 ### 2026-12-18 — Find in the thread (main)
 
 - [x] Built from the mockup as picked (865ce42): the field in the toolbar in the tabs' place ("Find in this thread"), the marker, the rest as it is, ticks along the right edge and a count under each writer. `find.rs` matches (case and diacritics aside through `contacts::fold_char`, curly quotes as straight, a run of spaces as one), `email_view/finding.rs` gathers, marks and goes to them, `root/find.rs` is the field and its keys. `TextField::set_found` marks ranges behind the text (as an image's chip is drawn); the one gone to is a run of its own for its darker text, which the dark needs on the gold.
