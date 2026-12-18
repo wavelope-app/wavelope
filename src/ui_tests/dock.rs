@@ -7,7 +7,7 @@ use super::{Checked, MAIL, Ui};
 
 /// Unread messages that came in to Sort through, but a new sender's: worked out here apart from
 /// `Store::unread_to_sort`.
-fn counted(ui: &Ui) -> usize {
+pub(super) fn counted(ui: &Ui) -> usize {
     ui.sql(&format!(
         "select count(*) from {MAIL} e
          where e.mailbox = 'inbox' and e.role = 'received' and not e.seen

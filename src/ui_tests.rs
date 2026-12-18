@@ -18,6 +18,7 @@ mod account;
 mod archive;
 mod block;
 mod blocked_recipients;
+mod close_window;
 mod compose;
 mod contact_moves;
 mod contacts;
@@ -85,6 +86,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("wheel", wheel::run),
     ("new-sender", new_sender::run),
     ("dock", dock::run),
+    ("close-window", close_window::run),
     ("forward", forward::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
@@ -468,7 +470,12 @@ impl Ui {
 
     /// A frame, as the display's would be: what was asked of it first (`Window::on_next_frame`:
     /// the wheel's steps, `wheel.rs`), then the window drawn.
+    /// With the main window closed (⌘W), nothing is drawn; opened again, the new one is.
     fn frame(&mut self) {
+        let Some(main) = self.cx.update(|cx| crate::root::main_window_open(cx)) else {
+            return;
+        };
+        self.window = main.into();
         self.cx
             .update_window(self.window, |_, window, cx| {
                 window.simulate_next_frame(cx);
@@ -564,6 +571,29 @@ impl Ui {
             self.settle();
         }
         enabled
+    }
+
+    /// Picks a menu bar item, or presses its key, with no window open: the app's own (`App`'s)
+    /// actions take it, if it's enabled, as for `menu`. Whether it was.
+    pub fn menu_with_no_window(&mut self, action: &dyn Action) -> bool {
+        let enabled = self.cx.update(|cx| cx.is_action_available(action));
+        if enabled {
+            // In an update of the app's, as the menu bar's dispatch is, for what the action
+            // leaves to do (`App::defer`) to be done as it ends: the test context's own `update`
+            // isn't one, and with no window, no frame drawn ends one.
+            self.cx.update(|cx| {
+                crate::mail::mail(cx).update(cx, |_, cx| cx.dispatch_action(action));
+            });
+            self.settle();
+        }
+        enabled
+    }
+
+    /// The Dock's icon clicked with no window on screen (`App::on_reopen`, which gpui's test
+    /// platform never calls): what the app does then.
+    pub fn click_in_dock(&mut self) {
+        self.cx.update(crate::root::show_main_window);
+        self.settle();
     }
 
     /// Whether a menu bar item is enabled, as `menu` asks.

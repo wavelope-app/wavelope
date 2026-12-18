@@ -78,7 +78,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::{
-    App, AppContext, DisplayId, Menu, MenuItem, OsAction, TitlebarOptions, WindowBounds,
+    App, AppContext, DisplayId, Menu, MenuItem, OsAction, TitlebarOptions, Window, WindowBounds,
     WindowHandle, WindowOptions, point, px, size,
 };
 
@@ -440,69 +440,67 @@ fn main() {
             std::process::exit(1);
         });
 
-    gpui_platform::application()
-        .with_assets(theme::Assets)
-        .run(move |cx: &mut App| {
-            cx.set_global(overrides);
-            init(store, cx);
-            keys::let_shift_option_tab_through();
-            input_log::start(cx);
-            keys::log_keystrokes(cx);
-            cx.on_action(|_: &Quit, cx| {
-                quit(cx);
-            });
-            // ⌘W in the main window (other windows close themselves).
-            cx.on_action(|_: &CloseWindow, cx| {
-                quit(cx);
-            });
-            cx.set_menus([
-                Menu::new("Waterway").items([
-                    MenuItem::action("Settings…", keys::ShowSettings),
-                    MenuItem::separator(),
-                    MenuItem::action("Quit Waterway", Quit),
-                ]),
-                Menu::new("File").items([
-                    MenuItem::action("New Message", keys::NewMessage),
-                    MenuItem::separator(),
-                    MenuItem::action("Close Window", CloseWindow),
-                ]),
-                Menu::new("Edit").items([
-                    MenuItem::os_action("Undo", text_field::Undo, OsAction::Undo),
-                    MenuItem::os_action("Redo", text_field::Redo, OsAction::Redo),
-                    MenuItem::separator(),
-                    MenuItem::os_action("Cut", text_field::Cut, OsAction::Cut),
-                    MenuItem::os_action("Copy", text_field::Copy, OsAction::Copy),
-                    MenuItem::os_action("Paste", text_field::Paste, OsAction::Paste),
-                    MenuItem::os_action("Select All", text_field::SelectAll, OsAction::SelectAll),
-                    MenuItem::separator(),
-                    // ⌘F: on a thread, find in it; elsewhere, Search (`Root::find_here`). Not
-                    // `Find`, whose key, `/`, a menu would take from every text field.
-                    MenuItem::action("Find…", keys::FindHere),
-                ]),
-                // The tabs, with no key: theirs are ⇧ and a digit (`Root::number_row`), and the
-                // drawers' ⇧ and a letter, which a menu would take from every text field.
-                Menu::new("View").items([
-                    MenuItem::action("Inbox", keys::ShowInbox),
-                    MenuItem::action("Writings", keys::ShowWritings),
-                    MenuItem::action("News", keys::ShowNews),
-                    MenuItem::action("Contacts", keys::ShowContacts),
-                ]),
-                Menu::new("Window").items([
-                    MenuItem::action("Minimize", Minimize),
-                    MenuItem::action("Zoom", Zoom),
-                ]),
-                Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", keys::ToggleHelp)]),
-            ]);
-
-            Spelling::load_in_background(cx);
-            if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
-                sync::start(path, cx);
-            }
-
-            let (display_id, window_bounds) = window_state::restore(cx);
-            open_main_window(main_window_options(display_id, window_bounds), cx);
-            cx.activate(true);
+    let app = gpui_platform::application().with_assets(theme::Assets);
+    // The Dock's icon clicked (or the app opened again) with no window on screen: the main
+    // window, again, as Mail's viewer comes back.
+    app.on_reopen(root::show_main_window);
+    app.run(move |cx: &mut App| {
+        cx.set_global(overrides);
+        init(store, cx);
+        keys::let_shift_option_tab_through();
+        input_log::start(cx);
+        keys::log_keystrokes(cx);
+        cx.on_action(|_: &Quit, cx| {
+            quit(cx);
         });
+        cx.set_menus([
+            Menu::new("Waterway").items([
+                MenuItem::action("Settings…", keys::ShowSettings),
+                MenuItem::separator(),
+                MenuItem::action("Quit Waterway", Quit),
+            ]),
+            Menu::new("File").items([
+                MenuItem::action("New Message", keys::NewMessage),
+                MenuItem::separator(),
+                MenuItem::action("Close Window", CloseWindow),
+            ]),
+            Menu::new("Edit").items([
+                MenuItem::os_action("Undo", text_field::Undo, OsAction::Undo),
+                MenuItem::os_action("Redo", text_field::Redo, OsAction::Redo),
+                MenuItem::separator(),
+                MenuItem::os_action("Cut", text_field::Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", text_field::Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", text_field::Paste, OsAction::Paste),
+                MenuItem::os_action("Select All", text_field::SelectAll, OsAction::SelectAll),
+                MenuItem::separator(),
+                // ⌘F: on a thread, find in it; elsewhere, Search (`Root::find_here`). Not
+                // `Find`, whose key, `/`, a menu would take from every text field.
+                MenuItem::action("Find…", keys::FindHere),
+            ]),
+            // The tabs, with no key: theirs are ⇧ and a digit (`Root::number_row`), and the
+            // drawers' ⇧ and a letter, which a menu would take from every text field.
+            Menu::new("View").items([
+                MenuItem::action("Inbox", keys::ShowInbox),
+                MenuItem::action("Writings", keys::ShowWritings),
+                MenuItem::action("News", keys::ShowNews),
+                MenuItem::action("Contacts", keys::ShowContacts),
+            ]),
+            Menu::new("Window").items([
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Zoom", Zoom),
+            ]),
+            Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", keys::ToggleHelp)]),
+        ]);
+
+        Spelling::load_in_background(cx);
+        if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
+            sync::start(path, cx);
+        }
+
+        let (display_id, window_bounds) = window_state::restore(cx);
+        open_main_window(main_window_options(display_id, window_bounds), cx);
+        cx.activate(true);
+    });
 }
 
 /// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the
@@ -515,6 +513,7 @@ fn init(store: Store, cx: &mut App) {
     spelling::init(cx);
     mail::init(cx);
     dock::init(cx);
+    bind_app_actions(cx);
     email_view::init(cx);
     marks::init(cx);
     text_field::bind_keys(cx);
@@ -528,6 +527,10 @@ fn init(store: Store, cx: &mut App) {
     keys::bind_keys(cx);
 }
 
+/// Where the window's buttons (close, minimize, zoom) start, from its top left: the close
+/// button's, AppKit's own, at least 14 points square.
+const TRAFFIC_LIGHTS: (f32, f32) = (20., 21.);
+
 /// The main window, at `bounds` on the display `display_id`.
 fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> WindowOptions {
     WindowOptions {
@@ -536,7 +539,7 @@ fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> W
         titlebar: Some(TitlebarOptions {
             title: Some("Waterway".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(20.), px(21.))),
+            traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
         }),
         window_min_size: Some(size(px(900.), px(480.))),
         // The theme's colors are converted to Display P3. Without this the window isn't
@@ -549,6 +552,7 @@ fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> W
     }
 }
 
+/// ⌘Q: what's being written saved, the app quits.
 fn quit(cx: &mut App) -> bool {
     if !compose::save_before_leaving(None, cx) {
         return false;
@@ -558,13 +562,67 @@ fn quit(cx: &mut App) -> bool {
     true
 }
 
-/// Opens the main window, with what acts on it: ⌘N writes there, Minimize and Zoom act on the
-/// window in front.
+/// What the app does whichever window is in front, or with none: ⌘W in the main window (which
+/// `Root` takes, the page having the keyboard) closes it, ⌘N writes in the main window, Minimize
+/// and Zoom act on the window in front, and the menu bar's items open the main window again
+/// (`root::bind_menu_items`).
+fn bind_app_actions(cx: &mut App) {
+    // ⌘W with nothing in the main window to take it (other windows close themselves).
+    cx.on_action(|_: &CloseWindow, cx| {
+        let (Some(front), Some(main)) = (cx.active_window(), root::main_window_open(cx)) else {
+            return;
+        };
+        if front == main.into() {
+            cx.defer(move |cx| {
+                main.update(cx, |root, window, cx| root.close_window(window, cx))
+                    .ok();
+            });
+        }
+    });
+    cx.on_action(|_: &keys::NewMessage, cx| {
+        cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
+    });
+    cx.on_action(|_: &Minimize, cx| {
+        if let Some(front) = cx.active_window() {
+            front
+                .update(cx, |_, window, _| window.minimize_window())
+                .ok();
+        }
+    });
+    cx.on_action(|_: &Zoom, cx| {
+        if let Some(front) = cx.active_window() {
+            front.update(cx, |_, window, _| window.zoom_window()).ok();
+        }
+    });
+    root::bind_menu_items(cx);
+}
+
+/// Closes the main window (⌘W, its close button), once what's being written in it is saved:
+/// `false` if it couldn't be, and it stays. The app runs on without it, as Mail does, syncing,
+/// the Dock's badge counting what comes in; the Dock's icon brings it back (`reopen_main_window`),
+/// and ⌘Q quits.
+pub fn closing_main_window(window: &mut Window, cx: &mut App) -> bool {
+    if !compose::save_before_leaving(Some(window), cx) {
+        return false;
+    }
+    log::info!("closed the main window");
+    true
+}
+
+/// Opens the main window again, closed: where it was put last, a new page on Sort through.
+pub fn reopen_main_window(cx: &mut App) -> WindowHandle<Root> {
+    let (display_id, window_bounds) = window_state::restore(cx);
+    let window = open_main_window(main_window_options(display_id, window_bounds), cx);
+    log::info!("opened the main window again");
+    window
+}
+
+/// Opens the main window.
 fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> {
     let window = cx
         .open_window(place_window(options), |window, cx| {
             theme::scale_window(window);
-            window.on_window_should_close(cx, |_, cx| quit(cx));
+            window.on_window_should_close(cx, closing_main_window);
             cx.new(|cx| {
                 window_state::remember(window, cx);
                 Root::new(window, cx)
@@ -572,19 +630,9 @@ fn open_main_window(options: WindowOptions, cx: &mut App) -> WindowHandle<Root> 
         })
         .expect("failed to open the window");
     cx.set_global(root::MainWindow(window));
-    cx.on_action(|_: &keys::NewMessage, cx| {
-        cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
-    });
-    cx.on_action(move |_: &Minimize, cx| {
-        let front = cx.active_window().unwrap_or(window.into());
-        front
-            .update(cx, |_, window, _| window.minimize_window())
-            .ok();
-    });
-    cx.on_action(move |_: &Zoom, cx| {
-        let front = cx.active_window().unwrap_or(window.into());
-        front.update(cx, |_, window, _| window.zoom_window()).ok();
-    });
+    // For the VM's test to click it (`relaunch`): its middle.
+    let (x, y) = TRAFFIC_LIGHTS;
+    layout::log_position("close button".into(), point(px(x + 7.), px(y + 7.)));
     window
 }
 

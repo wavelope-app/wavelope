@@ -187,6 +187,13 @@ close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, w
 file_log_has() { grep -qE "$1" "$(dirname "$db")/Waterway.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
+# window_is "<x> <y> <width> <height>": the app's window there, that large (as $helper window
+# gives them). Wait for it: a window opened while the app's in front grows in (AppKit's animation).
+window_is() {
+  local x y w h
+  read -r x y w h <<<"$("$helper" window "$app_pid")"
+  [[ "$x $y $w $h" == "$1" ]]
+}
 # drawn_below <what> <other>: the app last drew <what> below <other> (both logged where they
 # are).
 drawn_below() {
@@ -1443,8 +1450,45 @@ scenario_relaunch() {
   check "the rest of the Trash stays" \
     equals "$(sql "select count(*) from $MAIL where mailbox = 'trash'")" "$((in_trash - 1))"
   shot 18-relaunched
+
+  step "⌘W closes the window, the app running on with its badge in the Dock; opened again (as a click on the Dock's icon opens it) where it was"
+  # Mail coming in with the window closed, counted on the badge, is tested off screen
+  # (src/ui_tests/close_window.rs), as are ⌘N and the menu bar's items opening it again.
+  badge=$(dock_badge)
+  check "a badge in the Dock" test -n "$badge"
+  log_mark
+  key $KEY_W cmd
+  check "⌘W closes the main window" wait_for 3 log_since "closed the main window"
+  check "no window on screen" wait_for 3 windows_are 0
+  check "the app runs on" kill -0 "$app_pid"
+  check "the Dock's badge still says $badge" dock_badge_is "$badge"
+  shot_screen 18a-closed
+  # `open` on the app running sends it what a click on its icon in the Dock does (a reopen).
+  inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
+  log_mark
+  open "${app%/Contents/MacOS/*}"
+  check "opened again" wait_for 5 log_since "opened the main window again"
+  check "one window" wait_for 5 windows_are 1
+  check "in front" wait_for 3 app_in_front
+  check "on Sort through" wait_for 5 log_since "loaded $inbox_count emails in inbox"
+  check "where it was, as large" wait_for 3 window_is "$placed"
+  shot 18b-opened-again
+
+  step "Its close button closes it too; opened again, ⌘Q quits"
+  close=$(at "close button")
+  check "the close button's place logged" test -n "$close"
+  log_mark
+  click "${close%,*}" "${close#*,}"
+  check "the close button closes it" wait_for 3 log_since "closed the main window"
+  check "no window on screen" wait_for 3 windows_are 0
+  check "the app runs on" kill -0 "$app_pid"
+  log_mark
+  open "${app%/Contents/MacOS/*}"
+  check "opened again" wait_for 5 log_since "opened the main window again"
+  check "one window" wait_for 5 windows_are 1
+  check "in front" wait_for 3 app_in_front
   key $KEY_Q cmd
-  wait_for 5 app_exited
+  check "⌘Q quits" wait_for 5 app_exited
 
   step "The log file beside the database has both runs, in a line each, and the move"
   check "started by a build named by its commit" \
@@ -1455,6 +1499,9 @@ scenario_relaunch() {
     file_log_has " INFO  mail +deleted 1 emails after 30 days in the trash$"
   check "quitting, both times" \
     equals "$(grep -cE ' INFO  app +quit$' "$(dirname "$db")/Waterway.log")" 2
+  check "the window closed twice, and opened again" equals \
+    "$(grep -cE ' INFO  app +(closed the main window|opened the main window again)$' \
+      "$(dirname "$db")/Waterway.log")" 4
 }
 
 # Only the installed app opens my own database, the one in Application Support (main.rs's

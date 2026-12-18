@@ -119,73 +119,122 @@ enum Shows {
 }
 
 /// The main window, for writing from another one: ⌘N, or forwarding from a message's own
-/// window.
+/// window. Closed (⌘W), the handle is of a window that's gone: `main_window_open` says so.
 pub struct MainWindow(pub WindowHandle<Root>);
 
 impl Global for MainWindow {}
 
+/// The main window, unless it's closed: ⌘W and its close button close it, the app running on
+/// (`crate::closing_main_window`).
+pub fn main_window_open(cx: &App) -> Option<WindowHandle<Root>> {
+    let main = cx.try_global::<MainWindow>()?.0;
+    (cx.windows().iter())
+        .any(|window| window.window_id() == main.window_id())
+        .then_some(main)
+}
+
+/// Does `then` in the main window, brought to the front: opened again first if it was closed.
+/// Off screen it's left where it is, not taking the keyboard (`crate::place_window`).
+fn in_main_window(
+    cx: &mut App,
+    then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static,
+) {
+    let main = match main_window_open(cx) {
+        Some(main) => main,
+        None => crate::reopen_main_window(cx),
+    };
+    main.update(cx, |root, window, cx| {
+        if !crate::off_screen() {
+            window.activate_window();
+        }
+        then(root, window, cx);
+    })
+    .ok();
+}
+
+/// The main window in front, opened again if it was closed: the Dock's icon clicked with no
+/// window on screen.
+pub fn show_main_window(cx: &mut App) {
+    in_main_window(cx, |_, _, _| {});
+}
+
+/// The menu bar's items for the main window, from another window or with it closed: they bring
+/// it back to the front, opened again if need be, and do what they say there. Its own `Root`
+/// takes them first while it has the keyboard. Deferred: they may come from the main window's
+/// own dispatch, which can't update it again (`show_contact_in_main_window`).
+pub fn bind_menu_items(cx: &mut App) {
+    fn then(cx: &mut App, then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static) {
+        cx.defer(move |cx| in_main_window(cx, then));
+    }
+    cx.on_action(|_: &ShowSettings, cx| {
+        then(cx, |root, window, cx| {
+            root.show_settings(&ShowSettings, window, cx)
+        })
+    });
+    cx.on_action(|_: &ShowInbox, cx| {
+        then(cx, |root, window, cx| {
+            root.set_tab(Mailbox::Inbox, window, cx)
+        })
+    });
+    cx.on_action(|_: &ShowWritings, cx| {
+        then(cx, |root, window, cx| {
+            root.show_tab(Tab::Writings, window, cx)
+        })
+    });
+    cx.on_action(|_: &ShowNews, cx| {
+        then(cx, |root, window, cx| {
+            root.set_tab(Mailbox::News, window, cx)
+        })
+    });
+    cx.on_action(|_: &ShowContacts, cx| {
+        then(cx, |root, window, cx| root.show_contacts(window, cx))
+    });
+    cx.on_action(|_: &FindHere, cx| {
+        then(cx, |root, window, cx| root.find_here(&FindHere, window, cx))
+    });
+    cx.on_action(|_: &ToggleHelp, cx| {
+        then(cx, |root, window, cx| {
+            root.toggle_help(&ToggleHelp, window, cx)
+        })
+    });
+}
+
 /// Writes `kind` in the main window, brought to the front.
 pub fn write_in_main_window(kind: ComposeKind, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
-        return;
-    };
-    handle
-        .update(cx, |root, window, cx| {
-            window.activate_window();
-            root.write(kind, window, cx);
-        })
-        .ok();
+    in_main_window(cx, move |root, window, cx| root.write(kind, window, cx));
 }
 
 /// Opens message `id`'s thread in the main window, from another window or its own.
 pub fn show_in_main_window(id: EmailId, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
-        return;
-    };
-    handle
-        .update(cx, |root, window, cx| {
-            window.activate_window();
-            root.open_email(id, window, cx);
-        })
-        .ok();
+    in_main_window(cx, move |root, window, cx| root.open_email(id, window, cx));
 }
 
 /// Contact `id`'s page in the main window, the editor over it (Edit on a card over a page:
 /// `hover_card.rs`), deferred as `show_contact_in_main_window` is.
 pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
-        return;
-    };
     cx.defer(move |cx| {
-        handle
-            .update(cx, |root, window, cx| {
-                window.activate_window();
-                root.show_contact(id, true, window, cx);
-                root.edit_contact(window, cx);
-            })
-            .ok();
+        in_main_window(cx, move |root, window, cx| {
+            root.show_contact(id, true, window, cx);
+            root.edit_contact(window, cx);
+        });
     });
 }
 
-/// Shows contact `id`'s page in the main window, from another window or its own (a click on a
-/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
-/// done in a window now is done: the main window can't be updated from inside its own update.
 /// Starts the main window over, on Settings, and closes the others: the mail they showed is gone,
-/// another account's in its place (`account::connect`).
+/// another account's in its place (`account::connect`). Closed, the main window opens again on
+/// Sort through, as it would anyway.
 pub fn start_over_in_main_window(cx: &mut App) {
-    let Some(main) = cx
-        .try_global::<MainWindow>()
-        .map(|main| AnyWindowHandle::from(main.0))
-    else {
-        return;
-    };
+    let main = main_window_open(cx).map(AnyWindowHandle::from);
     for window in cx.windows() {
-        if window.window_id() != main.window_id() {
+        if Some(window.window_id()) != main.map(|main| main.window_id()) {
             window
                 .update(cx, |_, window, _| window.remove_window())
                 .ok();
         }
     }
+    let Some(main) = main else {
+        return;
+    };
     cx.update_window(main, |_, window, cx| {
         let root = window.replace_root(cx, |window, cx| {
             crate::window_state::remember(window, cx);
@@ -197,17 +246,14 @@ pub fn start_over_in_main_window(cx: &mut App) {
     log::info!("started the main window over");
 }
 
+/// Shows contact `id`'s page in the main window, from another window or its own (a click on a
+/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
+/// done in a window now is done: the main window can't be updated from inside its own update.
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
-    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
-        return;
-    };
     cx.defer(move |cx| {
-        handle
-            .update(cx, |root, window, cx| {
-                window.activate_window();
-                root.show_contact(id, true, window, cx);
-            })
-            .ok();
+        in_main_window(cx, move |root, window, cx| {
+            root.show_contact(id, true, window, cx)
+        });
     });
 }
 
@@ -839,6 +885,14 @@ impl Root {
         match tab.mailbox() {
             Some(mailbox) => self.set_tab(mailbox, window, cx),
             None => self.show_contacts(window, cx),
+        }
+    }
+
+    /// ⌘W: closes the window, the app running on (`crate::closing_main_window`). A message being
+    /// written takes ⌘W itself, and closes (`ComposeView::close`).
+    pub fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::closing_main_window(window, cx) {
+            window.remove_window();
         }
     }
 
@@ -2701,6 +2755,9 @@ impl Render for Root {
             .on_action(cx.listener(Self::find_next))
             .on_action(cx.listener(Self::find_previous))
             .on_action(cx.listener(Self::toggle_help))
+            .on_action(
+                cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)),
+            )
             .on_action(cx.listener(Self::show_settings))
             .on_action(cx.listener(Self::new_message))
             .on_action(cx.listener(Self::toggle_more_menu))
