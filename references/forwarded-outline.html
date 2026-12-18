@@ -28,6 +28,7 @@
 
   11. Snug: the line 12 outside the text, as an attachment row's edge; the gold dot outside it.
   12. Bead: the line through the middle of the padding, where the gold dot is: on it, a bead.
+      Built (email_view.rs's `render_forward`), the last box 44 above the sheet's bottom.
   13. Wide: the line 12 in from the sheet's sides, a frame in the sheet; the dot inside it.
   14. Wide, labelled inside: Wide's frame unbroken, "Forwarded" its first row.
 
@@ -295,7 +296,7 @@
   .box.mbox > .box.mbox:last-child { margin-bottom: calc(var(--step) + var(--in) - 43px); }
   .box.mbox > .legend { left: var(--legend); }
   .box.snug { --in: 32px; --top: 24px; --legend: 14px; --step: 12px; }
-  .box.bead { --in: 22px; --top: 26px; --legend: 13px; --step: 12px; }
+  .box.bead { --in: 22px; --bottom: 44px; --top: 26px; --legend: 13px; --step: 12px; }
   .box.wide { --in: 12px; --bottom: 28px; --top: 30px; --legend: 23px; --step: 20px; }
   .box.wide.inlabel { --top: 26px; }
   .box.inlabel > .lbl { display: flex; margin-bottom: 18px; }
@@ -549,7 +550,7 @@ const WAYS = [
     caption: '<b>Snug.</b> The outline’s box let out into the sheet’s padding, its sides 32 in from the sheet’s, 12 outside the text (what an attachment’s row leaves inside its edge), so the forward’s text is on her column and as wide as hers, 792. The gold dot stays where it is, 6 outside the line. The last box ends 32 above the sheet’s bottom, as far as from its sides. Inside, a forward in it is 12 in again, its line on the outer text’s edge, its text 12 in with it.' },
   { key: 'bead', name: 'Bead', nests: true, group: 'margin',
     blurb: 'The line through the middle of the padding, 22 in, where the gold dot is: on a forward, the dot is a bead on its line.',
-    caption: '<b>Bead.</b> The box’s sides 22 in from the sheet’s, halfway out into its padding, the text on her column, 22 inside the line; “Forwarded” on the line, over the text’s edge. The line runs where the gold dot is: on a forward the dot sits on its line, a bead on a thread, the line parted round it, and j and k still move it straight down the sheet from her memo to the forward’s. Inside, a forward in it is 12 in, the dot on its line, 12 in too.' },
+    caption: '<b>Bead.</b> The box’s sides 22 in from the sheet’s, halfway out into its padding, the text on her column, 22 inside the line; “Forwarded” on the line, over the text’s edge. The line runs where the gold dot is: on a forward the dot sits on its line, a bead on a thread, the line parted round it, and j and k still move it straight down the sheet from her memo to the forward’s. The last box ends 44 above the sheet’s bottom, as built: the countdown to marking the message read is in the sheet’s bottom padding. Inside, a forward in it is 12 in, the dot on its line, 12 in too.' },
   { key: 'wide', name: 'Wide', nests: true, group: 'margin',
     blurb: 'The line 12 in from the sheet’s sides, a frame in the sheet; the text on hers, 32 inside it, the gold dot inside the frame.',
     caption: '<b>Wide.</b> The box nearly the sheet’s size, its sides 12 in from the sheet’s: a frame in the sheet, a page laid on the page. The text on her column, 32 inside the line, “Forwarded” on the line over the text’s edge. The gold dot stays put, inside the frame. The last box ends 28 above the sheet’s bottom, not 12: an unread sheet’s folded corner is 24, and at 12 it folded over the frame’s corner. Inside, a forward in it is 20 in, clear of the dot, its text 20 in with it.' },

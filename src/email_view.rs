@@ -31,13 +31,14 @@
 //! leaves it unread.
 //!
 //! A message forwarded in another (`Rich::split_forwards`: Gmail's, HEY's, Thunderbird's, Apple
-//! Mail's, Outlook's, ours) is on the same sheet, folded under it: a crease across the sheet,
-//! "Forwarded" on a label over it, and under it the forward on cream paper, its header a memo
-//! (From, Sent, To, Cc, and its subject where it isn't the thread's: `memo::render_forward`), its
-//! writer in the margin beside it as a message's is (`references/forwarded.html`, Folded). A
-//! forward in it is folded under that in turn. It isn't a message of its own: j and k stop on it
-//! (the gold dot on its first line), but the keys act on the message it came in. With nothing
-//! written over it, the message's part is its memo alone.
+//! Mail's, Outlook's, ours) is on the same sheet, under what was written over it, in a hairline
+//! box let out into the sheet's padding, its text where the message's is, "Forwarded" on its top
+//! line, its header a memo (From, Sent, To, Cc, and its subject where it isn't the thread's:
+//! `memo::render_forward`); who wrote it is its From, not in the margin
+//! (`references/forwarded-outline.html`, Bead). A forward in it is in a box under that in turn.
+//! It isn't a message of its own: j and k stop on it (the gold dot on its box's line, level with
+//! its first line), but the keys act on the message it came in. With nothing written over it,
+//! the message's part is its memo alone.
 //!
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others, with its
 //! buttons along the bottom of its sheet, the column gliding to it as to a message (`ToReply`).
@@ -59,8 +60,8 @@ use chrono::{DateTime, Local, Utc};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
     Focusable, Global, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels,
-    Point, ScrollEvent, ScrollHandle, SharedString, Subscription, Task, Window, canvas, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    Point, ScrollEvent, ScrollHandle, SharedString, Subscription, Task, Window, canvas, div, point,
+    prelude::*, px,
 };
 
 use crate::LogErr;
@@ -133,14 +134,22 @@ const DELETE_THREAD_ABOVE: f32 = 36.;
 const SETTLE_FRAMES: u8 = 4;
 /// The text of a message (and of one being written): its own size, not the interface's
 /// (`theme::UI_SCALE`). 20/31, picked with the font in `references/message-fonts.html`.
-/// A message forwarded in another, folded under it on its sheet (`references/forwarded.html`,
-/// Folded): the room over the crease and under it (a little less than the sheet's padding), how
-/// far the crease's shadow and its light reach, each on its side, and the label on it.
-const FOLD_PADDING: f32 = 40.;
-const CREASE: f32 = 10.;
-const CREASE_LABEL: f32 = 28.;
-/// Between who wrote a message, in the margin, and who wrote what it forwards, under it.
-const WRITERS_APART: f32 = 16.;
+/// A message forwarded in another, on its sheet under what was written over it, in a hairline
+/// box (`references/forwarded-outline.html`, Bead): the box let out into the sheet's padding, its
+/// line `BOX_INSET` in from the sheet's sides (halfway, where the gold dot is), the forward's text
+/// where the message's is; the room over the first box and between boxes; its corners; inside
+/// it, over its first line.
+const BOX_INSET: f32 = 22.;
+const BOX_LINE: f32 = 1.;
+const BOX_ABOVE: f32 = 36.;
+const BOX_BETWEEN: f32 = 28.;
+const BOX_RADIUS: f32 = 10.;
+const BOX_TOP: f32 = 26.;
+/// "Forwarded" on the box's top line, parting it, its icon over the text's edge.
+const LABEL_HEIGHT: f32 = 20.;
+const LABEL_PADDING: f32 = 8.;
+/// On a forward, the gold dot is on its box's line, the sheet round it parting the line.
+const BEAD_RING: f32 = 3.;
 
 pub const BODY_SIZE: f32 = 20.;
 pub const BODY_LINE_HEIGHT: f32 = 31.;
@@ -1986,8 +1995,8 @@ impl EmailView {
     /// A message's sheet: its text and attachments (and being marked read, the countdown in its
     /// bottom left corner), as wide as what it's in; the current one in a thread, with the gold
     /// dot beside its first line. In a thread, a click anywhere on it (its text too) makes it the
-    /// current message. What it forwards is folded under its text, on the same sheet
-    /// (`render_forward`), the message's attachments at the end of the last forward.
+    /// current message. What it forwards is under its text, on the same sheet, each forward in a
+    /// box (`render_forward`), the message's attachments at the end of the last one.
     fn render_sheet(
         &self,
         index: usize,
@@ -2000,7 +2009,7 @@ impl EmailView {
             watch,
             folding,
             shake,
-            layout,
+            layout: _,
         } = sheet;
         let message = &self.messages[index];
         let id = message.email.id;
@@ -2030,29 +2039,15 @@ impl EmailView {
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
         let content: Vec<AnyElement> = if folded {
-            // Its own part over the first crease: tall enough, with its memo alone, that its
-            // writer, in the margin, ends before the forward's does.
-            let room = margin::column_bottom() + WRITERS_APART
-                - (forward_first_line() - margin::PICTURE / 2.);
-            let top = div()
-                .px(px(SHEET_PADDING))
-                .pt(px(SHEET_PADDING_TOP))
-                .pb(px(FOLD_PADDING))
-                .when(layout.names, |this| this.min_h(px(room)))
-                .children(own)
-                .into_any_element();
+            // Its own text in the sheet's padding; the boxes under it, out in the padding.
+            let top = div().px(px(SHEET_PADDING)).children(own).into_any_element();
             let last = forwards.len();
             std::iter::once(top)
                 .chain(forwards.iter().enumerate().map(|(at, text)| {
                     let number = at + 1;
-                    let part = Part {
-                        dot: dot && self.part == number,
-                        last: number == last,
-                        folding,
-                        layout,
-                    };
+                    let dot = dot && self.part == number;
                     let attachments = attachments.take().filter(|_| number == last);
-                    self.render_forward(index, number, text, part, attachments, theme, cx)
+                    self.render_forward(index, number, text, dot, attachments, theme)
                 }))
                 .collect()
         } else {
@@ -2091,12 +2086,10 @@ impl EmailView {
             .relative()
             .when_some(shown, |this, shown| this.opacity(shown))
             .w_full()
-            // Folded, each part has its own.
-            .when(!folded, |this| {
-                this.px(px(SHEET_PADDING))
-                    .pt(px(SHEET_PADDING_TOP))
-                    .pb(px(SHEET_PADDING))
-            })
+            // With forwards, its own text and their boxes have their own sides.
+            .when(!folded, |this| this.px(px(SHEET_PADDING)))
+            .pt(px(SHEET_PADDING_TOP))
+            .pb(px(SHEET_PADDING))
             .map(|this| {
                 let shadow = theme::sheet_shadow(theme);
                 fold::sheet(this, folding, Corner::BOTH, FOLD, shadow, theme)
@@ -2145,64 +2138,94 @@ impl EmailView {
             .into_any_element()
     }
 
-    /// The forward `number` (from 1) on the sheet of the message at `index`, its `text`: its part
-    /// of the sheet, cream, folded under the part before (`crease`); its memo and its text, and
-    /// as the last part, the message's `attachments` and the sheet's corner folded down with it;
-    /// the gold dot on its first line if j and k stopped on it; its writer in the margin beside
-    /// it (`margin::beside_part`).
-    #[allow(clippy::too_many_arguments)]
+    /// The forward `number` (from 1) on the sheet of the message at `index`, its `text`, in a
+    /// hairline box let out into the sheet's padding, its text where the message's is
+    /// (`references/forwarded-outline.html`, Bead): "Forwarded" on its top line, over the text's
+    /// edge; its memo and its text, and in the last, the message's `attachments`; with the `dot`
+    /// (j and k stopped on it), the gold dot on its left line, level with its first line. Who
+    /// wrote it is its memo's From: no one is in the margin beside it.
     fn render_forward(
         &self,
         index: usize,
         number: usize,
         text: &ForwardText,
-        part: Part,
+        dot: bool,
         attachments: Option<AnyElement>,
         theme: &Theme,
-        cx: &App,
     ) -> AnyElement {
-        let Part {
-            dot,
-            last,
-            folding,
-            layout,
-        } = part;
         let id = self.messages[index].email.id;
         let bounds = text.bounds.clone();
-        let first_line = forward_first_line();
         let memo = (text.memo.as_ref()).map(|memo| memo::render_forward(memo, id, number, theme));
+        let first_line = forward_first_line(memo.is_some());
+        // Over its first line: the memo is pulled up, as a message's is.
+        let top = BOX_LINE + BOX_TOP + if memo.is_some() { memo::PULL_UP } else { 0. };
         let body = render_text(text.body.clone(), format!("forward {number} of email {id}"));
+        // Its sides, the line's included: the text where the message's is.
+        let inside = SHEET_PADDING - BOX_INSET;
+        // The line, drawn before what's on it: a div's own border is drawn over its children.
+        let line = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .border(px(BOX_LINE))
+            .border_color(theme.forward_line)
+            .rounded(px(BOX_RADIUS));
+        let ring = ui::SELECTION_DOT + 2. * BEAD_RING;
         let dot = dot.then(|| {
-            ui::selection_dot(theme)
+            div()
                 .absolute()
-                .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
-                .top(px(first_line - ui::SELECTION_DOT / 2.))
+                .left(px(BOX_LINE / 2. - ring / 2.))
+                .top(px(first_line - ring / 2.))
+                .size(px(ring))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(theme.sheet)
+                .child(ui::selection_dot(theme))
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            let what = format!("gold dot on forward {number} of email {id}");
+                            log_position(what, bounds.center());
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
         });
-        let paper = theme.forward_paper;
-        let part = div()
+        let label = div()
+            .absolute()
+            .top(px((BOX_LINE - LABEL_HEIGHT) / 2.))
+            .left(px(inside - LABEL_PADDING))
+            .h(px(LABEL_HEIGHT))
+            .px(px(LABEL_PADDING))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .bg(theme.sheet)
+            .text_size(ui_px(13.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(theme.forward_ink)
+            .child(icon("icons/forward.svg", 15., theme.forward_ink))
+            .child("Forwarded");
+        div()
             .relative()
-            .w_full()
-            .px(px(SHEET_PADDING))
-            .pt(px(FOLD_PADDING))
-            .pb(px(if last { SHEET_PADDING } else { FOLD_PADDING }))
-            .map(|this| match last {
-                // The sheet's bottom left corner: folded down with its top right, unread.
-                true => fold::paper(
-                    this,
-                    folding,
-                    &[Corner::BottomLeft],
-                    FOLD,
-                    Vec::new(),
-                    paper,
-                ),
-                false => this.bg(paper),
-            })
+            .mx(px(BOX_INSET))
+            .mt(px(if number == 1 { BOX_ABOVE } else { BOX_BETWEEN }))
+            .px(px(inside))
+            .pt(px(top))
+            .pb(px(inside))
             .child(
                 canvas(
                     move |part, _, _| {
                         bounds.set(Some(part));
-                        // Under the crease's label, for the tests to click.
-                        let under = point(part.center().x, part.top() + px(FOLD_PADDING / 2.));
+                        // Under its label, for the tests to click.
+                        let under = point(part.center().x, part.top() + px(BOX_TOP / 2.));
                         log_position(format!("part of forward {number} of email {id}"), under);
                     },
                     |_, _, _, _| {},
@@ -2212,50 +2235,13 @@ impl EmailView {
                 .left_0()
                 .size_full(),
             )
-            .child(crease(theme))
+            .child(line)
+            .child(label)
             .children(memo)
             .child(body)
             .children(attachments)
-            .children(dot);
-        match self.forward_writer(index, number, text, cx) {
-            Some(who) => {
-                margin::beside_part(part, layout.sheet_width, who, first_line, layout, theme)
-                    .into_any_element()
-            }
-            None => part.into_any_element(),
-        }
-    }
-
-    /// Who wrote the forward `number` on the sheet of the message at `index`, for the margin
-    /// beside its part: by their contact's name (their picture too) or the name their header
-    /// gave, and when it was sent, if it's in a form we read (its memo has it as written).
-    fn forward_writer(
-        &self,
-        index: usize,
-        number: usize,
-        text: &ForwardText,
-        cx: &App,
-    ) -> Option<Who> {
-        let from = text.memo.as_ref()?.from.as_ref()?;
-        let name = match from.name.is_empty() {
-            true => from.address.clone(),
-            false => from.name.clone(),
-        };
-        let when = (text.forward.sent())
-            .map(|sent| date_text(sent, full_dates(cx)))
-            .unwrap_or_default();
-        Some(Who {
-            side: if from.me { Side::Mine } else { Side::Theirs },
-            name: name.into(),
-            when: div().child(when).into_any_element(),
-            current: index == self.current && self.part == number,
-            contact: (from.contact).map(|contact| margin::Link {
-                of: Of::new(contact, from.address.clone()),
-                email: self.messages[index].email.id,
-            }),
-            picture: (from.contact).and_then(|contact| crate::avatars::of(contact, cx)),
-            found: None,
-        })
+            .children(dot)
+            .into_any_element()
     }
 
     /// A message in the column: the room above it (the first: the subject, the thread's
@@ -2794,73 +2780,15 @@ struct SheetStyle {
     shake: Pixels,
 }
 
-/// How a forward's part of a message's sheet is drawn (`EmailView::render_forward`): with the gold
-/// dot, the last part (the sheet's bottom, its corner folded down as `folding` has it), in a
-/// column as `layout` has it.
-#[derive(Clone, Copy)]
-struct Part {
-    dot: bool,
-    last: bool,
-    folding: Option<Folding>,
-    layout: Layout,
-}
-
-/// The middle of the first line on a forward's part of the sheet, its memo's (pulled up into
-/// the padding), from the part's top: where the gold dot and its writer's picture are.
-fn forward_first_line() -> f32 {
-    FOLD_PADDING - memo::PULL_UP + memo::LINE_HEIGHT * UI_SCALE / 2.
-}
-
-/// The crease across a sheet over a forward's part of it, at the part's top: a shadow along it on
-/// the side over it, the cream starting clean under it (light or shadow on the cream showed as a
-/// gap), and "Forwarded" on a label over it, in the middle, in the forward's paper and ink.
-fn crease(theme: &Theme) -> AnyElement {
-    let shadow = theme.crease_shadow;
-    let band = |from: Hsla, to: Hsla| {
-        div()
-            .absolute()
-            .left_0()
-            .w_full()
-            .h(px(CREASE))
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(from, 0.),
-                linear_color_stop(to, 1.),
-            ))
-    };
-    let label = div()
-        .h(px(CREASE_LABEL))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .rounded_full()
-        .bg(theme.forward_paper)
-        .border_1()
-        .border_color(theme.border)
-        .text_size(ui_px(13.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.forward_ink)
-        .child(icon("icons/forward.svg", 15., theme.forward_ink))
-        .child("Forwarded");
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .w_full()
-        .h(px(0.))
-        .child(band(shadow.opacity(0.), shadow).top(px(-CREASE)))
-        .child(
-            div()
-                .absolute()
-                .top(px(-CREASE_LABEL / 2.))
-                .left_0()
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(label),
-        )
-        .into_any_element()
+/// The middle of the first line in a forward's box, from its top: its memo's (with one), or its
+/// text's. The gold dot is level with it.
+fn forward_first_line(memo: bool) -> f32 {
+    BOX_LINE
+        + BOX_TOP
+        + match memo {
+            true => memo::LINE_HEIGHT * UI_SCALE / 2.,
+            false => BODY_LINE_HEIGHT / 2.,
+        }
 }
 
 /// How much of the room a message leaves on the page goes above it: a little less than half, so

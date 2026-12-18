@@ -24,12 +24,6 @@ pub const PICTURE: f32 = 52.;
 /// How far below the sheet's top the picture is: centred on its first line, its memo's To (24 down,
 /// 24 high: `email_view.rs`, `memo.rs`), as the gold dot is (`references/picture-margin.html`).
 pub const PICTURE_TOP: f32 = 10.;
-/// How far below a sheet's top who wrote it ends in the margin, with a picture and their name and
-/// when on a line each (`beside`): who wrote what it forwards starts under that.
-pub fn column_bottom() -> f32 {
-    PICTURE_TOP + PICTURE + 10. + 21. * UI_SCALE + 2. + 20. * UI_SCALE
-}
-
 /// The line above a sheet, without room in the margin: its height, and the room under it.
 const LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const LINE_GAP: f32 = 8.;
@@ -124,59 +118,6 @@ pub fn picture_made(size: f32, made: f32, image: Option<Arc<Image>>, theme: &The
             .with_loading(circle)
             .with_fallback(circle),
     )
-}
-
-/// Who wrote a message forwarded in another (`who`), beside its part of the sheet (`part`,
-/// positioned relatively, `width` wide), whose first line's middle is `first_line` down: in the
-/// margin, as `beside` puts a message's writer, their picture centred on that line and their name
-/// and when under it; without room for names there, the picture alone (the name is in the
-/// part's memo). Anyone who isn't a contact has a silhouette.
-pub fn beside_part(
-    part: Div,
-    width: f32,
-    who: Who,
-    first_line: f32,
-    layout: Layout,
-    theme: &Theme,
-) -> Div {
-    let Who {
-        side,
-        name,
-        when,
-        current,
-        contact: link,
-        picture,
-        found: _,
-    } = who;
-    let mine = side == Side::Mine;
-    let size = if layout.names {
-        PICTURE
-    } else {
-        MARGIN_COMPACT_WIDTH
-    };
-    let picture = match picture {
-        Some(image) => picture_of(size, Some(image), theme),
-        None => self::picture(size, theme),
-    };
-    let top = px(first_line - size / 2.);
-    if layout.names {
-        let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
-        let column = column(mine, Some(picture), name, when, None, link, width, layout).top(top);
-        part.child(column)
-    } else {
-        let left = if mine {
-            width + MARGIN_COMPACT_GAP
-        } else {
-            -(MARGIN_COMPACT_WIDTH + MARGIN_COMPACT_GAP)
-        };
-        part.child(
-            div()
-                .absolute()
-                .top(top)
-                .left(px(left))
-                .child(to_contact(picture, link, "picture")),
-        )
-    }
 }
 
 /// Who wrote a message: their `name` (in the text's color when it's the `current` one, a little

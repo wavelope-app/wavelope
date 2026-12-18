@@ -466,7 +466,7 @@ scenario_thread() {
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
 
-  step "What Maria forwards is folded under her note, on her sheet; j stops on it"
+  step "What Maria forwards is in a box under her note, on her sheet; j stops on it"
   # Tested off screen too, with the mouse, m and a forward of a forward (src/ui_tests/forward.rs).
   # Here, the column gliding to it in a real window.
   moodboard=$(id_of "Moodboard for the new site")
@@ -474,7 +474,7 @@ scenario_thread() {
   log_mark
   key $KEY_RETURN
   check "Return opens it" wait_for 3 log_since "opened email $moodboard"
-  check "Tom's notes on a part of the sheet of their own" \
+  check "Tom's notes in a box of their own" \
     wait_for 3 log_has "part of forward 1 of email $moodboard at "
   check "under her text" \
     drawn_below "part of forward 1 of email $moodboard" "text of email $moodboard"
@@ -1289,7 +1289,7 @@ scenario_dark() {
   check "g, then j down to Maria's moodboard" select_down "$moodboard"
   log_mark
   key $KEY_RETURN
-  check "Tom's notes, folded under hers, in the dark" \
+  check "Tom's notes, in their box under hers, in the dark" \
     wait_for 3 log_since "part of forward 1 of email $moodboard at "
   sleep 0.6
   shot 16c-dark-forward

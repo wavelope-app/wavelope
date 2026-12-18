@@ -1,9 +1,10 @@
-//! A message forwarded in another, folded under it on its sheet (`email_view.rs`,
-//! `references/forwarded.html`, Folded): Maria's note over Tom's notes, a crease between them,
-//! his on cream paper under "Forwarded", its header a memo (From, Sent, To), his name in the
-//! margin beside it. j and k stop on it, the mouse over it too, and the keys act on Maria's
-//! message. A forward of a forward with nothing written over it: the message's memo alone, then
-//! one forward folded under the other, each with its subject where it isn't the thread's.
+//! A message forwarded in another, in a box on its sheet (`email_view.rs`,
+//! `references/forwarded-outline.html`, Bead): Maria's note over Tom's notes, his in a hairline
+//! box let out into the sheet's padding, his text where hers is, "Forwarded" on its line, its
+//! header a memo (From, Sent, To), no one beside it in the margin. j and k stop on it, the gold
+//! dot on its line, the mouse over it too, and the keys act on Maria's message. A forward of a
+//! forward with nothing written over it: the message's memo alone, then one forward's box under
+//! the other's, each with its subject where it isn't the thread's.
 
 use std::time::Duration;
 
@@ -30,6 +31,27 @@ fn below(ui: &Ui, what: &str, other: &str) -> bool {
     }
 }
 
+/// The sum of a color's channels: the lower, the darker.
+fn darkness(color: [u8; 3]) -> i32 {
+    -color.iter().map(|&channel| channel as i32).sum::<i32>()
+}
+
+/// Whether the gold dot at `dot` is on its box's line: gold; the line going on above and below
+/// it, darker than the sheet beside it; the sheet round the dot, parting the line.
+fn on_the_line(ui: &mut Ui, dot: (i32, i32)) -> bool {
+    let gold = ui.color_at(dot);
+    let line = (-1..=1)
+        .map(|dx| darkness(ui.color_at((dot.0 + dx, dot.1 + 24))))
+        .max()
+        .unwrap_or(i32::MIN);
+    let sheet = ui.color_at((dot.0 + 12, dot.1 + 24));
+    let ring = ui.color_at((dot.0, dot.1 - 6));
+    let beside = ui.color_at((dot.0 + 12, dot.1 - 6));
+    gold[0] as i32 > gold[2] as i32 + 40
+        && line > darkness(sheet) + 30
+        && (0..3).all(|i| ring[i].abs_diff(beside[i]) <= 6)
+}
+
 /// Tom forwarding Lukas's quote to Maria, who forwards it on with nothing written over it.
 const QUOTE: &str = "---------- Forwarded message ---------\nFrom: Tom Baker \
                      <tom@acme-design.com>\nDate: Sun, Dec 13, 2026 at 9:40 AM\nSubject: Fwd: \
@@ -44,7 +66,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let moodboard = ui.id_of("Moodboard for the new site");
 
-    ui.step("Maria's note, and Tom's notes she forwards folded under it on the same sheet");
+    ui.step("Maria's note, and Tom's notes she forwards in a box under it on the same sheet");
     let found = select(ui, moodboard);
     ui.check("Maria's moodboard message, in the inbox", found)?;
     ui.log_mark();
@@ -60,7 +82,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let forward = format!("forward 1 of email {moodboard}");
     let part = format!("part of {forward}");
     ui.check(
-        "his part of the sheet under her text",
+        "his box under her text",
         below(ui, &part, &format!("text of email {moodboard}")),
     )?;
     ui.check(
@@ -83,11 +105,36 @@ pub fn run(ui: &mut Ui) -> Checked {
             &format!("memo's From names of {forward}"),
         ),
     )?;
+    let his = ui.at(&format!("text of {forward}"));
+    let hers = ui.at(&format!("text of email {moodboard}"));
+    let picture = ui.at(&format!("picture of email {moodboard}"));
+    ui.check(
+        "his text where hers is",
+        his.zip(hers).is_some_and(|(his, hers)| his.0 == hers.0),
+    )?;
+    ui.check(
+        "no one beside his box in the margin: hers is the only picture, beside her memo",
+        picture
+            .zip(hers)
+            .is_some_and(|(picture, hers)| picture.1 < hers.1),
+    )?;
     ui.shot("folded");
 
     ui.step("j and k stop on the forward; the keys act on her message");
     ui.key_logs("j", "j: Tom's forward", &format!("showed {forward}"))?;
     ui.wait(ms(600));
+    let dot = ui.at(&format!("gold dot on {forward}"));
+    let from = ui.at(&format!("memo's From names of {forward}"));
+    let on_it = dot.is_some_and(|dot| on_the_line(ui, dot));
+    ui.check("the gold dot on his box's line", on_it)?;
+    ui.check(
+        "level with his memo's first row",
+        // The names logged where they start: their row's middle half its line further down.
+        dot.zip(from).is_some_and(|(dot, from)| {
+            let middle = from.1 + (crate::memo::LINE_HEIGHT * crate::theme::UI_SCALE / 2.) as i32;
+            dot.1.abs_diff(middle) <= 2
+        }),
+    )?;
     ui.shot("on-the-forward");
     ui.log_mark();
     ui.key("j");
@@ -176,7 +223,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.at(&format!("text of email {quote}")).is_none(),
     )?;
     ui.check(
-        "the printer's folded under Tom's",
+        "the printer's box under Tom's",
         below(
             ui,
             &format!("part of forward 2 of email {quote}"),
@@ -195,6 +242,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("showed forward 2 of email {quote}"),
     )?;
     ui.wait(ms(600));
+    let dot = ui.at(&format!("gold dot on forward 2 of email {quote}"));
+    let on_it = dot.is_some_and(|dot| on_the_line(ui, dot));
+    ui.check("the gold dot on the printer's box's line", on_it)?;
     ui.shot("the-printers");
     ui.key_logs(
         "k",
