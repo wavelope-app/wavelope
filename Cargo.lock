@@ -5845,6 +5845,7 @@ dependencies = [
  "core-foundation",
  "data-url",
  "ego-tree",
+ "flate2",
  "gpui",
  "gpui_platform",
  "html5ever",

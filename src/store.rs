@@ -77,6 +77,28 @@ fn preview(body: &str) -> String {
     preview
 }
 
+/// The schema's version this Waterway knows: `SCHEMA`'s, and a step for each migration.
+pub fn latest_version() -> i64 {
+    MIGRATIONS.len() as i64 + 1
+}
+
+/// A connection to the database file at `path`, as every one of Waterway's is: in WAL mode,
+/// archived (`recovery::committed`, which leaves checkpoints to the archiver), never
+/// checkpointing as it closes, and its log cut back to 64 MiB once it starts over.
+pub fn connect(path: &Path) -> Result<Connection> {
+    let connection =
+        Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "journal_size_limit", 64 << 20)?;
+    connection.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+        true,
+    )?;
+    connection.wal_hook(Some(crate::recovery::committed));
+    Ok(connection)
+}
+
 pub struct Store {
     connection: Connection,
     /// The database file; `None` in memory (tests).
@@ -97,10 +119,7 @@ impl Store {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let connection =
-            Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-        connection.pragma_update(None, "journal_mode", "WAL")?;
-        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        let connection = connect(path)?;
         Self::with_connection(connection, Some(path.canonicalize()?))
     }
 
@@ -111,7 +130,7 @@ impl Store {
 
     fn with_connection(connection: Connection, path: Option<PathBuf>) -> Result<Self> {
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        let latest = MIGRATIONS.len() as i64 + 1;
+        let latest = latest_version();
         if version > latest {
             bail!(
                 "the database is from a newer Waterway (version {version}; this one knows {latest})"

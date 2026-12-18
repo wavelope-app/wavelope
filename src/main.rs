@@ -54,6 +54,7 @@ mod pasteboard;
 mod picture_crop;
 mod pills;
 mod query;
+mod recovery;
 mod rich;
 mod root;
 mod sample;
@@ -114,6 +115,23 @@ struct Args {
     /// as with `server` and `user`; one with mail or another account is left as it is (Settings
     /// says so).
     env_account: Option<store::SyncAccount>,
+    /// Something done to the database from the command line instead of opening the app on it
+    /// (`recovery.rs`).
+    command: Option<Command>,
+    /// Where `--restore-to` writes a copy, instead of restoring the database in place.
+    into: Option<PathBuf>,
+}
+
+/// What the command line can do to the database instead of opening the app on it, with
+/// Waterway quit (`recovery.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Command {
+    /// `--restore-points`: what it can be restored to.
+    RestorePoints,
+    /// `--restore-to TIME`: put back as it was then (or a copy written, `--into`).
+    RestoreTo(String),
+    /// `--vacuum`: vacuumed now.
+    Vacuum,
 }
 
 impl Args {
@@ -130,6 +148,8 @@ impl Args {
             server: None,
             user: None,
             env_account: None,
+            command: None,
+            into: None,
         }
     }
 
@@ -164,9 +184,32 @@ impl Args {
                 Some("--my-signatures") => options.my_signatures = Some(path()?),
                 Some("--server") => options.server = Some(path()?.to_string_lossy().into()),
                 Some("--user") => options.user = Some(path()?.to_string_lossy().into()),
+                Some("--into") => options.into = Some(path()?),
+                Some(flag @ ("--restore-points" | "--restore-to" | "--vacuum")) => {
+                    anyhow::ensure!(options.command.is_none(), "one of {flag} and the others");
+                    options.command = Some(match flag {
+                        "--restore-points" => Command::RestorePoints,
+                        "--vacuum" => Command::Vacuum,
+                        _ => Command::RestoreTo(path()?.to_string_lossy().into()),
+                    });
+                }
                 _ => anyhow::bail!("unknown argument {}", arg.to_string_lossy()),
             }
         }
+        anyhow::ensure!(
+            options.into.is_none() || matches!(options.command, Some(Command::RestoreTo(_))),
+            "--into goes with --restore-to"
+        );
+        anyhow::ensure!(
+            options.command.is_none()
+                || !(options.empty
+                    || options.preview
+                    || options.mail.is_some()
+                    || options.server.is_some()
+                    || options.my_picture.is_some()
+                    || options.my_signatures.is_some()),
+            "--restore-points, --restore-to and --vacuum take only --db (and --into)"
+        );
         anyhow::ensure!(
             !options.empty || options.mail.is_none(),
             "choose --empty or --mail"
@@ -205,6 +248,26 @@ impl Args {
             self.database.display()
         );
         Ok(self)
+    }
+
+    /// What the command line asked for done, and what to say of it.
+    fn run(&self, command: &Command) -> anyhow::Result<String> {
+        match command {
+            Command::RestorePoints => recovery::restore_points(&self.database),
+            Command::Vacuum => recovery::vacuum_now(&self.database),
+            Command::RestoreTo(time) => {
+                let at = recovery::parse_time(time)?;
+                let Some(into) = &self.into else {
+                    return recovery::restore_to(&self.database, at, recovery::system_clock());
+                };
+                // A copy is never mine, nor beside it.
+                anyhow::ensure!(
+                    !within_folder_of(into, &Store::default_path()),
+                    "write the copy somewhere other than your own database's folder"
+                );
+                recovery::restore_copy(&self.database, at, into)
+            }
+        }
     }
 
     fn open(&self) -> anyhow::Result<Store> {
@@ -416,10 +479,29 @@ fn main() {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
     let overrides = account::Overrides::from_env();
-    let store = Args::parse(std::env::args_os().skip(1))
+    let (store, archiving) = Args::parse(std::env::args_os().skip(1))
         .and_then(|args| args.only_installed_opens_mine(installed()))
         .and_then(|mut args| {
             app_log::start(&app_log::path_for(&args.database));
+            if let Some(command) = &args.command {
+                log::info!(
+                    "Waterway {} ({}) asked for {command:?} on {}",
+                    env!("CARGO_PKG_VERSION"),
+                    option_env!("WATERWAY_BUILD").unwrap_or("dev"),
+                    args.database.display(),
+                );
+                std::process::exit(match args.run(command) {
+                    Ok(said) => {
+                        println!("{said}");
+                        0
+                    }
+                    Err(error) => {
+                        eprintln!("{error:#}");
+                        log::error!("{command:?} failed: {error:#}");
+                        1
+                    }
+                });
+            }
             log::info!(
                 "Waterway {} ({}) started on {}, pid {}",
                 env!("CARGO_PKG_VERSION"),
@@ -428,7 +510,9 @@ fn main() {
                 std::process::id()
             );
             args.env_account = overrides.account();
-            args.open()
+            // The archive ready before anything is written, so it has every commit.
+            let archiving = recovery::prepare(&args.database);
+            Ok((args.open()?, archiving))
         })
         .unwrap_or_else(|error| {
             eprintln!("Waterway can't start: {error:#}");
@@ -439,6 +523,10 @@ fn main() {
             );
             std::process::exit(1);
         });
+
+    if let Some(archiving) = archiving {
+        recovery::start(archiving);
+    }
 
     let app = gpui_platform::application().with_assets(theme::Assets);
     // The Dock's icon clicked (or the app opened again) with no window on screen: the main
@@ -453,6 +541,12 @@ fn main() {
         cx.on_action(|_: &Quit, cx| {
             quit(cx);
         });
+        // However the app quits (⌘Q, the Dock, logging out): everything archived first.
+        cx.on_app_quit(|_| {
+            recovery::stop();
+            async {}
+        })
+        .detach();
         cx.set_menus([
             Menu::new("Waterway").items([
                 MenuItem::action("Settings…", keys::ShowSettings),

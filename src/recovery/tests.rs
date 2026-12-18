@@ -1,0 +1,494 @@
+//! The archive against SQLite itself: its log read as SQLite wrote it, and every moment archived
+//! built again exactly, through checkpoints, the log starting over, a VACUUM, a schema change, a
+//! relaunch, a crash and a write the archive didn't see.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use chrono::{Duration, TimeZone as _, Utc};
+use rusqlite::Connection;
+
+use super::archive::Archive;
+use super::archiver::Archiver;
+use super::wal::Wal;
+use super::*;
+
+/// A clock that starts at `start` (ms) and goes on a millisecond each time it's read, so a wait
+/// for it to move on (`restore_to`) ends; `set` and `advance` move it.
+#[derive(Clone)]
+struct TestClock(Arc<AtomicI64>);
+
+impl TestClock {
+    fn new(start: i64) -> Self {
+        Self(Arc::new(AtomicI64::new(start)))
+    }
+
+    fn clock(&self) -> Clock {
+        let ms = self.0.clone();
+        Arc::new(move || {
+            let now = ms.fetch_add(1, Ordering::SeqCst);
+            Utc.timestamp_millis_opt(now).unwrap()
+        })
+    }
+
+    fn now(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    fn advance(&self, ms: i64) {
+        self.0.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    fn set(&self, ms: i64) {
+        self.0.store(ms, Ordering::SeqCst);
+    }
+}
+
+const START: i64 = 1_765_000_000_000;
+
+fn small() -> Thresholds {
+    Thresholds {
+        checkpoint_frames: 20,
+        segment_ms: 0,
+    }
+}
+
+fn database(dir: &Path) -> (PathBuf, Connection) {
+    let path = dir.join("mail.sqlite");
+    let connection = crate::store::connect(&path).unwrap();
+    connection
+        .execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL);")
+        .unwrap();
+    (path, connection)
+}
+
+fn archiver(path: &Path, clock: &TestClock, thresholds: Thresholds) -> Archiver {
+    let lock = Archive::of(path).lock().unwrap().expect("the lock");
+    Archiver::open(path, lock, clock.clock(), thresholds, None).unwrap()
+}
+
+/// What's in the database: its schema and every row, in order.
+fn digest(path: &Path) -> String {
+    let connection = Connection::open(path).unwrap();
+    let schema: String = connection
+        .query_row(
+            "SELECT group_concat(sql, ';') FROM (SELECT sql FROM sqlite_schema ORDER BY name)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut statement = connection.prepare("SELECT * FROM t ORDER BY id").unwrap();
+    let columns = statement.column_count();
+    let rows: Vec<String> = statement
+        .query_map([], |row| {
+            (0..columns)
+                .map(|column| row.get::<_, rusqlite::types::Value>(column))
+                .map(|value| value.map(|value| format!("{value:?}")))
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map(|values| values.join("|"))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    format!("{schema}\n{}", rows.join(","))
+}
+
+/// The digest of the database built as of `at`.
+fn built(dir: &Path, database: &Path, at: i64) -> String {
+    let out = dir.join(format!("built-{at}.sqlite"));
+    restore::build(&Archive::of(database), at, &out).unwrap();
+    let digest = digest(&out);
+    std::fs::remove_file(&out).unwrap();
+    digest
+}
+
+/// A little pseudo-random sequence, the same each run.
+struct Steps(u64);
+
+impl Steps {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % below
+    }
+}
+
+/// A transaction of a few inserts, updates and deletes, some rows long enough to span pages.
+fn change(connection: &Connection, steps: &mut Steps) {
+    connection.execute_batch("BEGIN").unwrap();
+    for _ in 0..=steps.next(4) {
+        let id = steps.next(400) as i64;
+        match steps.next(3) {
+            0 => {
+                let len = if steps.next(5) == 0 { 9000 } else { 40 };
+                let text = format!("{id}-{}", "x".repeat(len + steps.next(50) as usize));
+                connection
+                    .execute(
+                        "INSERT OR REPLACE INTO t (id, v) VALUES (?1, ?2)",
+                        rusqlite::params![id, text],
+                    )
+                    .unwrap();
+            }
+            1 => {
+                connection
+                    .execute("UPDATE t SET v = v || 'u' WHERE id = ?1", [id])
+                    .unwrap();
+            }
+            _ => {
+                connection
+                    .execute("DELETE FROM t WHERE id >= ?1 AND id < ?1 + 3", [id])
+                    .unwrap();
+            }
+        }
+    }
+    connection.execute_batch("COMMIT").unwrap();
+}
+
+#[test]
+fn reads_the_log_as_sqlite_wrote_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    for n in 0..5 {
+        connection
+            .execute("INSERT INTO t (v) VALUES (?1)", [format!("row {n}")])
+            .unwrap();
+    }
+    let wal = Wal::open(&path).unwrap().expect("a log");
+    assert_eq!(wal.header.page_size, 4096);
+    let commits = wal.commits_after(&wal.header.start()).unwrap();
+    // The table made, and five rows: six transactions.
+    assert_eq!(commits.len(), 6);
+    let pages: u32 = connection
+        .pragma_query_value(None, "page_count", |row| row.get(0))
+        .unwrap();
+    assert_eq!(commits.last().unwrap().pages, pages);
+    assert!(wal.has(&commits[2].end).unwrap());
+    let mut torn = commits[2].end;
+    torn.checksum.0 ^= 1;
+    assert!(!wal.has(&torn).unwrap());
+    // SQLite counts the same frames.
+    let (_, log, _): (i64, i64, i64) = connection
+        .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap();
+    assert_eq!(i64::from(commits.last().unwrap().end.frame), log);
+}
+
+#[test]
+fn builds_every_moment_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, a) = database(dir.path());
+    let b = crate::store::connect(&path).unwrap();
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, small());
+    let mut steps = Steps(7);
+    let mut moments = Vec::new();
+    for step in 0..400 {
+        let connection = if steps.next(2) == 0 { &a } else { &b };
+        change(connection, &mut steps);
+        if step == 150 {
+            a.execute_batch("VACUUM").unwrap();
+        }
+        if step == 250 {
+            b.execute_batch("ALTER TABLE t ADD COLUMN w TEXT; UPDATE t SET w = 'w' WHERE id < 50")
+                .unwrap();
+        }
+        if steps.next(3) == 0 {
+            clock.advance(10);
+            archiver.pass(false).unwrap();
+            moments.push((clock.now(), digest(&path)));
+            clock.advance(10);
+        }
+    }
+    archiver.flush().unwrap();
+    moments.push((clock.now(), digest(&path)));
+    assert_eq!(Archive::of(&path).generations().unwrap().len(), 1);
+    assert!(
+        Archive::of(&path).generations().unwrap()[0]
+            .checkpoint()
+            .unwrap()
+            .is_some(),
+        "the log was checkpointed"
+    );
+    for (at, expected) in &moments {
+        assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
+    }
+}
+
+#[test]
+fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
+    let dir = tempfile::tempdir().unwrap();
+    let archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let clock = TestClock::new(START);
+    let mut steps = Steps(11);
+    let mut moments = Vec::new();
+
+    let mut archiver = archiver(&path, &clock, small());
+    for _ in 0..30 {
+        change(&connection, &mut steps);
+        archiver.pass(false).unwrap();
+    }
+    moments.push((clock.now(), digest(&path)));
+    // Quit and launched again: the same generation goes on.
+    archiver.flush().unwrap();
+    drop(archiver);
+    clock.advance(1000);
+    let mut archiver = archiver_again(&path, &clock);
+    for _ in 0..30 {
+        change(&connection, &mut steps);
+        archiver.pass(false).unwrap();
+    }
+    moments.push((clock.now(), digest(&path)));
+    let generations = || Archive::of(&path).generations().unwrap().len();
+    assert_eq!(generations(), 1, "a relaunch goes on");
+
+    // A crash: commits not archived yet, still in the log, archived at the next launch.
+    for _ in 0..5 {
+        change(&connection, &mut steps);
+    }
+    drop(archiver);
+    clock.advance(1000);
+    // Timed as the log was last written: by the test's clock, which isn't the Mac's.
+    let left_over = left_over(&path).unwrap().map(|left| archiver::LeftOver {
+        time: clock.now() - 500,
+        ..left
+    });
+    let lock = Archive::of(&path).lock().unwrap().unwrap();
+    let mut archiver = Archiver::open(&path, lock, clock.clock(), small(), left_over).unwrap();
+    archiver.pass(true).unwrap();
+    moments.push((clock.now(), digest(&path)));
+    assert_eq!(generations(), 1, "after a crash it goes on");
+
+    // Written and checkpointed while no Waterway watched: a new generation.
+    archiver.flush().unwrap();
+    drop(archiver);
+    drop(archiving);
+    {
+        let plain = Connection::open(&path).unwrap();
+        plain
+            .execute("INSERT INTO t (v) VALUES ('unseen')", [])
+            .unwrap();
+        plain
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+    }
+    let _archiving = Archiving::new();
+    clock.advance(1000);
+    let mut archiver = archiver_again(&path, &clock);
+    archiver.pass(true).unwrap();
+    change(&connection, &mut steps);
+    archiver.pass(true).unwrap();
+    moments.push((clock.now(), digest(&path)));
+    assert_eq!(generations(), 2, "a write unseen starts a new generation");
+    for (at, expected) in &moments {
+        assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
+    }
+}
+
+fn archiver_again(path: &Path, clock: &TestClock) -> Archiver {
+    archiver(path, clock, small())
+}
+
+#[test]
+fn keeps_thirty_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let day = Duration::days(1).num_milliseconds();
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, small());
+    let mut steps = Steps(3);
+    let mut moments = Vec::new();
+    // A few changes a day for 45 days, each archived on its own.
+    for d in 0..45 {
+        clock.set(START + d * day);
+        for _ in 0..4 {
+            change(&connection, &mut steps);
+            archiver.pass(false).unwrap();
+            moments.push((clock.now(), digest(&path)));
+            clock.advance(60_000);
+        }
+    }
+    archiver.flush().unwrap();
+    let archive = Archive::of(&path);
+    let generation = archive.generations().unwrap().pop().unwrap();
+    let segments = generation.segments().unwrap().len();
+    let now = Utc.timestamp_millis_opt(START + 45 * day).unwrap();
+    let report = maintain::maintain(&archive, now).unwrap();
+    assert_eq!(report.rolled, 1);
+    assert!(
+        report.merged > 30,
+        "each past day's segments merged: {report:?}"
+    );
+    assert!(generation.segments().unwrap().len() < segments / 2);
+    let horizon = START + 15 * day;
+    let oldest = report.oldest.unwrap();
+    assert!(
+        oldest <= horizon && oldest > horizon - day,
+        "the base at the horizon"
+    );
+    for (at, expected) in moments.iter().filter(|(at, _)| *at >= horizon) {
+        assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
+    }
+    let out = dir.path().join("too-early.sqlite");
+    let early = restore::build(&archive, START + 10 * day, &out).unwrap_err();
+    assert!(early.to_string().contains("goes back to"), "{early}");
+    // Again the same day: nothing more to do.
+    let again = maintain::maintain(&archive, now).unwrap();
+    assert_eq!((again.rolled, again.merged, again.removed), (0, 0, 0));
+}
+
+/// A database of Waterway's, its queue and ids as a restore finds them.
+fn queue(path: &Path) -> Vec<i64> {
+    let connection = Connection::open(path).unwrap();
+    connection
+        .prepare("SELECT id FROM pending_changes ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn sequence(path: &Path, table: &str) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+            [table],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn restores_in_place_without_sending_twice_and_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let path = dir.path().join("mail.sqlite");
+    drop(crate::store::Store::open(&path).unwrap());
+    let connection = crate::store::connect(&path).unwrap();
+    let queue_change = |change: &str| {
+        connection
+            .execute(
+                "INSERT INTO pending_changes (email_id, change, created_at) VALUES (1, ?1, 'now')",
+                [change],
+            )
+            .unwrap();
+    };
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, Thresholds::default());
+    queue_change("mailbox=archive");
+    queue_change("seen=1");
+    archiver.flush().unwrap();
+    let restore_point = clock.now();
+    clock.advance(60_000);
+    // After it: the first change sent, another queued.
+    connection
+        .execute("DELETE FROM pending_changes WHERE id = 1", [])
+        .unwrap();
+    queue_change("mailbox=later");
+    archiver.flush().unwrap();
+    assert_eq!(queue(&path), [2, 3]);
+
+    // Refused while Waterway archives it.
+    let at = Utc.timestamp_millis_opt(restore_point).unwrap();
+    let refused = restore_to(&path, at, clock.clock()).unwrap_err();
+    assert!(refused.to_string().contains("quit it first"), "{refused}");
+    drop(archiver);
+
+    clock.advance(60_000);
+    let said = restore_to(&path, at, clock.clock()).unwrap();
+    assert!(said.contains("To undo it: --restore-to"), "{said}");
+    // The change sent since isn't queued again; the one queued since was made after.
+    assert_eq!(queue(&path), [2]);
+    // No id used twice.
+    assert_eq!(sequence(&path, "pending_changes"), 3);
+    connection
+        .execute(
+            "INSERT INTO pending_changes (email_id, change, created_at) VALUES (1, 'x', 'now')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(queue(&path), [2, 4]);
+
+    // Undone: back as it was before the restore.
+    let undo = said
+        .rsplit_once("--restore-to '")
+        .unwrap()
+        .1
+        .trim_end_matches('\'');
+    let undo = parse_time(undo).unwrap();
+    restore_to(&path, undo, clock.clock()).unwrap();
+    assert_eq!(queue(&path), [2, 3]);
+
+    // Brought back, then sent: restored to before again, it's sent already, not queued again.
+    connection
+        .execute("DELETE FROM pending_changes WHERE id = 3", [])
+        .unwrap();
+    clock.advance(60_000);
+    restore_to(&path, at, clock.clock()).unwrap();
+    assert_eq!(queue(&path), [2]);
+    assert_eq!(Archive::of(&path).generations().unwrap().len(), 1);
+}
+
+#[test]
+fn writes_a_copy_that_never_syncs() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let path = dir.path().join("mail.sqlite");
+    let store = crate::store::Store::open(&path).unwrap();
+    store
+        .set_sync_account(&crate::store::SyncAccount {
+            server: "https://jmap.example.com".into(),
+            username: "me@example.com".into(),
+        })
+        .unwrap();
+    drop(store);
+    let connection = crate::store::connect(&path).unwrap();
+    connection
+        .execute(
+            "INSERT INTO pending_changes (email_id, change, created_at) VALUES (1, 'seen=1', 'now')",
+            [],
+        )
+        .unwrap();
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, Thresholds::default());
+    archiver.flush().unwrap();
+    let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+    let into = dir.path().join("copy.sqlite");
+    // While Waterway runs, too.
+    let said = restore_copy(&path, at, &into).unwrap();
+    assert!(said.contains("never syncs"), "{said}");
+    let copy = crate::store::Store::open(&into).unwrap();
+    assert!(copy.sync_account().unwrap().is_none());
+    assert_eq!(queue(&into), Vec::<i64>::new());
+    assert!(restore_copy(&path, at, &into).is_err(), "not over a file");
+}
+
+#[test]
+fn reads_times_as_given() {
+    let local = |text: &str| parse_time(text).unwrap().with_timezone(&chrono::Local);
+    assert_eq!(
+        local("2026-12-17 14:30").format("%F %T%.3f").to_string(),
+        "2026-12-17 14:30:00.000"
+    );
+    assert_eq!(
+        local("2026-12-17 14:30:05.250")
+            .format("%F %T%.3f")
+            .to_string(),
+        "2026-12-17 14:30:05.250"
+    );
+    assert_eq!(
+        parse_time("2026-12-17T14:30:00Z").unwrap(),
+        Utc.with_ymd_and_hms(2026, 12, 17, 14, 30, 0).unwrap()
+    );
+    assert!(parse_time("yesterday").is_err());
+}

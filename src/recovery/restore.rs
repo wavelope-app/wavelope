@@ -1,0 +1,291 @@
+//! The database built again as of a moment, from the archive: the newest base at or before it,
+//! then each commit after the base up to the moment, its pages written where they go and the file
+//! cut to the length it left. What the archive can restore to, generation by generation
+//! (`spans`); a database restored in place reconciled with the one it replaces (`reconcile`) and
+//! written into it in one transaction (`copy_into`).
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::os::unix::fs::FileExt as _;
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail};
+use rusqlite::{Connection, OptionalExtension as _};
+
+use super::archive::{Archive, Generation, Reader, read_base_header, read_segment_header};
+
+/// What a generation can be restored to: any moment from `start` (its first base's) to `end` (its
+/// last commit's), in ms since 1970.
+#[derive(Clone, Debug)]
+pub struct Span {
+    pub generation: Generation,
+    pub start: i64,
+    pub end: i64,
+    /// Its commits archived since its first base.
+    pub commits: u64,
+}
+
+/// The archive's generations that can be restored to, oldest first.
+pub fn spans(archive: &Archive) -> Result<Vec<Span>> {
+    let mut spans = Vec::new();
+    for generation in archive.generations()? {
+        let (Some(start), Some(end)) = (generation.start()?, generation.end()?) else {
+            continue;
+        };
+        let first = match generation.bases()?.first() {
+            Some(base) => read_base_header(&base.path)?.commit,
+            None => continue,
+        };
+        spans.push(Span {
+            generation,
+            start,
+            end: end.time,
+            commits: end.commit - first,
+        });
+    }
+    Ok(spans)
+}
+
+/// What was built: the database as of commit `commit`, made at `time`.
+#[derive(Clone, Copy, Debug)]
+pub struct Built {
+    pub commit: u64,
+    pub time: i64,
+}
+
+/// The database as of the last commit at or before `at` the archive has, built into `out` (a
+/// new file).
+pub fn build(archive: &Archive, at: i64, out: &Path) -> Result<Built> {
+    let spans = spans(archive)?;
+    let Some(span) = spans.iter().rev().find(|span| span.start <= at) else {
+        match spans.first() {
+            Some(oldest) => bail!(
+                "the archive goes back to {} only",
+                super::local(oldest.start)
+            ),
+            None => bail!("there's nothing in the archive yet"),
+        }
+    };
+    build_in(&span.generation, at, out)
+}
+
+/// The database as of the last commit at or before `at` in `generation`, built into `out`.
+pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
+    let mut base = None;
+    for named in generation.bases()? {
+        let header = read_base_header(&named.path)?;
+        if header.time <= at {
+            base = Some((named, header));
+        }
+    }
+    let Some((named, header)) = base else {
+        bail!("generation {} starts after that", generation.name);
+    };
+    fs::remove_file(out).ok();
+    let file = File::options()
+        .create_new(true)
+        .write(true)
+        .open(out)
+        .with_context(|| format!("creating {}", out.display()))?;
+    let page_size = header.page_size;
+    let (mut reader, _) = Reader::base(&named.path)?;
+    let mut buffer = vec![0; 1 << 20];
+    let mut left = u64::from(header.pages) * u64::from(page_size);
+    let mut offset = 0;
+    while left > 0 {
+        let n = buffer.len().min(usize::try_from(left)?);
+        reader.read(&mut buffer[..n])?;
+        file.write_all_at(&buffer[..n], offset)?;
+        offset += n as u64;
+        left -= n as u64;
+    }
+    reader.finish()?;
+    let mut built = Built {
+        commit: header.commit,
+        time: header.time,
+    };
+    let mut page = vec![0; page_size as usize];
+    'segments: for segment in generation.segments()? {
+        if segment.last <= built.commit {
+            continue;
+        }
+        if read_segment_header(&segment.path)?.first_time > at {
+            break;
+        }
+        let (mut reader, header) = Reader::segment(&segment.path)?;
+        if header.page_size != page_size {
+            bail!("{} has pages of another size", segment.path.display());
+        }
+        while let Some(commit) = reader.commit()? {
+            if commit.number <= built.commit {
+                for _ in 0..commit.count {
+                    reader.page(&mut page)?;
+                }
+                continue;
+            }
+            if commit.time > at {
+                break 'segments;
+            }
+            if commit.number != built.commit + 1 {
+                bail!(
+                    "commit {} is missing from generation {}",
+                    built.commit + 1,
+                    generation.name
+                );
+            }
+            for _ in 0..commit.count {
+                let number = reader.page(&mut page)?;
+                file.write_all_at(&page, u64::from(number - 1) * u64::from(page_size))?;
+            }
+            file.set_len(u64::from(commit.size) * u64::from(page_size))?;
+            built.commit = commit.number;
+            built.time = commit.time;
+        }
+        reader.finish()?;
+    }
+    // A database of its own, not one in the log's mode: opened, it makes no log beside it.
+    file.write_all_at(&[1, 1], 18)?;
+    file.sync_all()?;
+    Ok(built)
+}
+
+/// Whether the database built at `path` is whole (`PRAGMA integrity_check`), and of a version
+/// this Waterway knows.
+pub fn check(path: &Path, quick: bool) -> Result<()> {
+    let connection = Connection::open(path)?;
+    let pragma = if quick {
+        "PRAGMA quick_check"
+    } else {
+        "PRAGMA integrity_check"
+    };
+    let result: String = connection.query_row(pragma, [], |row| row.get(0))?;
+    if result != "ok" {
+        bail!("the database built isn't whole: {result}");
+    }
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let latest = crate::store::latest_version();
+    if version > latest {
+        bail!("it's from a newer Waterway (version {version}; this one knows {latest})");
+    }
+    Ok(())
+}
+
+/// Where a restore notes the queued changes it took out of the queue: never sent, so not sent
+/// since either (`reconcile`).
+const WITHDRAWN: &str = "withdrawn_changes";
+
+/// The database built at `path`, reconciled with the one it replaces, `database`, before it's
+/// written into it. A change queued at the moment restored to that isn't queued now was sent
+/// since, so it isn't queued again (nothing reaches the server twice), unless a restore took it
+/// out (`WITHDRAWN`), unsent: undoing that restore queues it again. And no id is used again that
+/// the database has used (each table's `sqlite_sequence` at least as far on).
+pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
+    let connection = Connection::open(path)?;
+    let live = database
+        .to_str()
+        .context("the database's path isn't UTF-8")?;
+    connection.execute("ATTACH DATABASE ?1 AS live", [live])?;
+    let has = |schema: &str, table: &str| -> Result<bool> {
+        let sql =
+            format!("SELECT 1 FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1");
+        Ok(connection
+            .query_row(&sql, [table], |_| Ok(()))
+            .optional()?
+            .is_some())
+    };
+    let ids = |sql: &str| -> Result<BTreeSet<i64>> {
+        let mut statement = connection.prepare(sql)?;
+        let ids = statement.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    };
+    let queue = has("main", "pending_changes")? && has("live", "pending_changes")?;
+    let sequences = has("main", "sqlite_sequence")? && has("live", "sqlite_sequence")?;
+    connection.execute_batch("BEGIN")?;
+    if queue {
+        let withdrawn: BTreeSet<i64> = match has("live", "settings")? {
+            true => connection
+                .query_row(
+                    "SELECT value FROM live.settings WHERE key = ?1",
+                    [WITHDRAWN],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|id| id.parse().ok())
+                .collect(),
+            false => BTreeSet::new(),
+        };
+        let now = ids("SELECT id FROM live.pending_changes")?;
+        let restored = ids("SELECT id FROM main.pending_changes")?;
+        let kept: BTreeSet<i64> = restored
+            .iter()
+            .filter(|id| now.contains(id) || withdrawn.contains(id))
+            .copied()
+            .collect();
+        for id in restored.difference(&kept) {
+            connection.execute("DELETE FROM main.pending_changes WHERE id = ?1", [id])?;
+        }
+        // Taken out now, or by a restore before and not brought back.
+        let withdrawn: Vec<String> = now
+            .union(&withdrawn)
+            .filter(|id| !kept.contains(id))
+            .map(i64::to_string)
+            .collect();
+        if has("main", "settings")? {
+            connection.execute("DELETE FROM main.settings WHERE key = ?1", [WITHDRAWN])?;
+            if !withdrawn.is_empty() {
+                connection.execute(
+                    "INSERT INTO main.settings (key, value) VALUES (?1, ?2)",
+                    [WITHDRAWN, &withdrawn.join(",")],
+                )?;
+            }
+        }
+    }
+    if sequences {
+        connection.execute_batch(
+            "UPDATE main.sqlite_sequence
+                SET seq = max(seq, (SELECT l.seq FROM live.sqlite_sequence l
+                                     WHERE l.name = main.sqlite_sequence.name))
+              WHERE name IN (SELECT name FROM live.sqlite_sequence);
+             INSERT INTO main.sqlite_sequence (name, seq)
+             SELECT l.name, l.seq FROM live.sqlite_sequence l
+              WHERE l.name NOT IN (SELECT name FROM main.sqlite_sequence)
+                AND l.name IN (SELECT name FROM main.sqlite_schema WHERE type = 'table');",
+        )?;
+    }
+    connection.execute_batch("COMMIT")?;
+    connection.execute_batch("DETACH DATABASE live")?;
+    Ok(())
+}
+
+/// A copy to look at, never to sync: no account, nothing queued for a server.
+pub fn detach(path: &Path) -> Result<()> {
+    let connection = Connection::open(path)?;
+    for table in ["sync_state", "pending_changes"] {
+        let exists = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                [table],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if exists {
+            connection.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+    }
+    Ok(())
+}
+
+/// The database at `path` written into `database` in one transaction (SQLite's backup), through
+/// a connection that archives as the app's do: the archive has the restore as a commit.
+pub fn copy_into(path: &Path, database: &Path) -> Result<()> {
+    let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut live = crate::store::connect(database)?;
+    let backup = rusqlite::backup::Backup::new(&source, &mut live)?;
+    match backup.step(-1)? {
+        rusqlite::backup::StepResult::Done => Ok(()),
+        other => bail!("the restore was cut short ({other:?})"),
+    }
+}
