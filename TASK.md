@@ -348,9 +348,9 @@ The app should remember it's window size and position.
 
 ## Misc ideas
 
-### In page search
+### Sync all content remotely
 
-I just wanted to find something within a specific long email I was looking at.
+Some things are not natively supported by JMAP, like contact flags, where the mail their mail goes (etc.). See if it can still be stored via something like labels or tags and whether filters should be used on the remote to filter the mail.
 
 ### DMARC (an other sender checks)
 
