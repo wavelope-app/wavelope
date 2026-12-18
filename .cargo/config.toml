@@ -1,6 +1,5 @@
-# Links through script/cargo-link: rustc's own linker on a Mac, `cc`, and then the objects an
-# earlier debug build of the same binary left beside it removed (64 GiB of them had built up in
-# target/debug). A path with a slash is relative to the folder holding .cargo/.
+# Use the optional shared cleanup helper after macOS links. Cargo resolves this
+# path relative to the project root. Other platforms keep their default linker.
 [target.aarch64-apple-darwin]
 linker = "script/cargo-link"
 

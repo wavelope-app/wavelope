@@ -9,6 +9,10 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 link=$here/cargo-link
+if [[ ! -x $HOME/.config/bin/cargo-link-clean ]]; then
+  echo "Skipping cleanup tests because ~/.config/bin/cargo-link-clean is missing."
+  exit 0
+fi
 keep=false
 [[ ${1:-} == --keep ]] && keep=true
 
