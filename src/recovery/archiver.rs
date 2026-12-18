@@ -60,7 +60,9 @@ pub struct Archiver {
     database: PathBuf,
     archive: Archive,
     _lock: File,
-    /// Holds a read transaction between passes, and the write lock while the log is checkpointed.
+    /// Holds a read transaction between passes: SQLite checkpoints no further than its snapshot,
+    /// and the log can't start over under it. (The write lock only if the log started over as a
+    /// base was taken.)
     reader: Connection,
     checkpointer: Connection,
     clock: Clock,
@@ -307,53 +309,62 @@ impl Archiver {
         Ok(())
     }
 
-    /// The log checkpointed into the database, with writers held back for the last of it to be
-    /// archived first. A full checkpoint is noted (`Checkpoint`): the log may start over after it.
+    /// The log checkpointed into the database, writers going on meanwhile (a checkpoint of a
+    /// vacuum's whole database takes seconds). The reader's snapshot is pinned where the log is
+    /// first and everything up to it archived: SQLite checkpoints no further than a reader's
+    /// snapshot, so nothing is checkpointed before it's archived. A full checkpoint is noted
+    /// (`Checkpoint`), if it ended where the archive does: the log may start over after it.
     fn checkpoint(&mut self) -> Result<()> {
         if !self.pending.is_empty() {
-            // The bulk of it (a vacuum's whole database) outside the lock.
+            // The bulk of it (a vacuum's whole database) before the snapshot's pinned.
             self.write_segment()?;
         }
-        let checkpointed = self.with_write_lock(|archiver| {
-            archiver.read_new()?;
-            if !archiver.pending.is_empty() {
-                archiver.write_segment()?;
-            }
-            let (busy, log, done): (i64, i64, i64) =
-                archiver
-                    .checkpointer
-                    .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
-                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                    })?;
-            let Some(current) = &mut archiver.current else {
-                return Ok(None);
-            };
-            if busy != 0 || log < 0 || log != done {
-                return Ok(None);
-            }
+        self.end_read()?;
+        self.begin_read()?;
+        self.read_new()?;
+        if !self.pending.is_empty() {
+            self.write_segment()?;
+        }
+        let (busy, log, done): (i64, i64, i64) =
+            self.checkpointer
+                .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+        if let Some(current) = &mut self.current
+            && busy == 0
+            && log >= 0
+            && log == done
+            && log == i64::from(current.position.frame)
+        {
             let checkpoint = Checkpoint {
                 position: current.position,
                 commit: current.next - 1,
-                file: FileId::of(&archiver.database)?,
+                file: FileId::of(&self.database)?,
             };
             current.generation.write_checkpoint(&checkpoint)?;
             current.checkpoint = Some(checkpoint);
-            Ok(Some(log))
-        })?;
-        if let Some(frames) = checkpointed {
-            log::debug!("recovery: checkpointed {frames} frames");
+            log::debug!("recovery: checkpointed {log} frames");
         }
-        Ok(())
+        // A snapshot the log doesn't hold back: checkpointed in full, it may start over.
+        self.end_read()?;
+        self.begin_read()
     }
 
-    /// A new generation: its base, the database as the log has it now, taken with writers held
-    /// back (the file cloned, the log's frames laid over it), then compressed.
+    /// A new generation: its base, the database as the log has it now (the file cloned, the
+    /// log's frames laid over it), then compressed. Writers go on meanwhile, but if the log
+    /// started over as it was taken, it's taken again with them held back.
     fn start_generation(&mut self) -> Result<()> {
         self.pending.clear();
         let now = self.now();
         let generation = self.archive.new_generation((self.clock)())?;
         let raw = super::archive::tmp_of(&generation.dir.join("base.raw"));
-        let taken = self.with_write_lock(|archiver| archiver.take_base(&raw));
+        let taken = match self.take_base(&raw) {
+            Ok(Some(taken)) => Ok(taken),
+            Ok(None) => self.with_write_lock(|archiver| {
+                (archiver.take_base(&raw)?).context("the log started over with writers held back")
+            }),
+            Err(error) => Err(error),
+        };
         let taken = match taken {
             Ok(taken) => taken,
             Err(error) => {
@@ -395,9 +406,14 @@ impl Archiver {
         Ok(())
     }
 
-    /// The database's file cloned to `raw` and the log's committed frames laid over it, with
-    /// the write lock held; then the log checkpointed, noted if it was in full.
-    fn take_base(&mut self, raw: &Path) -> Result<Taken> {
+    /// The database's file cloned to `raw` and the log's committed frames laid over it. The
+    /// reader's snapshot keeps the file as it is (only the archiver checkpoints, and no further
+    /// than it), and the log from starting over, unless it had been checkpointed in full: then
+    /// a writer may start it over meanwhile, which writes its header again first, before any of
+    /// its frames. So the header unchanged after, what was read was this log's; changed, none
+    /// (`None`), to be taken again with writers held back. With nothing in the log, the file is
+    /// the base, and that's noted as a full checkpoint: a log after it holds only what came after.
+    fn take_base(&mut self, raw: &Path) -> Result<Option<Taken>> {
         let wal = Wal::open(&self.database)?;
         let (page_size, position, pages, frames) = match &wal {
             Some(wal) => {
@@ -439,29 +455,30 @@ impl Archiver {
         }
         file.set_len(u64::from(pages) * u64::from(page_size))?;
         file.sync_all()?;
-        let (busy, log, done): (i64, i64, i64) =
-            self.checkpointer
-                .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?;
-        let full = busy == 0 && log >= 0 && log == done;
-        let checkpoint = match full {
-            true => Some(Checkpoint {
+        if let Some(wal) = &wal {
+            let still = Wal::open(&self.database)?;
+            let same = still.is_some_and(|still| still.header.salts == wal.header.salts);
+            if !same || !wal.has(&position)? {
+                return Ok(None);
+            }
+        }
+        let checkpoint = match position.frame {
+            0 => Some(Checkpoint {
                 position,
                 commit: 0,
                 file: FileId::of(&self.database)?,
             }),
-            false => None,
+            _ => None,
         };
-        Ok(Taken {
+        Ok(Some(Taken {
             page_size,
             pages,
             position,
             checkpoint,
-        })
+        }))
     }
 
-    /// `f` with the write lock held: no commit comes in meanwhile.
+    /// `f` with the write lock held: no commit comes in meanwhile, and the log can't start over.
     fn with_write_lock<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         if self.locked {
             return f(self);

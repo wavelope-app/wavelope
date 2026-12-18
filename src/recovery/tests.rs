@@ -68,9 +68,12 @@ fn archiver(path: &Path, clock: &TestClock, thresholds: Thresholds) -> Archiver 
     Archiver::open(path, lock, clock.clock(), thresholds, None).unwrap()
 }
 
-/// What's in the database: its schema and every row, in order.
+/// What's in the database: its schema and every row of `t`, in order.
 fn digest(path: &Path) -> String {
-    let connection = Connection::open(path).unwrap();
+    digest_on(&Connection::open(path).unwrap())
+}
+
+fn digest_on(connection: &Connection) -> String {
     let schema: String = connection
         .query_row(
             "SELECT group_concat(sql, ';') FROM (SELECT sql FROM sqlite_schema ORDER BY name)",
@@ -119,6 +122,12 @@ impl Steps {
 /// A transaction of a few inserts, updates and deletes, some rows long enough to span pages.
 fn change(connection: &Connection, steps: &mut Steps) {
     connection.execute_batch("BEGIN").unwrap();
+    changes(connection, steps);
+    connection.execute_batch("COMMIT").unwrap();
+}
+
+/// What `change` does, in a transaction already begun.
+fn changes(connection: &Connection, steps: &mut Steps) {
     for _ in 0..=steps.next(4) {
         let id = steps.next(400) as i64;
         match steps.next(3) {
@@ -144,7 +153,6 @@ fn change(connection: &Connection, steps: &mut Steps) {
             }
         }
     }
-    connection.execute_batch("COMMIT").unwrap();
 }
 
 #[test]
@@ -219,6 +227,81 @@ fn builds_every_moment_again() {
     for (at, expected) in &moments {
         assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
     }
+}
+
+/// The archiver never holds writers back for long: a writer that gives up after 50 ms commits
+/// all along while it takes a base of a 30 MB log and checkpoints a vacuum's, and every moment
+/// archived is one the writer committed.
+#[test]
+fn writers_go_on_while_it_takes_a_base_and_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, writer) = database(dir.path());
+    writer
+        .execute_batch(
+            "CREATE TABLE seq (k INTEGER NOT NULL); INSERT INTO seq VALUES (0);
+             CREATE TABLE big (b BLOB);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+               INSERT INTO big SELECT zeroblob(1048576) FROM n;",
+        )
+        .unwrap();
+    assert!(Wal::open(&path).unwrap().unwrap().len().unwrap() > 30 << 20);
+    let clock = TestClock::new(START);
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let archiving = {
+        let (path, clock, done) = (path.clone(), clock.clone(), done.clone());
+        std::thread::spawn(move || -> Result<()> {
+            let mut archiver = archiver(&path, &clock, small());
+            while !done.load(Ordering::SeqCst) {
+                archiver.pass(false)?;
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            archiver.flush()?;
+            Ok(())
+        })
+    };
+    writer
+        .busy_timeout(std::time::Duration::from_millis(50))
+        .unwrap();
+    let mut steps = Steps(13);
+    // What `t` held after each commit, by `seq`'s number.
+    let mut committed = vec![digest_on(&writer)];
+    for k in 1..=300 {
+        writer.execute_batch("BEGIN").unwrap();
+        writer.execute("UPDATE seq SET k = ?1", [k]).unwrap();
+        changes(&writer, &mut steps);
+        writer.execute_batch("COMMIT").unwrap();
+        committed.push(digest_on(&writer));
+        if k == 150 {
+            writer.execute_batch("VACUUM").unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    done.store(true, Ordering::SeqCst);
+    archiving.join().unwrap().unwrap();
+
+    let archive = Archive::of(&path);
+    assert_eq!(archive.generations().unwrap().len(), 1);
+    let end = archive.generations().unwrap()[0]
+        .end()
+        .unwrap()
+        .unwrap()
+        .time;
+    let mut seen = Vec::new();
+    for at in (0..=12).map(|n| START + (end - START) * n / 12) {
+        let out = dir.path().join(format!("built-{at}.sqlite"));
+        restore::build(&archive, at, &out).unwrap();
+        let built = Connection::open(&out).unwrap();
+        let k: usize = built
+            .query_row("SELECT k FROM seq", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(digest_on(&built), committed[k], "as of {at}, commit {k}");
+        drop(built);
+        std::fs::remove_file(&out).unwrap();
+        seen.push(k);
+    }
+    assert_eq!(seen.last(), Some(&300), "all of it archived");
+    assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
 }
 
 #[test]
