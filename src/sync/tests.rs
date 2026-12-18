@@ -993,6 +993,108 @@ fn a_message_the_server_refuses_says_why_till_its_sent() {
     assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
 }
 
+/// Waterway archiving the database as it runs (`recovery`), till it's dropped, as the app quits.
+fn archiving(path: &std::path::Path) -> Archiving {
+    crate::recovery::start(crate::recovery::prepare(path).expect("archiving it"));
+    Archiving
+}
+
+struct Archiving;
+
+impl Drop for Archiving {
+    fn drop(&mut self) {
+        crate::recovery::stop();
+    }
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn restored_in_place_the_mail_is_where_the_server_has_it_and_nothing_is_sent_twice() {
+    let Some(mut live) = live() else { return };
+    let running = archiving(&live.path);
+    // Written and sent with no way to the server yet, and the app quit: the restore point.
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft("friend@example.com", "Before the restore", "Once.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    drop(running);
+    let restore_point = Utc::now();
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    // Opened again: it's sent; a thread is archived here, and its sender approved; another app
+    // archives the digest.
+    let running = archiving(&live.path);
+    live.cycle();
+    let sent = live.only_on_server("Before the restore");
+    assert_eq!(delivered_to_friend(&sent["messageId"]), 1);
+    let lukas = live.email("Hello from a stranger", "received");
+    let thread = live.store.thread_of(lukas).unwrap().unwrap();
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+    let sender = live.store.sender_of(lukas).unwrap().unwrap();
+    live.store
+        .set_sender_approved(sender.contact_id, true)
+        .unwrap();
+    let digest = live.email("This week in Rust: 3 new crates", "received");
+    let (inbox, archive) = (live.mailbox("inbox"), live.mailbox("archive"));
+    live.update(
+        &live.jmap_id(digest),
+        json!({format!("mailboxIds/{inbox}"): null, format!("mailboxIds/{archive}"): true}),
+    );
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    assert!(has(
+        &live.only_on_server("Hello from a stranger"),
+        "mailboxIds",
+        &archive
+    ));
+    drop(running);
+
+    // Quit, and put back as it was at the restore point.
+    live.engine.store = None;
+    live.store = Store::open_in_memory().unwrap();
+    let said =
+        crate::recovery::restore_to(&live.path, restore_point, crate::recovery::system_clock())
+            .unwrap();
+    assert!(said.contains("To undo it"), "{said}");
+    live.store = Store::open(&live.path).unwrap();
+    assert_eq!(live.place(lukas), Mailbox::Inbox, "as it was");
+    assert_eq!(live.place(digest), Mailbox::Inbox, "as it was");
+    assert!(!live.store.sender_of(lukas).unwrap().unwrap().approved);
+    let restored = live.store.email(id).unwrap().unwrap();
+    assert_eq!(restored.unsent, None, "sent since: not queued again");
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+
+    // Opened again: the mail is where the server has it, mine sent once and here once, and who's
+    // approved (only here) as it was.
+    let _running = archiving(&live.path);
+    live.restart();
+    live.cycle();
+    assert_eq!(live.place(lukas), Mailbox::Archive, "the server's");
+    assert_eq!(live.place(digest), Mailbox::Archive, "the server's");
+    assert!(!live.store.sender_of(lukas).unwrap().unwrap().approved);
+    assert_eq!(live.jmap_id(id), sent["id"].as_str().unwrap(), "adopted");
+    let mine: usize = live
+        .db()
+        .query_row(
+            "SELECT count(*) FROM emails WHERE subject = 'Before the restore'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(mine, 1, "here once");
+    assert_eq!(live.place(id), Mailbox::Sent);
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    assert_eq!(live.only_on_server("Before the restore")["id"], sent["id"]);
+    assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
+}
+
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
 /// listing: Stalwart indexes headers for search a while after).
 fn delivered_to_friend(message_id: &Value) -> usize {
