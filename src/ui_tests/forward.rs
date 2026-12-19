@@ -251,5 +251,45 @@ pub fn run(ui: &mut Ui) -> Checked {
         "k: Tom's again",
         &format!("showed forward 1 of email {quote}"),
     )?;
+
+    ui.step("f forwards it on: what's written, the signature, then the message under it");
+    ui.key_logs("f", "f forwards Maria's message", "opened compose (Forward")?;
+    ui.wait(ms(500));
+    ui.type_text("peter@horvath.sk");
+    // Past the subject, to the text above the message forwarded.
+    ui.key("tab tab");
+    ui.type_text("Pozri.");
+    ui.key_logs(
+        "down down",
+        "↓ from the text's last line goes into the message forwarded, under the signature",
+        "compose: cursor under the signature",
+    )?;
+    ui.key("up");
+    ui.shot("forwarding");
+    ui.log_mark();
+    ui.key("cmd-enter");
+    ui.wait(ms(300));
+    let sent = ui.log_since("sent email");
+    ui.check("⌘Return sends it", sent)?;
+    let body = ui.sql("select body from emails where subject = 'Fwd: Brochures for the launch'");
+    let lines: Vec<&str> = body.lines().collect();
+    let marker = lines
+        .iter()
+        .position(|line| line.starts_with("---------- Forwarded"));
+    let signed = lines.starts_with(&["Pozri.", "", "-- "])
+        && marker.is_some_and(|at| at > 3 && lines[at - 1].is_empty())
+        && marker.is_some_and(|at| lines[3..at - 1].iter().all(|line| !line.is_empty()));
+    if !signed {
+        println!("    {body:?}");
+    }
+    ui.check(
+        "sent as what's written, the signature, a blank line, then the message forwarded",
+        signed,
+    )?;
+    let from = marker.and_then(|at| lines.get(at + 1));
+    ui.check(
+        "Maria's, from her",
+        from.is_some_and(|line| line.starts_with("From: Maria Chen")),
+    )?;
     Ok(())
 }

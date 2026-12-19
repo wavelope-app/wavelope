@@ -23,6 +23,10 @@ pub use forward::Forward;
 pub use from_html::from_html;
 pub use from_text::{TextFormat, from_text};
 
+/// The line a forward we write starts the message it forwards with (`format::forward_body`),
+/// over its From, Date, Subject and To.
+pub const FORWARD_MARKER: &str = "---------- Forwarded message ----------";
+
 /// Stands for an image in the text: its chip's icon, drawn over it, with its alt text after it.
 pub const IMAGE: char = '\u{FFFC}';
 
@@ -536,14 +540,37 @@ impl Rich {
         rich
     }
 
-    /// What's sent of a reply: what's written, `signature` under it (`with_signature`), then the
-    /// quote at its end (`split_reply_quote`, from "On …, … wrote:"), a blank line apart. With
-    /// no such quote, as `with_signature`.
-    pub fn with_signature_above_quote(&self, signature: &str) -> Rich {
-        let Some((written, quote)) = self.split_reply_quote() else {
+    /// What's written of a forward, and the message it forwards: from the line ours starts it
+    /// with (`FORWARD_MARKER`, `format::forward_body`), not in a quote, to the end. None without
+    /// one.
+    pub fn split_forward(&self) -> Option<(Rich, Rich)> {
+        let start = self.lines().enumerate().position(|(index, line)| {
+            self.paragraphs[index].quote == 0 && self.text[line].trim() == FORWARD_MARKER
+        })?;
+        Some((
+            self.slice(0..start),
+            self.slice(start..self.paragraphs.len()),
+        ))
+    }
+
+    /// What's written, and what goes under the signature, apart from it: a reply's quote at its
+    /// end (`split_reply_quote`), or the message a forward forwards (`split_forward`).
+    pub fn split_under_signature(&self, reply: bool) -> Option<(Rich, Rich)> {
+        if reply {
+            self.split_reply_quote()
+        } else {
+            self.split_forward()
+        }
+    }
+
+    /// What's sent: what's written, `signature` under it (`with_signature`), then what goes
+    /// under the signature (`split_under_signature`: a reply's quote, a forward's message), a
+    /// blank line apart. With nothing to go under it, as `with_signature`.
+    pub fn with_signature_above(&self, signature: &str, reply: bool) -> Rich {
+        let Some((written, quote)) = self.split_under_signature(reply) else {
             return self.with_signature(signature);
         };
-        // All quote, nothing written: a paragraph to start from (`slice` gives none).
+        // Nothing written above it: a paragraph to start from (`slice` gives none).
         let written = if written.paragraphs.is_empty() {
             Rich::plain("")
         } else {
@@ -1470,7 +1497,7 @@ mod tests {
         assert_eq!(joined.split_reply_quote().unwrap().1, quote);
         // Sent: the signature above the quote, which is still the end's, to hide when it's read
         // (the signature shown).
-        let sent = joined.with_signature_above_quote("S pozdravom\nJa");
+        let sent = joined.with_signature_above("S pozdravom\nJa", true);
         assert_eq!(
             sent.to_text(),
             "Dobre.\n\n-- \nS pozdravom\nJa\n\nOn Friday, Jana <jana@example.sk> wrote:\n\
@@ -1481,7 +1508,7 @@ mod tests {
             "Dobre.\n\n-- \nS pozdravom\nJa"
         );
         // Nothing written: the signature, then the quote. No signature: as before.
-        let sent = reply.with_signature_above_quote("Ja");
+        let sent = reply.with_signature_above("Ja", true);
         assert!(
             sent.to_text().ends_with(
                 "\n-- \nJa\n\nOn Friday, Jana <jana@example.sk> wrote:\n> Ahoj,\n>\n> ako?"
@@ -1490,12 +1517,12 @@ mod tests {
             sent.to_text()
         );
         assert_eq!(
-            joined.with_signature_above_quote("").to_text(),
+            joined.with_signature_above("", true).to_text(),
             joined.to_text()
         );
         // No quote: at the end.
         assert_eq!(
-            Rich::plain("Hi\n").with_signature_above_quote("Ja").text,
+            Rich::plain("Hi\n").with_signature_above("Ja", true).text,
             "Hi\n\n-- \nJa"
         );
         // All of it deleted but the quote: no line is added before it.

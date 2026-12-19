@@ -99,7 +99,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs(
         "down down",
         "↓ from the text's last line goes into the quote",
-        "compose quote: cursor in it",
+        "compose: cursor under the signature",
     )?;
     ui.key("up");
     ui.type_text("Teším sa.");

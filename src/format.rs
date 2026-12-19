@@ -151,7 +151,8 @@ pub fn reply_body(email: &Email) -> Rich {
 /// shows, as it shows it (not quoted), but its decoration.
 pub fn forward_body(email: &Email) -> Rich {
     let mut body = Rich::plain(&format!(
-        "\n\n---------- Forwarded message ----------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n",
+        "\n\n{}\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}\n",
+        rich::FORWARD_MARKER,
         email.from.header(),
         full_date(email.received_at),
         email.subject,
@@ -218,6 +219,26 @@ mod tests {
         assert_eq!(reply_body(&deep).paragraphs.last().unwrap().quote, u8::MAX);
         let forward = forward_body(&email);
         assert!(forward.to_text().ends_with("\n\nAhoj,\n\nako sa máš?"));
+        // What's written, then the message it forwards, under the signature as it's sent.
+        let (written, forwarded) = forward.split_forward().unwrap();
+        assert_eq!(written.text, "\n");
+        assert_eq!(written.with_quote(&forwarded), forward);
+        let mut written = written;
+        written.replace(0..0, "Pozri.", &[]);
+        let sent = written
+            .with_quote(&forwarded)
+            .with_signature_above("Ja", false);
+        assert!(
+            sent.to_text().starts_with(
+                "Pozri.\n\n-- \nJa\n\n---------- Forwarded message ----------\nFrom: "
+            ),
+            "{}",
+            sent.to_text()
+        );
+        assert!(sent.to_text().ends_with("\n\nAhoj,\n\nako sa máš?"));
+        // A reply's quote isn't a forward, nor the other way round.
+        assert_eq!(reply.split_forward(), None);
+        assert_eq!(forward.split_reply_quote(), None);
         assert!(
             forward
                 .paragraphs
