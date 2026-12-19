@@ -352,6 +352,8 @@ The app should remember it's window size and position.
 
 Some things are not natively supported by JMAP, like contact flags, where the mail their mail goes (etc.). See if it can still be stored via something like labels or tags and whether filters should be used on the remote to filter the mail.
 
+Findings (2026-12-19): [remote-sync.md](remote-sync.md).
+
 ### CLI (for agents)
 
 Out of the box CLI support, with a skill so that agents can use the mail fully, like for example telling my agent "find me an email that mentions Vitamin C".
