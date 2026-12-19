@@ -1,6 +1,6 @@
 # Keeping all of Waterway's data on the server
 
-Findings for [TASK.md](TASK.md)'s "Sync all content remotely" (2026-12-19): what Waterway keeps only on this Mac, and how the server could hold it. Waterway's own data would go in a mailbox of its own, as messages carrying JSON, and Fastmail's contacts would be an optional layer for what only they can do. Nothing here is built. The record format and Fastmail's contacts were tried against the local Stalwart only, not against Fastmail itself.
+Findings for [TASK.md](../TASK.md)'s "Sync all content remotely" (2026-12-19): what Waterway keeps only on this Mac, and how the server could hold it. Waterway's own data would go in a mailbox of its own, as messages carrying JSON, and Fastmail's contacts would be an optional layer for what only they can do. Nothing here is built. The record format and Fastmail's contacts were tried against the local Stalwart only, not against Fastmail itself.
 
 ## In short
 
