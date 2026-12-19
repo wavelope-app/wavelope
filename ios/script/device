@@ -48,11 +48,25 @@ if [[ -z "$team" ]]; then
     exit 1
   else
     cat >&2 <<'MSG'
-No team to sign with. Open Xcode › Settings › Accounts, add your Apple Account (a free one will do),
-then run this again, or give your team's ID with --team (it's under the account in that window).
+No team to sign with. Open Xcode › Settings › Accounts and add your Apple Account (a free one will
+do). Then select its team, click Manage Certificates…, + and Apple Development, and run this again:
+the certificate says which team it is. Or give your team's ID with --team.
 MSG
     exit 1
   fi
+fi
+# A certificate that doesn't chain to Apple's root signs nothing: Apple's intermediate for it, WWDR
+# G3, isn't always on the Mac (an old one that expired in 2023 may be there in its place).
+if security find-identity -p codesigning | grep -q "Apple Development" &&
+  ! security find-identity -v -p codesigning | grep -q "Apple Development"; then
+  cat >&2 <<'MSG'
+Your Apple Development certificate isn't valid on this Mac: Apple's intermediate certificate for it
+is missing. Add it (from apple.com/certificateauthority) and run this again:
+
+  curl -fsSLO https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+  security add-certificates -k ~/Library/Keychains/login.keychain-db AppleWWDRCAG3.cer
+MSG
+  exit 1
 fi
 lower="$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
 [[ -n "$bundle" ]] || bundle="com.example.waterway-poc.$lower"

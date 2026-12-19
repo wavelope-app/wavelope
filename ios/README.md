@@ -29,7 +29,7 @@ It needs Xcode (the scripts use `/Applications/Xcode.app` when `xcode-select` po
 
 Once:
 
-1. Open Xcode › Settings › Accounts, + › Apple Account, and sign in. A free account will do: its apps open for 7 days, then they need installing again (a paid developer account's, for a year).
+1. Open Xcode › Settings › Accounts, + › Apple Account, and sign in. A free account will do: its apps open for 7 days, then they need installing again (a paid developer account's, for a year). Then select its team, click Manage Certificates…, + and Apple Development: Xcode 27 keeps the team's ID nowhere else `script/device` can read it. If the certificate isn't valid on this Mac (`security find-identity -v -p codesigning` lists none), Apple's intermediate for it, WWDR G3, is missing; `script/device` says how to add it.
 2. Connect the iPhone with a cable, unlock it and tap Trust.
 3. Turn on Developer Mode on the iPhone: Settings › Privacy & Security › Developer Mode, then restart it and confirm. (The switch shows up once the iPhone has been connected to a Mac with Xcode; if it isn't there, open Xcode › Window › Devices and Simulators with the iPhone connected.)
 
