@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway for iPhone: the first screens</title>
+<!--
+  The operator: "Let's build a HTML mockup that can be used as a reference to build a POC of iOS
+  version of Waterway. We want to start with just a few screens, no sync, just the UI basics, a
+  few mails in the sqlite database that I can move around. By no means the full functionality we
+  have in the desktop version. We'll build the POC in https://github.com/anomalyco/rune"
+
+  Rune draws everything itself (Metal, its own text and layout, springs), so nothing here leans on
+  UIKit's look: the phone is the Mac app's page, made narrow. Linen and Warm graphite, the paper
+  sheets, the blue folded corner of what's unread, the faces, the purple of a new sender, the
+  drawers along the bottom and the envelope that flies into them all come from the code
+  (theme.rs, faces.rs, fold.rs, flight.rs, underline.rs, root/drawers.rs, empty.rs).
+
+  What's on the phone (the list on the left picks a screen; the phone works from any of them):
+  1. A drawer's list: its name big over it, its line under it in its colour, drawn in as it
+     opens; a sheet for each thread, newest first: the subject (bold while unread, the corner
+     folded in blue), when, then the writer's picture and name › the start of the text, two lines.
+     On the Mac a row has no time; on a phone, with no hover and no margin, it earns its place.
+  2. A thread's page: the subject; a new sender's band (Approve, Block); each message on a sheet,
+     who wrote it above it, theirs on the left and mine on the right, as the Mac has them beside
+     it (picture-margin.html), with no room for a margin here; To, the text at 17/26, the
+     signature in grey, the quote folded behind the round button (quote-toggle.html), attachments
+     by name and size.
+  3. The drawers along the bottom: Archive, Sort through (how many, yellow) and Get back to (red),
+     a green check for none. Spam, Blocked and the Trash are left out.
+
+  Moving mail, by touch, as `a`, `s` and `d` do on the Mac:
+  - A row dragged sideways goes toward its drawer. The drawers are in a row, so a row dragged left
+    goes to the leftmost of the other two, right to the rightmost: in Sort through, left is the
+    archive and right Get back to; in Get back to, left is the archive (done) and right Sort
+    through; in the archive, left is Sort through and right Get back to. Under the row is the
+    drawer's colour, icon and name; past 38% of the row it's armed (a haptic tick, the drawer
+    lifting); let go and it shrinks into its envelope, which flies into the drawer.
+  - Reading, a tap on a drawer puts the thread in it. Their names read as what they do. The page
+    goes on to the next thread in the list it came from, as Root::go_on does; with none left, back
+    to the list. A tap on the drawer it's already in goes back to the list. On a list, a tap on a
+    drawer opens it.
+  - An Undo pill over the drawers for five seconds puts it back (⌘Z on the Mac).
+  - Read when read: once a message's end is on the screen for 3 seconds (its ring filling,
+    "Marking as read"), its folded corners unfold.
+
+  Notes for building it, the colours, the sizes and an SQLite seed of this mail, are in the
+  right-hand column. The mail is the Mac's sample mail (sample.rs), shortened; me as
+  Me <me@example.com>. "Now" is Saturday, December 19, 2026, 9:41.
+
+  How to use: pick a screen on the left (← →), Light or Dark (T). On the phone, tap and drag with
+  the mouse. What moved is kept in localStorage; "Put the mail back" starts over. A link can say
+  where to start: #screen=thread&theme=dark.
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
+
+  /* The page around the phone: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button, .plain { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .plain { border: 1px solid var(--line); border-radius: 8px; }
+  .plain:hover { border-color: color-mix(in oklab, var(--line), var(--ink) 30%); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 28px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 250px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 9px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 14.5px; line-height: 20px; font-weight: 600; }
+  .item p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  #stage { flex: none; position: sticky; top: 76px; }
+  #notes { flex: 1; min-width: 340px; max-width: 560px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+  #notes h2 { margin: 0 0 6px; font-size: 15px; color: var(--ink); font-weight: 650; }
+  #notes h3 { margin: 22px 0 6px; font-size: 13.5px; color: var(--ink); font-weight: 650; }
+  #notes p { margin: 0 0 8px; }
+  #notes ul { margin: 0 0 8px; padding-left: 18px; }
+  #notes li { margin: 0 0 5px; }
+  #notes b { color: var(--ink); font-weight: 600; }
+  #notes code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  #notes table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  #notes td { padding: 3px 6px 3px 0; vertical-align: middle; border-bottom: 1px solid var(--line); }
+  #notes td.sw { width: 44px; }
+  #notes td.sw span { display: inline-block; width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.12); vertical-align: middle; }
+  #notes td.sw span + span { margin-left: 3px; }
+  #notes td code { font-size: 11px; color: var(--muted); }
+  #notes pre { margin: 6px 0 0; padding: 10px 12px; max-height: 360px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: pre; }
+  #notes .copy { float: right; margin-top: -2px; }
+
+  /* ---- The phone ---- */
+  .device {
+    position: relative; width: 417px; height: 876px; padding: 12px; border-radius: 67px; background: oklch(0.180 0.004 70);
+    box-shadow: inset 0 0 0 1.5px oklch(0.420 0.004 70), inset 0 0 0 4px oklch(0.120 0 0), 0 24px 60px oklch(0 0 0 / 0.28), 0 2px 6px oklch(0 0 0 / 0.2);
+  }
+  .screen {
+    position: relative; width: 393px; height: 852px; border-radius: 55px; overflow: hidden; isolation: isolate;
+    background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  .screen ::selection { background: var(--selection); }
+  .island { position: absolute; z-index: 100; top: 11px; left: 50%; width: 125px; height: 37px; margin-left: -62.5px; border-radius: 19px; background: #000; }
+  .status {
+    position: absolute; z-index: 90; top: 0; left: 0; right: 0; height: 54px; padding: 4px 30px 0 52px; pointer-events: none;
+    display: flex; align-items: center; justify-content: space-between; color: var(--text);
+    font: 600 17px/1 -apple-system, "SF Pro Text", system-ui, sans-serif; letter-spacing: -0.2px;
+  }
+  .status .icons { display: flex; align-items: center; gap: 6px; }
+  .status svg { display: block; }
+  .homebar { position: absolute; z-index: 100; bottom: 8px; left: 50%; width: 136px; height: 5px; margin-left: -68px; border-radius: 3px; background: var(--text); pointer-events: none; }
+  /* The page fading into the status bar and the bar under it, as the Mac's toolbar fade. */
+  .topfade { position: absolute; z-index: 20; top: 0; left: 0; right: 0; height: 106px; pointer-events: none; opacity: 0; background: linear-gradient(var(--background) 58%, color-mix(in oklab, var(--background) 0%, transparent)); }
+
+  .view { position: absolute; inset: 0; background: var(--background); }
+  .view.pushed { box-shadow: -10px 0 30px oklch(0 0 0 / 0.10); }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .navbar { position: absolute; z-index: 30; top: 54px; left: 0; right: 0; height: 44px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .navbar .small { font-size: 17px; font-weight: 600; color: var(--heading); opacity: 0; transition: opacity .18s; }
+  .view.scrolled .navbar .small { opacity: 1; }
+  .back {
+    position: absolute; left: 6px; top: 0; height: 44px; padding: 0 12px 0 4px; display: flex; align-items: center; gap: 1px;
+    font-size: 17px; font-weight: 500; color: var(--toolbar-text); pointer-events: auto; cursor: pointer; border-radius: 12px;
+  }
+  .back svg { width: 24px; height: 24px; }
+  .back:active { opacity: 0.55; }
+
+  /* A drawer's list */
+  .list { padding: 64px 12px 132px; }
+  .title-wrap { display: flex; justify-content: center; padding: 0 0 24px; }
+  .title { position: relative; margin: 0; font-size: 30px; line-height: 36px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .title svg.ul { position: absolute; left: -8px; bottom: -3.25px; height: 6.5px; overflow: visible; }
+  .row { position: relative; margin-bottom: 10px; }
+  .track {
+    position: absolute; inset: 0; display: none; align-items: center; gap: 8px; padding: 0 24px;
+    font-size: 15.5px; font-weight: 600;
+  }
+  .track svg { width: 22px; height: 22px; transition: transform .16s cubic-bezier(.3,1.6,.5,1); }
+  .track.armed svg { transform: scale(1.22); }
+  .track.on { display: flex; }
+  .track.to-left { justify-content: flex-end; }
+  .card { position: relative; background: var(--sheet); box-shadow: var(--card-sh); padding: 13px 16px 14px; touch-action: pan-y; cursor: pointer; will-change: transform; }
+  .card:active:not(.dragging) { background: color-mix(in oklab, var(--sheet), var(--hover) 60%); }
+  .card .subj { display: flex; align-items: center; gap: 6px; padding-right: 10px; font-size: 17px; line-height: 23px; }
+  .card .subj .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card.unread .subj .s { font-weight: 700; }
+  .card .subj .clip { flex: none; width: 15px; height: 15px; color: var(--icon); }
+  .card .time { flex: none; margin-left: auto; padding-left: 8px; font-size: 13px; color: var(--secondary); }
+  .chip {
+    flex: none; display: inline-grid; place-items: center; min-width: 19px; height: 18px; padding: 0 5px; border-radius: 5px; line-height: 1;
+    font-size: 11.5px; font-weight: 700; color: var(--secondary); border: 1.3px solid var(--border); background: var(--sheet);
+    box-shadow: 2.5px -2.5px 0 -1.3px var(--sheet), 2.5px -2.5px 0 0 var(--border);
+  }
+  .card .snip {
+    margin-top: 5px; font-size: 15px; line-height: 21px; color: var(--heading);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .snip .pic { display: inline-block; width: 20px; height: 20px; margin-right: 6px; vertical-align: -4.5px; }
+  .snip .nm { color: var(--text); font-weight: 500; }
+  .snip .nm.new { color: var(--new-sender); }
+  .snip .chev { display: inline-block; width: 13px; height: 13px; margin: 0 3px 0 2px; vertical-align: -1.5px; color: var(--placeholder); }
+
+  /* Pictures: a face drawn for everyone (faces.rs), a glowing question mark for a new sender */
+  .pic { flex: none; border-radius: 50%; }
+  .pic.q { display: inline-grid; place-items: center; color: var(--new-sender); }
+  .pic.q svg { width: 100%; height: 100%; filter: drop-shadow(0 0 2.5px var(--new-sender-glow)); }
+
+  /* An unread message's folded corner, lined blue (fold.rs) */
+  .fold { position: absolute; z-index: 2; top: 0; right: 0; width: 22px; height: 22px; pointer-events: none; transform-origin: 0 100%; transition: opacity .52s, transform .52s; }
+  .fold .cut { position: absolute; inset: 0; background: var(--background); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+  .fold .flap-shadow { position: absolute; inset: 0; filter: drop-shadow(-1.5px 2px 1.5px var(--fold-shadow)); }
+  .fold .flap { position: absolute; inset: 0 1px 1px 0; clip-path: polygon(0 0, 100% 100%, 0 100%); background: linear-gradient(225deg in oklab, var(--fold-light) 50%, var(--fold) 100%); }
+  .fold.bl { top: auto; right: auto; bottom: 0; left: 0; transform: rotate(180deg); transform-origin: 50% 50%; }
+  .read .fold { opacity: 0; transform: scale(0.2); }
+  .read .fold.bl { transform: rotate(180deg) scale(0.2); }
+
+  /* Empty, and glad of it (empty.rs) */
+  .empty { display: flex; flex-direction: column; align-items: center; padding-top: 96px; }
+  .empty svg { width: 160px; height: 120px; }
+  .empty p { margin: 18px 0 0; font-size: 18px; font-weight: 600; color: var(--heading); }
+
+  /* A thread's page */
+  .thread { padding: 100px 0 136px; }
+  .subject { margin: 0 20px; font-size: 24px; line-height: 30px; font-weight: 700; color: var(--text); user-select: text; -webkit-user-select: text; }
+  .band {
+    margin: 14px 12px 2px; padding: 12px 14px 12px; border-radius: 14px; overflow: hidden;
+    background: var(--new-sender-bg); border: 1px solid var(--new-sender-border);
+  }
+  .band .top { display: flex; gap: 10px; }
+  .band .top > svg { flex: none; width: 22px; height: 22px; margin-top: 1px; color: var(--new-sender); }
+  .band .what { font-size: 15px; line-height: 21px; }
+  .band .what b { font-weight: 600; color: var(--new-sender); }
+  .band .addr { color: var(--text); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .band .say { margin-top: 2px; font-size: 13.5px; line-height: 19px; color: var(--secondary); }
+  .band .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .band button {
+    flex: 1; height: 44px; border-radius: 11px; border: 0; background: var(--sheet); box-shadow: var(--pill-sh);
+    font: inherit; font-size: 16px; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .band button:active { background: var(--hover); }
+  .band button.block { color: var(--danger); }
+  .writer { display: flex; align-items: center; gap: 10px; margin: 22px 16px 9px; }
+  .writer.mine { flex-direction: row-reverse; text-align: right; }
+  .writer .pic { width: 34px; height: 34px; }
+  .writer .name { font-size: 15.5px; line-height: 20px; font-weight: 600; }
+  .writer .name.new { color: var(--new-sender); }
+  .writer .when { font-size: 13px; line-height: 17px; color: var(--secondary); }
+  .msg { position: relative; margin: 0 12px; padding: 12px 18px 34px; background: var(--sheet); box-shadow: var(--sheet-sh); }
+  .memo { position: relative; display: flex; gap: 10px; padding-bottom: 10px; margin-bottom: 14px; font-size: 14.5px; line-height: 20px; color: var(--text); }
+  .memo::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--separator) 14%, var(--separator) 86%, transparent); }
+  .memo .k { flex: none; color: var(--secondary); }
+  .memo b { font-weight: 700; }
+  .body { font-size: 17px; line-height: 26px; user-select: text; -webkit-user-select: text; }
+  .body p { margin: 0 0 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .body ul { margin: 0 0 13px; padding-left: 22px; }
+  .body li { margin: 0; }
+  .body .sig { color: var(--secondary); }
+  .body a { color: var(--link); text-decoration: none; background: linear-gradient(var(--link-line), var(--link-line)) 0 100% / 100% 1px no-repeat; }
+  .body > :last-child { margin-bottom: 0; }
+  .qbtn {
+    display: grid; place-items: center; width: 32px; height: 32px; margin-top: 14px; border-radius: 50%; cursor: pointer;
+    background: var(--quote-button); box-shadow: inset 0 0 0 2px var(--pill-line); color: var(--accent);
+  }
+  .qbtn svg { width: 17px; height: 17px; transition: transform .14s ease; }
+  .qbtn.shown svg { transform: rotate(90deg); }
+  .quote { display: none; margin-top: 16px; padding-left: 12px; border-left: 2px solid var(--border); color: var(--secondary); font-size: 17px; line-height: 26px; }
+  .quote.shown { display: block; }
+  .quote p { margin: 0 0 10px; white-space: pre-wrap; }
+  .atts { margin-top: 18px; }
+  .atts .head { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--secondary); }
+  .atts .head svg { width: 14px; height: 14px; }
+  .att { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+  .att svg { flex: none; width: 20px; height: 20px; color: var(--secondary); }
+  .att .fn { font-size: 15px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+  .att .fs { font-size: 12.5px; line-height: 17px; color: var(--secondary); }
+  .countdown { position: absolute; left: 30px; bottom: 7px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--success); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .countdown.counting { opacity: 1; }
+  .countdown svg { width: 13px; height: 13px; transform: rotate(-90deg); }
+  .countdown .track-ring { stroke: color-mix(in oklab, var(--success) 25%, transparent); }
+  .countdown .fill-ring { stroke: var(--success); stroke-dasharray: 34.56; stroke-dashoffset: 34.56; }
+  .countdown.counting .fill-ring { animation: ring 3s linear forwards; }
+  @keyframes ring { to { stroke-dashoffset: 0; } }
+
+  /* The drawers along the bottom, over the page */
+  .drawers { position: absolute; z-index: 40; left: 0; right: 0; bottom: 0; height: 118px; pointer-events: none; background: linear-gradient(color-mix(in oklab, var(--background) 0%, transparent), var(--background) 52%); }
+  .drawer-row { position: absolute; left: 8px; right: 8px; bottom: 26px; display: flex; justify-content: center; gap: 6px; pointer-events: auto; }
+  .drawer {
+    position: relative; height: 44px; padding: 0 11px 0 15px; border-radius: 22px; display: inline-flex; align-items: center; gap: 7px;
+    font-size: 15.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+    background: var(--drawer-field); box-shadow: var(--ghost-sh); color: var(--toolbar-text);
+    transition: transform .2s cubic-bezier(.3,1.5,.5,1), background .15s, box-shadow .15s;
+  }
+  .drawer.plain-drawer { padding-right: 15px; }
+  .drawer.open { background: var(--tab-pill); box-shadow: var(--pill-sh); color: var(--text); }
+  .drawer:active { background: var(--tab-pill); }
+  .drawer.target { transform: translateY(-5px) scale(1.06); background: var(--tab-pill); box-shadow: var(--sheet-sh); color: var(--text); }
+  .drawer .count { min-width: 23px; height: 23px; padding: 0 6px; border-radius: 12px; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; }
+  .drawer .count.st { background: var(--st-front); color: var(--st-text); }
+  .drawer .count.gb { background: var(--gb-front); color: var(--gb-text); }
+  .drawer .check { width: 17px; height: 17px; color: var(--check); margin-right: 3px; }
+  .undo {
+    position: absolute; z-index: 45; left: 50%; bottom: 84px; transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
+    display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 6px 0 16px; border-radius: 20px; white-space: nowrap;
+    background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 14.5px; color: var(--text); transition: opacity .2s, transform .2s;
+  }
+  .undo.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .undo button { height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--quote-button); color: var(--accent); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+
+  /* The envelope a message shrinks into, flying to its drawer (flight.rs) */
+  .flyer { position: absolute; z-index: 60; overflow: hidden; background: var(--sheet); box-shadow: var(--sheet-sh); pointer-events: none; }
+  .flyer .paper { position: absolute; left: 0; top: 0; }
+  .flyer svg.flap { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .flyer svg.flap path { fill: none; stroke: var(--border); stroke-width: 2.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Waterway for iPhone</h1>
+  <div class="group"><span class="label">Appearance</span><div class="segmented" id="themes"><button data-theme="light">Light</button><button data-theme="dark">Dark</button></div></div>
+  <button class="plain" id="reset">Put the mail back</button>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> screen<i>·</i><kbd>T</kbd> light or dark<i>·</i>on the phone: tap a row, drag one sideways, tap a drawer</div>
+</header>
+<main>
+  <nav id="nav"><p class="intro">The first screens for a <b>proof of concept in Rune</b>: the inbox's three drawers, a message, a thread, a new sender. The mail is in a small SQLite database (its seed is on the right) and moves between drawers by touch. Nothing syncs.</p></nav>
+  <div id="stage">
+    <div class="device"><div class="screen" id="screen">
+      <div class="status"><span>9:41</span><span class="icons">
+        <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="4.9" y="5.5" width="3.2" height="6.5" rx="1"/><rect x="9.8" y="3" width="3.2" height="9" rx="1"/><rect x="14.7" y="0" width="3.2" height="12" rx="1"/></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.6c2.2 0 4.2.9 5.7 2.3l1.2-1.2A9.7 9.7 0 0 0 8 .9 9.7 9.7 0 0 0 1.1 3.7l1.2 1.2A8 8 0 0 1 8 2.6zm0 3.4c1.3 0 2.5.5 3.4 1.3l1.2-1.2A6.6 6.6 0 0 0 8 4.3a6.6 6.6 0 0 0-4.6 1.8l1.2 1.2C5.5 6.5 6.7 6 8 6zm0 3.3c.5 0 .9.2 1.2.5L8 11.6 6.8 9.8c.3-.3.7-.5 1.2-.5z"/></svg>
+        <svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" opacity="0.4"/><rect x="2" y="2" width="20" height="9" rx="2.4" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" opacity="0.45"/></svg>
+      </span></div>
+      <div class="island"></div>
+      <div class="drawers"><div class="drawer-row" id="drawer-row"></div></div>
+      <div class="undo" id="undo"><span id="undo-text"></span><button id="undo-button">Undo</button></div>
+      <div class="homebar"></div>
+    </div></div>
+  </div>
+  <aside id="notes"></aside>
+</main>
+<script>
+'use strict';
+
+// ---- Colours: theme.rs, as oklch (lightness, chroma, hue[, alpha]) ----
+const THEMES = {
+  light: {
+    background: [0.973, 0.008, 88], sheet: [0.996, 0.002, 88], shadow: [0.300, 0.040, 88, 0.11],
+    text: [0.250, 0.011, 78], heading: [0.440, 0.011, 78], secondary: [0.520, 0.011, 78], placeholder: [0.700, 0.009, 78],
+    icon: [0.560, 0.012, 78], separator: [0.923, 0.012, 88], border: [0.875, 0.014, 88], hover: [0.945, 0.012, 88],
+    accent: [0.580, 0.160, 250], 'pill-line': [0.800, 0.070, 245], 'quote-button': [0.962, 0.019, 245],
+    selection: [0.580, 0.160, 250, 0.2], link: [0.455, 0.155, 264], 'link-line': [0.455, 0.155, 264, 0.45],
+    'new-sender': [0.540, 0.200, 305], 'new-sender-bg': [0.955, 0.035, 305], 'new-sender-border': [0.760, 0.120, 305], 'new-sender-glow': [0.620, 0.230, 305, 0.55],
+    'fold-light': [0.780, 0.100, 240], fold: [0.580, 0.160, 250], 'fold-shadow': [0.300, 0.040, 88, 0.30],
+    danger: [0.560, 0.190, 25], success: [0.560, 0.140, 150],
+    'toolbar-text': [0.440, 0.011, 78], 'tab-pill': [0.996, 0.002, 88], 'drawer-field': [0.982, 0.006, 88],
+    'st-front': [0.880, 0.155, 93], 'st-text': [0.360, 0.080, 75], 'st-stroke': [0.840, 0.165, 88],
+    'gb-front': [0.635, 0.195, 27], 'gb-text': [0.990, 0.010, 25], 'gb-stroke': [0.635, 0.195, 27],
+    'gray-front': [0.790, 0.010, 78], 'gray-text': [0.280, 0.012, 78], 'gray-stroke': [0.740, 0.012, 78],
+    check: [0.600, 0.170, 142],
+  },
+  dark: {
+    background: [0.215, 0.005, 70], sheet: [0.250, 0.006, 70], shadow: [0, 0, 0, 0.45],
+    text: [0.880, 0.010, 85], heading: [0.770, 0.010, 80], secondary: [0.705, 0.011, 75], placeholder: [0.530, 0.009, 75],
+    icon: [0.680, 0.010, 75], separator: [0.295, 0.006, 70], border: [0.355, 0.007, 70], hover: [0.265, 0.006, 70],
+    accent: [0.720, 0.130, 240], 'pill-line': [0.470, 0.075, 245], 'quote-button': [0.294, 0.026, 245],
+    selection: [0.720, 0.130, 240, 0.25], link: [0.800, 0.090, 262], 'link-line': [0.800, 0.090, 262, 0.45],
+    'new-sender': [0.740, 0.150, 305], 'new-sender-bg': [0.300, 0.060, 305], 'new-sender-border': [0.440, 0.110, 305], 'new-sender-glow': [0.680, 0.200, 305, 0.60],
+    'fold-light': [0.800, 0.090, 235], fold: [0.620, 0.130, 245], 'fold-shadow': [0, 0, 0, 0.50],
+    danger: [0.720, 0.165, 25], success: [0.780, 0.135, 155],
+    'toolbar-text': [0.770, 0.010, 80], 'tab-pill': [0.290, 0.008, 70], 'drawer-field': [0.229, 0.005, 70],
+    'st-front': [0.760, 0.125, 90], 'st-text': [0.240, 0.045, 80], 'st-stroke': [0.740, 0.120, 90],
+    'gb-front': [0.580, 0.140, 27], 'gb-text': [0.950, 0.012, 25], 'gb-stroke': [0.600, 0.145, 27],
+    'gray-front': [0.500, 0.009, 70], 'gray-text': [0.940, 0.005, 70], 'gray-stroke': [0.540, 0.009, 70],
+    check: [0.760, 0.150, 142],
+  },
+};
+// Shadows' layers (theme.rs): how dark (of `shadow`), how far down, blur, spread.
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const GHOST = 0.4;
+const css = ([l, c, h, a]) => a === undefined ? `oklch(${l} ${c} ${h})` : `oklch(${l} ${c} ${h} / ${a})`;
+const shadow = (layers, [l, c, h, a], k = 1) =>
+  layers.map(([d, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px ${css([l, c, h, +(a * d * k).toFixed(4)])}`).join(', ');
+
+// ---- The mail: sample.rs, shortened. Hours before now (Saturday, December 19, 2026, 9:41) ----
+const NOW = Date.UTC(2026, 11, 19, 8, 41); // 9:41 in Bratislava, UTC+1
+const ME = 0;
+const CONTACTS = [
+  { id: 0, name: 'Me', address: 'me@example.com', approved: 1, hue: 232, shirt: 30 },
+  { id: 1, name: 'Forge', address: 'notifications@forge.dev', approved: 1, hue: 28, shirt: 250 },
+  { id: 2, name: 'Sarah Miller', address: 'sarah@millerlabs.io', approved: 1, hue: 205, shirt: 12 },
+  { id: 3, name: 'Jana Nováková', address: 'jana.novakova@zoznam.sk', approved: 1, hue: 345, shirt: 200 },
+  { id: 4, name: 'Tomáš Kováč', address: 'tomas@kovac-uctovnictvo.sk', approved: 1, hue: 135, shirt: 262 },
+  { id: 5, name: 'Maria Chen', address: 'maria@acme-design.com', approved: 1, hue: 272, shirt: 95 },
+  { id: 6, name: 'Peter Horváth', address: 'peter@horvath.sk', approved: 1, hue: 14, shirt: 222 },
+  { id: 7, name: 'Emma from TalentHub', address: 'emma@talenthub.io', approved: 0, hue: 62, shirt: 300 },
+  { id: 8, name: 'Lukas Berger', address: 'lukas@bergerconsulting.de', approved: 0, hue: 180, shirt: 32 },
+];
+const TO_ME = 'Me <me@example.com>';
+const THREADS = [
+  { id: 1, mailbox: 'inbox' }, { id: 2, mailbox: 'inbox' }, { id: 3, mailbox: 'inbox' }, { id: 4, mailbox: 'inbox' },
+  { id: 5, mailbox: 'inbox' }, { id: 6, mailbox: 'inbox' }, { id: 7, mailbox: 'inbox' }, { id: 8, mailbox: 'inbox' },
+  { id: 9, mailbox: 'inbox' }, { id: 10, mailbox: 'later' }, { id: 11, mailbox: 'archive' }, { id: 12, mailbox: 'archive' },
+];
+const EMAILS = [
+  { id: 1, thread: 1, from: 1, to: TO_ME, h: 1.5, seen: 0, subject: '[waterway] Build failed on main',
+    body: 'The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: https://forge.dev/me/waterway/builds/1182' },
+  { id: 2, thread: 2, from: 2, to: TO_ME, h: 3, seen: 0, subject: 'Q4 numbers',
+    body: 'Hey,\n\nHere are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat.\n\nI put the breakdown per month in the attached CSV. Let me know if you want it per plan too.\n\nSarah',
+    atts: [['q4-numbers.csv', 'text/csv', 1180]] },
+  { id: 3, thread: 3, from: 3, to: TO_ME, h: 6, seen: 0, subject: 'Večera v sobotu?',
+    body: 'Ahoj,\n\nmáte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dokončili tú terasu.\n\nPrineste len dobrú náladu, o víno sa postaráme.\n\nJana' },
+  { id: 4, thread: 4, from: 7, to: TO_ME, h: 9, seen: 0, subject: '5 Rust roles that match your profile',
+    body: 'Hi there!\n\nWe found 5 new Rust roles that match your profile:\n\n- Senior Rust Engineer, remote (EU)\n- Systems Engineer, Berlin\n- Staff Engineer, Vienna\n\nClick through to see the salaries. Tracking pixels and logos aren\'t loaded until you approve this sender.\n\nEmma',
+    atts: [['talenthub-logo.png', 'image/png', 4210]] },
+  { id: 5, thread: 5, from: 4, to: TO_ME, h: 20, seen: 0, subject: 'Faktúra 2026/11',
+    body: 'Dobrý deň,\n\nv prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je 14 dní.\n\nZároveň pripomínam, že do konca decembra potrebujem doklady za posledný štvrťrok.\n\nS pozdravom\nTomáš Kováč',
+    atts: [['faktura-2026-11.pdf', 'application/pdf', 48200]] },
+  { id: 6, thread: 6, from: 8, to: TO_ME, h: 26, seen: 0, subject: 'Partnership opportunity',
+    body: 'Hello,\n\nI came across your work and I think there\'s a good fit with a client of ours who needs a native macOS app. Would you be open to a short call next week?\n\nBest regards,\nLukas Berger\nBerger Consulting GmbH' },
+  // Maria's proposal, my answer, and her contract, which came in the thread.
+  { id: 7, thread: 7, from: 5, to: TO_ME, h: 288, seen: 1, subject: 'Proposal: website redesign',
+    body: 'Hi,\n\nAs promised, here\'s our proposal for the redesign. It covers the marketing site, the docs and the pricing page, in three phases.\n\nMaria',
+    atts: [['Proposal-Redesign.pdf', 'application/pdf', 182000]] },
+  { id: 8, thread: 7, from: ME, to: 'Maria Chen <maria@acme-design.com>', h: 264, seen: 1, subject: 'Re: Proposal: website redesign',
+    body: 'Hi Maria,\n\nThanks, this looks great. Let\'s go with all three phases.\n\n--\nBest regards,\nMe' },
+  { id: 9, thread: 7, from: 5, to: TO_ME, h: 30, seen: 0, subject: 'Contract for the redesign',
+    body: 'Hi,\n\nAttached is the contract for the website redesign we talked about on Tuesday. The scope is the same as in the proposal: the marketing site, the documentation and the new pricing page.\n\nCould you sign it by Friday? Then we can start on the 14th.\n\nThanks,\nMaria\n\n--\nMaria Chen\nAcme Design Studio\n\nOn Mon, Dec 7, 2026 at 9:14 AM Me <me@example.com> wrote:\n> Hi Maria,\n>\n> Thanks, this looks great. Let\'s go with all three phases.',
+    atts: [['Contract-Redesign-2026.pdf', 'application/pdf', 96400]] },
+  { id: 10, thread: 8, from: 6, to: 'Me <me@example.com>, Jana Nováková <jana.novakova@zoznam.sk>, Lucia Urbanová <lucia@urbanova.sk>', h: 50, seen: 1, subject: 'Chata cez Silvestra',
+    body: 'Čau,\n\nchata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok. Mapu s cestou posielam v prílohe, posledný úsek je bez signálu.\n\nZober si snežnice!\n\nPeter',
+    atts: [['cesta-na-chatu.txt', 'text/plain', 118]] },
+  { id: 11, thread: 9, from: 1, to: TO_ME, h: 98, seen: 1, subject: '[self] Pull request merged: Spelling page',
+    body: 'Your pull request #48 "Spelling page" was merged into main.' },
+  { id: 12, thread: 10, from: 4, to: TO_ME, h: 72, seen: 1, subject: 'Daňové priznanie: doklady',
+    body: 'Dobrý deň,\n\ndo konca januára potrebujem potvrdenie o príjmoch a výpisy z účtu za celý rok, aby sme stihli podať daňové priznanie včas.\n\nS pozdravom\nTomáš Kováč' },
+  { id: 13, thread: 11, from: 3, to: TO_ME, h: 216, seen: 1, subject: 'Fotky z výletu',
+    body: 'Ahoj, posielam odkaz na fotky z Rysov. Tá s kamzíkom je moja obľúbená!\n\nJana' },
+  { id: 14, thread: 11, from: ME, to: 'Jana Nováková <jana.novakova@zoznam.sk>', h: 192, seen: 1, subject: 'Re: Fotky z výletu',
+    body: 'Ďakujeme, sú krásne! Ten kamzík je super.' },
+  { id: 15, thread: 12, from: 2, to: 'team@millerlabs.io', h: 1536, seen: 1, subject: 'Q3 numbers',
+    body: 'Hey,\n\nQ3 is in: revenue up 8%, churn down a little. Details on the call.\n\nSarah' },
+];
+
+// ---- What changes, kept between visits (the database's side of it) ----
+const KEY = 'waterway-ios-poc';
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
+let db = fresh();
+function fresh() {
+  return {
+    threads: Object.fromEntries(THREADS.map(t => [t.id, t.mailbox])),
+    seen: Object.fromEntries(EMAILS.map(e => [e.id, e.seen])),
+    contacts: Object.fromEntries(CONTACTS.map(c => [c.id, { approved: c.approved, blocked: 0 }])),
+  };
+}
+if (saved.db && saved.db.threads) db = saved.db;
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ db, theme: ui.theme, screen: ui.screen })); } catch (e) { /* private mode */ } }
+
+// ---- Queries ----
+const DRAWERS = [
+  { box: 'archive', name: 'Archive', empty: 'Nothing archived yet.', color: 'gray', key: 'A' },
+  { box: 'inbox', name: 'Sort through', empty: 'All sorted.', color: 'st', key: 'S' },
+  { box: 'later', name: 'Get back to', empty: 'Nothing to get back to.', color: 'gb', key: 'D' },
+];
+const drawerOf = box => DRAWERS.find(d => d.box === box);
+const contact = id => ({ ...CONTACTS.find(c => c.id === id), ...db.contacts[id] });
+const isNew = id => id !== ME && !contact(id).approved;
+const messagesOf = tid => EMAILS.filter(e => e.thread === tid).sort((a, b) => b.h - a.h);
+const latestOf = tid => Math.min(...messagesOf(tid).map(e => e.h));
+const threadsIn = box => THREADS.map(t => t.id).filter(id => db.threads[id] === box).sort((a, b) => latestOf(a) - latestOf(b));
+const unread = e => e.from !== ME && !db.seen[e.id];
+const threadUnread = tid => messagesOf(tid).some(unread);
+// A list shows a thread by its oldest unread message, or its newest read one (mail_list.rs).
+function representative(tid) {
+  const all = messagesOf(tid), theirs = all.filter(e => e.from !== ME);
+  return theirs.find(unread) || theirs[theirs.length - 1] || all[all.length - 1];
+}
+
+// ---- Dates, in Bratislava ----
+const local = h => new Date(NOW - h * 3600e3 + 3600e3);
+const DAY_START_H = 9 + 41 / 60;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function shortWhen(h) {
+  const d = local(h);
+  if (h < DAY_START_H) return `${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  if (h < DAY_START_H + 24) return 'Yesterday';
+  if (h < DAY_START_H + 24 * 6) return WEEKDAYS[d.getUTCDay()].slice(0, 3);
+  return `${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}`;
+}
+function longWhen(h) {
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} minutes ago`;
+  if (h < DAY_START_H) { const n = Math.round(h); return n === 1 ? '1 hour ago' : `${n} hours ago`; }
+  const d = local(h);
+  if (h < DAY_START_H + 24) return 'Yesterday';
+  if (h < DAY_START_H + 24 * 6) return WEEKDAYS[d.getUTCDay()];
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+const isoAt = h => new Date(NOW - h * 3600e3).toISOString().replace('.000Z', 'Z');
+
+// ---- Icons: Lucide, as the Mac's assets/icons ----
+const ICON = {
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  later: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  chevrons: '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  search: '<circle cx="10" cy="8" r="5"/><path d="M2 21a8 8 0 0 1 10.434-7.62"/><circle cx="18" cy="18" r="3"/><path d="m22 22-1.9-1.9"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const icon = (name, cls = '', width = 2) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// The empty drawings (assets/empty), their paper the sheet and their lines the icons' colour.
+const EMPTY_ART = {
+  inbox: `<circle cx="80" cy="64" r="48" fill="var(--st-front)" opacity="0.28"/>
+    <path d="M44 56 H116 L128 72 H32 Z" fill="var(--sheet)"/>
+    <path d="M32 72 H128 V92 Q128 98 122 98 H38 Q32 98 32 92 Z" fill="var(--st-front)"/>
+    <g stroke="var(--icon)" stroke-width="3"><path d="M32 72 L44 56 H116 L128 72"/><path d="M32 72 H128 V92 Q128 98 122 98 H38 Q32 98 32 92 Z"/><path d="M68 82 H92"/><path d="M42 66 H118" stroke-opacity="0.35"/><path d="M58 28 V38 M53 33 H63"/><path d="M104 22 V30 M100 26 H108"/><path d="M118 42 V48 M115 45 H121"/></g>`,
+  later: `<circle cx="80" cy="64" r="48" fill="var(--gb-front)" opacity="0.18"/>
+    <circle cx="76" cy="68" r="28" fill="var(--sheet)"/>
+    <g fill="var(--gb-front)" stroke="var(--gb-front)"><circle cx="76" cy="68" r="28" fill="none" stroke-width="5"/><path d="M50 46 A12 12 0 0 1 64 36 Z" stroke-width="3"/><path d="M102 46 A12 12 0 0 0 88 36 Z" stroke-width="3"/><path d="M58 92 L52 100 M94 92 L100 100" stroke-width="5"/></g>
+    <g stroke="var(--icon)" stroke-width="3"><path d="M76 68 L66 60 M76 68 L88 60"/><circle cx="76" cy="68" r="1.5" fill="var(--icon)"/><path d="M76 45 V48 M76 88 V91 M53 68 H56 M96 68 H99" stroke-opacity="0.5"/><path d="M110 34 H118 L110 42 H118" stroke-width="2.5"/><path d="M122 20 H132 L122 30 H132" stroke-width="2.5"/></g>`,
+  archive: `<circle cx="80" cy="64" r="48" fill="var(--gray-front)" opacity="0.22"/>
+    <path d="M42 62 H118 V94 Q118 100 112 100 H48 Q42 100 42 94 Z" fill="var(--sheet)"/>
+    <rect x="36" y="46" width="88" height="16" rx="4" fill="var(--gray-front)"/>
+    <g stroke="var(--icon)" stroke-width="3"><rect x="36" y="46" width="88" height="16" rx="4"/><path d="M42 62 V94 Q42 100 48 100 H112 Q118 100 118 94 V62"/><rect x="66" y="72" width="28" height="9" rx="4.5"/></g>`,
+};
+
+// ---- Pictures: a face for everyone (faces.rs), drawn in CSS ----
+function faceBackground(c) {
+  return `radial-gradient(ellipse 17% 17% at 50% 39%, oklch(0.90 0.035 60) 94%, transparent 100%),
+    radial-gradient(ellipse 46% 40% at 50% 100%, oklch(0.42 0.06 ${c.shirt}) 97%, transparent 100%),
+    linear-gradient(160deg in oklab, oklch(0.80 0.08 ${c.hue}), oklch(0.56 0.11 ${c.hue + 35}))`;
+}
+function picture(id) {
+  if (isNew(id)) return `<span class="pic q">${icon('help', '', 1.9)}</span>`;
+  return `<span class="pic" style="background:${faceBackground(contact(id))}"></span>`;
+}
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const linked = s => esc(s).replace(/https?:\/\/[^\s]+/g, url => `<a>${url}</a>`);
+const FOLD = '<div class="fold"><div class="cut"></div><div class="flap-shadow"><div class="flap"></div></div></div>';
+const FOLD_BL = FOLD.replace('class="fold"', 'class="fold bl"');
+
+// ---- The screen ----
+const screen = document.getElementById('screen');
+const drawerRow = document.getElementById('drawer-row');
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ui = { theme: saved.theme === 'dark' ? 'dark' : 'light', screen: saved.screen || 'list', view: null, el: null, preview: null, counts: null, gen: 0 };
+let underlineIds = 0;
+
+function applyTheme() {
+  const t = THEMES[ui.theme];
+  for (const [name, value] of Object.entries(t)) if (name !== 'shadow') screen.style.setProperty(`--${name}`, css(value));
+  screen.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadow));
+  screen.style.setProperty('--card-sh', shadow(CARD_SHADOW, t.shadow));
+  screen.style.setProperty('--pill-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadow));
+  screen.style.setProperty('--ghost-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadow, GHOST));
+  document.body.classList.toggle('dark-ui', ui.theme === 'dark');
+  for (const b of document.querySelectorAll('#themes button')) b.classList.toggle('on', b.dataset.theme === ui.theme);
+  renderNotesColours();
+}
+
+// The line under a drawer's name (underline.rs): a shallow arc, thickest in the middle, its ends
+// fading out, turned 0.6°, drawn in from the left in 550 ms.
+function underline(width, color) {
+  const BOW = 2, THICK = 4.5, END = 3, FULL = 3, FADE = 0.22, H = BOW + THICK, ends = H - THICK / 2;
+  const top = [], bottom = [];
+  for (let i = 0; i <= 48; i++) {
+    const u = -1 + i / 24, x = width / 2 + (width / 2) * u, y = ends - BOW * (1 - u * u);
+    const t = END + (THICK - END) * Math.sqrt(Math.max(0, 1 - Math.abs(u) ** FULL));
+    top.push(`${x.toFixed(2)},${(y - t / 2).toFixed(2)}`); bottom.unshift(`${x.toFixed(2)},${(y + t / 2).toFixed(2)}`);
+  }
+  const id = `ul${++underlineIds}`;
+  return `<svg class="ul" width="${width}" viewBox="0 0 ${width} ${H}" style="transform:rotate(-0.6deg)">
+    <defs><linearGradient id="${id}"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="${FADE}" stop-color="${color}"/><stop offset="${1 - FADE}" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <polygon points="${top.concat(bottom).join(' ')}" fill="url(#${id})"/></svg>`;
+}
+
+// The page fades into the status bar once it scrolls under it; a list's name moves into the bar
+// once it's scrolled past (`at`, where the name's line is).
+function watchScroll(el, at) {
+  const scroll = el.querySelector('.scroll'), fade = el.querySelector('.topfade');
+  const update = () => {
+    fade.style.opacity = Math.min(1, scroll.scrollTop / 24);
+    el.classList.toggle('scrolled', at > 0 && scroll.scrollTop > at);
+  };
+  scroll.addEventListener('scroll', update);
+  el._fade = update;
+}
+
+// ---- A drawer's list ----
+function listView(box, { draw = true } = {}) {
+  const d = drawerOf(box);
+  const ids = ui.preview === 'empty' ? [] : threadsIn(box);
+  const el = document.createElement('div');
+  el.className = 'view';
+  el.innerHTML = `<div class="scroll"><div class="list">
+      <div class="title-wrap"><h1 class="title">${d.name}</h1></div>
+      ${ids.length ? ids.map(rowHtml).join('') : `<div class="empty"><svg viewBox="0 0 160 120" fill="none" stroke-linecap="round" stroke-linejoin="round">${EMPTY_ART[box]}</svg><p>${d.empty}</p></div>`}
+    </div></div>
+    <div class="topfade"></div><div class="navbar"><span class="small">${d.name}</span></div>`;
+  const title = el.querySelector('.title');
+  el._mount = () => {
+    title.insertAdjacentHTML('beforeend', underline(title.offsetWidth + 16, `var(--${d.color}-stroke)`));
+    const svg = title.querySelector('svg.ul');
+    if (draw && !REDUCED) svg.animate([{ clipPath: 'inset(-2px 100% -2px -2px)' }, { clipPath: 'inset(-2px -2px -2px -2px)' }], { duration: 550, easing: 'cubic-bezier(.3,.7,.3,1)' });
+    for (const row of el.querySelectorAll('.row')) attachSwipe(row, +row.dataset.thread, box);
+  };
+  watchScroll(el, 62);
+  return el;
+}
+
+function rowHtml(tid) {
+  const all = messagesOf(tid), rep = representative(tid), from = rep.from;
+  const name = from === ME ? 'Me' : contact(from).name;
+  const snippet = rep.body.replace(/\n--\n[\s\S]*$/, '').replace(/\s+/g, ' ').trim();
+  const hasAtts = all.some(e => e.atts && e.atts.length);
+  const isUnread = threadUnread(tid);
+  return `<div class="row" data-thread="${tid}"><div class="track"></div>
+    <div class="card${isUnread ? ' unread' : ''}">${isUnread ? FOLD : ''}
+      <div class="subj"><span class="s">${esc(all[0].subject)}</span>${all.length > 1 ? `<span class="chip">${all.length}</span>` : ''}${hasAtts ? icon('clip', 'clip') : ''}<span class="time">${shortWhen(latestOf(tid))}</span></div>
+      <div class="snip">${picture(from)}<span class="nm${isNew(from) ? ' new' : ''}">${esc(name)}</span>${icon('chev', 'chev', 2.2)}${esc(snippet)}</div>
+    </div></div>`;
+}
+
+// A row dragged sideways goes toward its drawer: left to the leftmost of the other two, right to
+// the rightmost.
+function targets(box) {
+  const others = DRAWERS.filter(d => d.box !== box);
+  return { left: others[0], right: others[1] };
+}
+
+function attachSwipe(row, tid, box) {
+  const card = row.querySelector('.card'), track = row.querySelector('.track');
+  const { left, right } = targets(box);
+  let start = null, dx = 0, mode = null, armed = false, side = null;
+  const ARM = 0.38;
+  const setTrack = (target, toLeft) => {
+    track.className = `track on${toLeft ? ' to-left' : ''}`;
+    track.style.background = `var(--${target.color}-front)`;
+    track.style.color = `var(--${target.color}-text)`;
+    track.innerHTML = toLeft ? `${target.name}${icon(target.box === 'inbox' ? 'inbox' : target.box, '', 2)}` : `${icon(target.box === 'inbox' ? 'inbox' : target.box, '', 2)}${target.name}`;
+  };
+  const lift = target => {
+    for (const p of drawerRow.querySelectorAll('.drawer')) p.classList.toggle('target', !!target && p.dataset.box === target.box);
+  };
+  card.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || flying) return;
+    endPreview();
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    dx = 0; mode = null; armed = false; side = null;
+    card.style.transition = 'none';
+  });
+  card.addEventListener('pointermove', e => {
+    if (!start || e.pointerId !== start.id) return;
+    const mx = e.clientX - start.x, my = e.clientY - start.y;
+    if (!mode) {
+      if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) { mode = 'h'; card.setPointerCapture(e.pointerId); card.classList.add('dragging'); }
+      else if (Math.abs(my) > 8) { mode = 'v'; start = null; return; }
+      else return;
+    }
+    dx = mx;
+    const toLeft = dx < 0, target = toLeft ? left : right;
+    if (side !== toLeft) { side = toLeft; setTrack(target, toLeft); armed = false; track.classList.remove('armed'); lift(null); }
+    card.style.transform = `translateX(${dx}px)`;
+    const nowArmed = Math.abs(dx) > card.offsetWidth * ARM;
+    if (nowArmed !== armed) {
+      armed = nowArmed;
+      track.classList.toggle('armed', armed);
+      lift(armed ? target : null);
+      if (armed && navigator.vibrate) navigator.vibrate(8); // Tx::haptic on the phone
+    }
+  });
+  const end = e => {
+    if (!start || (e && e.pointerId !== start.id)) return;
+    const wasH = mode === 'h';
+    start = null; mode = null;
+    card.classList.remove('dragging');
+    if (!wasH) return;
+    if (armed) { lift(null); moveThread(tid, side ? left.box : right.box, { card, row }); return; }
+    lift(null);
+    card.style.transition = 'transform .32s cubic-bezier(.2,.9,.3,1.15)';
+    card.style.transform = '';
+    setTimeout(() => { if (!start) track.className = 'track'; }, 320);
+    row._dragged = Date.now();
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+  card.addEventListener('click', () => {
+    if (row._dragged && Date.now() - row._dragged < 400) return;
+    if (Math.abs(dx) > 8 || flying) return;
+    open({ screen: 'thread', tid, from: box }, 'push');
+  });
+}
+
+// ---- A thread's page ----
+function threadView(tid, from, atTop) {
+  const all = messagesOf(tid), box = db.threads[tid];
+  const newSender = all.map(e => e.from).find(isNew);
+  const el = document.createElement('div');
+  el.className = 'view';
+  el.innerHTML = `<div class="scroll"><div class="thread">
+      <h1 class="subject">${esc(all[0].subject)}</h1>
+      ${newSender !== undefined ? bandHtml(newSender) : ''}
+      ${all.map(messageHtml).join('')}
+    </div></div>
+    <div class="topfade"></div><div class="navbar"><div class="back">${icon('back', '', 2.2)}<span>${drawerOf(from)?.name || 'Back'}</span></div></div>`;
+  el.querySelector('.back').addEventListener('click', () => back());
+  for (const b of el.querySelectorAll('.qbtn')) b.addEventListener('click', () => {
+    const q = b.nextElementSibling; b.classList.toggle('shown'); q.classList.toggle('shown');
+    b.title = b.classList.contains('shown') ? 'Hide quoted text' : 'Show quoted text';
+  });
+  const band = el.querySelector('.band');
+  if (band) {
+    band.querySelector('.approve').addEventListener('click', () => approve(newSender, el, tid, from));
+    band.querySelector('.block').addEventListener('click', () => block(newSender, tid, from));
+  }
+  const scroll = el.querySelector('.scroll');
+  const timers = new Map();
+  // Read when read: once a message's end has been on the screen for 3 seconds (EmailView::end_shown).
+  const check = () => {
+    const top = 98, bottom = 852 - 92;
+    const s = screen.getBoundingClientRect();
+    for (const m of el.querySelectorAll('.msg.unseen')) {
+      const r = m.getBoundingClientRect(), end = r.bottom - s.top;
+      const shown = end <= bottom && end >= top && ui.el === el;
+      const cd = m.querySelector('.countdown');
+      if (shown && !timers.has(m)) {
+        cd.classList.add('counting');
+        timers.set(m, setTimeout(() => {
+          db.seen[+m.dataset.email] = 1; save();
+          m.classList.remove('unseen'); m.classList.add('read');
+          setTimeout(() => cd.classList.remove('counting'), 700);
+        }, 3000));
+      } else if (!shown && timers.has(m)) {
+        clearTimeout(timers.get(m)); timers.delete(m);
+        cd.classList.remove('counting');
+        const ring = cd.querySelector('.fill-ring'); ring.style.animation = 'none'; void ring.offsetWidth; ring.style.animation = '';
+      }
+    }
+  };
+  watchScroll(el, 0);
+  scroll.addEventListener('scroll', check);
+  el._mount = () => {
+    // Open at the oldest unread message, as the Mac does.
+    const first = el.querySelector('.msg.unseen');
+    if (!atTop && first && first !== el.querySelector('.msg')) scroll.scrollTop = first.previousElementSibling.offsetTop - 104;
+    setTimeout(check, REDUCED ? 0 : 420);
+  };
+  el._leave = () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); };
+  return el;
+}
+
+function bandHtml(id) {
+  const c = contact(id);
+  return `<div class="band"><div class="top">${icon('search', '', 2)}<div>
+      <div class="what"><b>New sender</b> · <span class="addr">${esc(c.address)}</span></div>
+      <div class="say">Nothing remote loads from their mail until you approve them.</div></div></div>
+    <div class="btns"><button class="approve">Approve</button><button class="block">Block</button></div></div>`;
+}
+
+function memo(to) {
+  const people = [];
+  to.replace(/(?:"?([^",<]+?)"?\s*<([^>]+)>|([^,\s<>]+@[^,\s<>]+))/g, (_, name, addr, bare) => { people.push({ name: name || '', addr: addr || bare }); return ''; });
+  const me = people.filter(p => p.addr === 'me@example.com'), others = people.filter(p => p.addr !== 'me@example.com');
+  const names = [...me.map(() => '<b>you</b>'), ...others.map(p => esc(p.name || p.addr))];
+  return `<div class="memo"><span class="k">To</span><span>${names.join(', ')}</span></div>`;
+}
+
+function bodyHtml(text) {
+  let lines = text.split('\n');
+  let quote = null;
+  const qi = lines.findIndex((l, i) => /^On .+ wrote:$/.test(l) && (lines[i + 1] || '').startsWith('>'));
+  if (qi >= 0) { quote = lines.slice(qi); lines = lines.slice(0, qi); }
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const si = lines.indexOf('--');
+  const sig = si >= 0 ? lines.slice(si + 1) : null;
+  if (si >= 0) lines = lines.slice(0, si);
+  const paras = lines.join('\n').trim().split(/\n{2,}/).map(p => {
+    const ls = p.split('\n');
+    if (ls.every(l => l.startsWith('- '))) return `<ul>${ls.map(l => `<li>${linked(l.slice(2))}</li>`).join('')}</ul>`;
+    return `<p>${linked(p)}</p>`;
+  });
+  if (sig) paras.push(`<p class="sig">--\n${esc(sig.join('\n').trim())}</p>`);
+  let html = `<div class="body">${paras.join('')}</div>`;
+  if (quote) {
+    const said = quote.slice(1).map(l => l.replace(/^> ?/, '')).join('\n').trim().split(/\n{2,}/);
+    html += `<div class="qbtn" title="Show quoted text">${icon('chevrons', '', 2.4)}</div>
+      <div class="quote"><p>${esc(quote[0])}</p>${said.map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
+  }
+  return html;
+}
+
+const size = n => n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+function messageHtml(e) {
+  const mine = e.from === ME, c = contact(e.from), isUnread = unread(e);
+  const atts = e.atts || [];
+  return `<div class="writer${mine ? ' mine' : ''}">${picture(e.from)}<div><div class="name${isNew(e.from) ? ' new' : ''}">${esc(c.name)}</div><div class="when">${longWhen(e.h)}</div></div></div>
+    <div class="msg${isUnread ? ' unseen' : ''}" data-email="${e.id}">${isUnread ? FOLD + FOLD_BL : ''}
+      ${memo(e.to)}${bodyHtml(e.body)}
+      ${atts.length ? `<div class="atts"><div class="head">${icon('clip')}${atts.length === 1 ? '1 attachment' : `${atts.length} attachments`}</div>
+        ${atts.map(([n, , s]) => `<div class="att">${icon('file', '', 1.8)}<div><div class="fn">${esc(n)}</div><div class="fs">${size(s)} · Not downloaded</div></div></div>`).join('')}</div>` : ''}
+      <div class="countdown"><svg viewBox="0 0 13 13"><circle class="track-ring" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/><circle class="fill-ring" cx="6.5" cy="6.5" r="5.5" fill="none" stroke-width="2"/></svg>Marking as read</div>
+    </div>`;
+}
+
+// ---- The drawers along the bottom ----
+function renderDrawers() {
+  const v = ui.view;
+  const open = v.screen === 'list' ? v.box : db.threads[v.tid];
+  drawerRow.innerHTML = DRAWERS.map(d => {
+    const n = ui.preview === 'empty' && d.box === 'inbox' ? 0 : ui.counts ? ui.counts[d.box] : threadsIn(d.box).length;
+    const counted = d.box !== 'archive';
+    const tail = !counted ? '' : n ? `<span class="count ${d.color}">${n}</span>` : icon('check', 'check', 2.6);
+    return `<div class="drawer${counted ? '' : ' plain-drawer'}${d.box === open ? ' open' : ''}" data-box="${d.box}">${d.name}${tail}</div>`;
+  }).join('');
+  for (const p of drawerRow.querySelectorAll('.drawer')) p.addEventListener('click', () => tapDrawer(p.dataset.box));
+}
+
+function tapDrawer(box) {
+  if (flying) return;
+  endPreview();
+  const v = ui.view;
+  if (v.screen === 'list') {
+    if (box !== v.box) open({ screen: 'list', box }, 'none');
+    return;
+  }
+  // Reading: the drawer's name says what a tap does. The one it's in goes back to its list.
+  if (box === db.threads[v.tid]) { back(); return; }
+  moveThread(v.tid, box, {});
+}
+
+// ---- Navigation ----
+function open(view, how) {
+  const old = ui.el;
+  if (old && old._leave) old._leave();
+  ui.view = view;
+  const el = view.screen === 'list' ? listView(view.box, { draw: how !== 'pop' }) : threadView(view.tid, view.from, view.top);
+  const chrome = screen.querySelector('.drawers');
+  screen.insertBefore(el, chrome);
+  ui.el = el;
+  el._mount();
+  el._fade();
+  renderDrawers();
+  if (!old) return;
+  if (how === 'push' && !REDUCED) {
+    el.classList.add('pushed');
+    el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    old.animate([{ transform: 'none' }, { transform: 'translateX(-28%)' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).onfinish = () => old.remove();
+    setTimeout(() => el.classList.remove('pushed'), 400);
+  } else if (how === 'pop' && !REDUCED) {
+    screen.insertBefore(old, chrome);
+    old.classList.add('pushed');
+    el.animate([{ transform: 'translateX(-28%)' }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    old.animate([{ transform: getComputedStyle(old).transform === 'none' ? 'none' : getComputedStyle(old).transform }, { transform: 'translateX(100%)' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).onfinish = () => old.remove();
+  } else if (how === 'rise' && !REDUCED) {
+    // The next message's page slides up into the place of the one gone on from (flight.rs).
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' }).onfinish = () => old.remove();
+    el.animate([{ transform: 'translateY(45%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  } else {
+    old.remove();
+  }
+}
+
+function back() {
+  if (ui.view.screen !== 'thread') return;
+  open({ screen: 'list', box: ui.view.from }, 'pop');
+}
+
+// A drag from the screen's left edge goes back, as iOS's does.
+(() => {
+  let s = null;
+  screen.addEventListener('pointerdown', e => {
+    const r = screen.getBoundingClientRect();
+    if (ui.view.screen !== 'thread' || flying || e.clientX - r.left > 22) return;
+    s = { x: e.clientX, id: e.pointerId, el: ui.el, under: null };
+    screen.setPointerCapture(e.pointerId);
+  });
+  screen.addEventListener('pointermove', e => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = Math.max(0, e.clientX - s.x);
+    if (!s.under && dx > 6) {
+      s.under = listView(ui.view.from, { draw: false });
+      screen.insertBefore(s.under, s.el); s.under._mount();
+      s.el.classList.add('pushed');
+    }
+    if (!s.under) return;
+    s.el.style.transform = `translateX(${dx}px)`;
+    s.under.style.transform = `translateX(${-0.28 * (393 - dx)}px)`;
+  });
+  const end = e => {
+    if (!s || e.pointerId !== s.id) return;
+    const { el, under } = s, dx = Math.max(0, e.clientX - s.x);
+    s = null;
+    if (!under) return;
+    if (dx > 110) {
+      if (el._leave) el._leave();
+      ui.view = { screen: 'list', box: ui.view.from }; ui.el = under;
+      el.style.transition = 'transform .25s ease-out'; el.style.transform = 'translateX(100%)';
+      under.style.transition = 'transform .25s ease-out'; under.style.transform = '';
+      setTimeout(() => el.remove(), 260);
+      renderDrawers();
+    } else {
+      el.style.transition = 'transform .25s ease-out'; el.style.transform = '';
+      under.style.transition = 'transform .25s ease-out'; under.style.transform = 'translateX(-28%)';
+      setTimeout(() => { under.remove(); el.style.transition = ''; el.classList.remove('pushed'); }, 260);
+    }
+  };
+  screen.addEventListener('pointerup', end);
+  screen.addEventListener('pointercancel', end);
+})();
+
+// ---- Moving mail ----
+let flying = false;
+let undoTimer = null, lastMove = null;
+
+function moveThread(tid, to, { card, row }) {
+  const fromBox = db.threads[tid];
+  const v = ui.view;
+  // The page goes on to the thread under it in the list it came from (Root::go_on).
+  let next = null;
+  if (v.screen === 'thread') {
+    const ids = threadsIn(v.from);
+    const i = ids.indexOf(tid);
+    const rest = ids.filter(id => id !== tid);
+    next = i >= 0 ? (ids[i + 1] ?? rest[0] ?? null) : null;
+  }
+  // The drawers count what they held until the envelope lands.
+  ui.counts = Object.fromEntries(DRAWERS.map(d => [d.box, threadsIn(d.box).length]));
+  db.threads[tid] = to; save();
+  lastMove = { tid, from: fromBox, to, page: v.screen === 'thread' };
+  const source = card || ui.el.querySelector('.msg:last-of-type') || ui.el.querySelector('.msg');
+  const rect = visibleRect(source);
+  flying = true;
+  if (row) {
+    row.style.visibility = 'hidden';
+    const h = row.offsetHeight;
+    row.animate([{ height: `${h}px`, marginBottom: '10px' }, { height: '0px', marginBottom: '0px' }], { delay: REDUCED ? 0 : 340, duration: REDUCED ? 1 : 300, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+  }
+  const gen = ui.gen;
+  fly(rect, source, to, () => {
+    if (gen !== ui.gen) return;
+    flying = false;
+    ui.counts = null;
+    if (v.screen === 'list') {
+      const scroll = ui.el.querySelector('.scroll').scrollTop;
+      ui.el.remove(); ui.el = null; open(v, 'none'); ui.el.querySelector('.scroll').scrollTop = scroll;
+      ui.el.querySelector('svg.ul')?.getAnimations().forEach(a => a.finish());
+    } else {
+      renderDrawers();
+    }
+  }, () => {
+    if (gen !== ui.gen) return;
+    if (v.screen === 'thread') {
+      if (next) open({ screen: 'thread', tid: next, from: v.from }, 'rise');
+      else open({ screen: 'list', box: v.from }, 'pop');
+    }
+  });
+  if (v.screen === 'thread' && !REDUCED) source.style.visibility = 'hidden';
+  showUndo(to === 'blocked' ? `Blocked ${contact(messagesOf(tid).find(e => e.from !== ME).from).name}` : `Moved to ${drawerOf(to).name}`);
+}
+
+function visibleRect(el) {
+  const s = screen.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const top = Math.max(r.top - s.top, 98), bottom = Math.min(r.bottom - s.top, 852 - 92);
+  return { left: r.left - s.left, top, width: r.width, height: Math.max(40, bottom - top), elTop: r.top - s.top };
+}
+
+// The message shrinks into its envelope where it is, which flies to its drawer and is swallowed
+// (flight.rs: shrunk at 340 ms, in the drawer at 820, the drawer gulping from 760 to 1160).
+function fly(rect, source, to, landed, shrunk) {
+  if (REDUCED) { shrunk && shrunk(); landed(); return; }
+  // (flight.rs flies it 54 × 40 to 24 × 18 on an arc; Rune would drive it with a Spring.)
+  const f = document.createElement('div');
+  f.className = 'flyer';
+  f.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+  const paper = source.cloneNode(true);
+  paper.classList.add('paper');
+  paper.style.cssText = `width:${rect.width}px;top:${rect.elTop - rect.top}px;transform:none;visibility:visible;margin:0;box-shadow:none`;
+  f.appendChild(paper);
+  f.insertAdjacentHTML('beforeend', '<svg class="flap" viewBox="0 0 54 40" preserveAspectRatio="none"><path d="M6 8 L27 23 L48 8"/></svg>');
+  screen.appendChild(f);
+  const cx = Math.min(Math.max(rect.left + rect.width / 2, 40), 353), cy = Math.min(Math.max(rect.top + rect.height / 2, 130), 690);
+  const env = { left: `${cx - 27}px`, top: `${cy - 20}px`, width: '54px', height: '40px', borderRadius: '7px' };
+  f.animate([{ left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, borderRadius: '0px' }, env],
+    { duration: 340, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+  paper.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' });
+  f.querySelector('.flap').animate([{ opacity: 0 }, { opacity: 1 }], { delay: 160, duration: 180, fill: 'forwards' });
+  let tx, ty;
+  const pill = drawerRow.querySelector(`.drawer[data-box="${to}"]`);
+  if (pill) { const s = screen.getBoundingClientRect(), r = pill.getBoundingClientRect(); tx = r.left - s.left + r.width / 2; ty = r.top - s.top + r.height / 2; }
+  else { tx = 420; ty = 900; }
+  const frames = [];
+  const qx = (cx + tx) / 2, qy = Math.min(cy, ty) - 50;
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16, u = 1 - t;
+    const x = u * u * cx + 2 * u * t * qx + t * t * tx, y = u * u * cy + 2 * u * t * qy + t * t * ty;
+    const w = 54 + (24 - 54) * t, h = 40 + (18 - 40) * t;
+    frames.push({ left: `${x - w / 2}px`, top: `${y - h / 2}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${7 - 3 * t}px`, opacity: pill ? 1 : 1 - t * 0.8 });
+  }
+  setTimeout(() => shrunk && shrunk(), 340);
+  f.animate(frames, { delay: 340, duration: 480, easing: 'cubic-bezier(.45,0,.3,1)', fill: 'forwards' });
+  setTimeout(() => {
+    f.remove();
+    landed();
+    const p = drawerRow.querySelector(`.drawer[data-box="${to}"]`);
+    if (p) p.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.26)' }, { transform: 'scale(1)' }], { duration: 400, easing: 'ease-out' });
+  }, 800);
+}
+
+function showUndo(text) {
+  const u = document.getElementById('undo');
+  document.getElementById('undo-text').textContent = text;
+  u.classList.add('on');
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => u.classList.remove('on'), 5000);
+}
+document.getElementById('undo-button').addEventListener('click', () => {
+  if (!lastMove || flying) return;
+  const m = lastMove; lastMove = null;
+  if (m.unblock !== undefined) { db.contacts[m.unblock].blocked = 0; for (const [tid, box] of m.boxes) db.threads[tid] = box; }
+  else db.threads[m.tid] = m.from;
+  save();
+  document.getElementById('undo').classList.remove('on');
+  // The page goes back to it, as ⌘Z does on the Mac.
+  if (ui.view.screen === 'thread' || m.page) open({ screen: 'thread', tid: m.tid, from: m.from }, 'none');
+  else { const sc = ui.el.querySelector('.scroll').scrollTop; open(ui.view, 'none'); ui.el.querySelector('.scroll').scrollTop = sc; ui.el.querySelector('svg.ul')?.getAnimations().forEach(a => a.finish()); const r = ui.el.querySelector(`.row[data-thread="${m.tid}"]`); if (r && !REDUCED) r.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); }
+});
+
+function approve(id, el, tid, from) {
+  db.contacts[id].approved = 1; save();
+  const band = el.querySelector('.band');
+  const done = () => { const sc = el.querySelector('.scroll').scrollTop; open({ screen: 'thread', tid, from }, 'none'); ui.el.querySelector('.scroll').scrollTop = Math.max(0, sc - (band ? band.offsetHeight + 16 : 0)); };
+  if (REDUCED || !band) { done(); return; }
+  band.animate([{ height: `${band.offsetHeight}px`, opacity: 1 }, { height: '0px', opacity: 0, marginTop: '0px', paddingTop: '0px', paddingBottom: '0px', borderWidth: '0px' }], { duration: 280, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).onfinish = done;
+}
+
+function block(id, tid, from) {
+  const boxes = [];
+  for (const t of THREADS) if (messagesOf(t.id).some(e => e.from === id) && db.threads[t.id] !== 'blocked') { boxes.push([t.id, db.threads[t.id]]); }
+  db.contacts[id].blocked = 1;
+  for (const [t] of boxes) if (t !== tid) db.threads[t] = 'blocked';
+  moveThread(tid, 'blocked', {});
+  lastMove = { tid, from: boxes.find(([t]) => t === tid)?.[1] || from, unblock: id, boxes, page: true };
+}
+
+// ---- Screens (the list on the left) ----
+const SCREENS = [
+  { key: 'list', name: 'Sort through', note: 'The inbox, newest first. Tap a row to read it; drag one sideways to put it in a drawer.', go: () => ({ screen: 'list', box: 'inbox' }) },
+  { key: 'message', name: 'A message', note: 'Sarah\u2019s Q4 numbers, unread, with an attachment. Its end on the screen for 3 seconds, it\u2019s read.', go: () => ({ screen: 'thread', tid: 2, from: db.threads[2] === 'blocked' ? 'inbox' : db.threads[2] }) },
+  { key: 'thread', name: 'A thread', note: 'Maria\u2019s proposal, my answer and her contract: theirs on the left, mine on the right. (Tapped in a list, a thread opens at its oldest unread message.)', go: () => ({ screen: 'thread', tid: 7, from: db.threads[7] === 'blocked' ? 'inbox' : db.threads[7], top: true }) },
+  { key: 'new-sender', name: 'A new sender', note: 'Emma from TalentHub: the band under the subject, Approve or Block.', go: () => ({ screen: 'thread', tid: 4, from: db.threads[4] === 'blocked' ? 'inbox' : db.threads[4] }) },
+  { key: 'swipe', name: 'Dragging a row', note: 'Held past the point of no return: Archive under the row, its drawer lifting for it.', go: () => ({ screen: 'list', box: 'inbox' }), preview: 'swipe' },
+  { key: 'later', name: 'Get back to', note: 'Its line red. Drag left to archive what\u2019s done, right to sort it through again.', go: () => ({ screen: 'list', box: 'later' }) },
+  { key: 'archive', name: 'Archive', note: 'No count on its drawer, as on the Mac.', go: () => ({ screen: 'list', box: 'archive' }) },
+  { key: 'empty', name: 'All sorted', note: 'An empty drawer: its drawing and one line, its drawer a green check. (A preview: the mail is still there.)', go: () => ({ screen: 'list', box: 'inbox' }), preview: 'empty' },
+];
+const nav = document.getElementById('nav');
+nav.insertAdjacentHTML('beforeend', SCREENS.map((s, i) => `<button class="item" data-screen="${s.key}"><div class="top"><span class="num">${i + 1}</span><span class="name">${s.name}</span></div><p>${s.note}</p></button>`).join(''));
+for (const b of nav.querySelectorAll('.item')) b.addEventListener('click', () => pick(b.dataset.screen));
+
+function pick(key) {
+  const s = SCREENS.find(x => x.key === key) || SCREENS[0];
+  ui.screen = s.key; save();
+  for (const b of nav.querySelectorAll('.item')) b.classList.toggle('on', b.dataset.screen === s.key);
+  ui.preview = s.preview || null;
+  flying = false; ui.counts = null; ui.gen++;
+  for (const f of screen.querySelectorAll('.flyer')) f.remove();
+  document.getElementById('undo').classList.remove('on');
+  if (ui.el) { ui.el._leave && ui.el._leave(); ui.el.remove(); ui.el = null; }
+  for (const v of screen.querySelectorAll('.view')) v.remove();
+  open(s.go(), 'none');
+  if (ui.preview === 'swipe') holdSwipe();
+  history.replaceState(null, '', `#screen=${s.key}&theme=${ui.theme}`);
+}
+
+function holdSwipe() {
+  const row = ui.el.querySelector('.row');
+  if (!row) return;
+  const card = row.querySelector('.card'), track = row.querySelector('.track');
+  const t = targets('inbox').left;
+  track.className = 'track on to-left armed';
+  track.style.background = `var(--${t.color}-front)`; track.style.color = `var(--${t.color}-text)`;
+  track.innerHTML = `${t.name}${icon('archive', '', 2)}`;
+  card.style.transform = 'translateX(-158px)';
+  ui.el.querySelector('svg.ul')?.getAnimations().forEach(a => a.finish());
+  drawerRow.querySelector('.drawer[data-box="archive"]').classList.add('target');
+}
+function endPreview() {
+  if (ui.preview === 'swipe') {
+    ui.preview = null;
+    const row = ui.el.querySelector('.row');
+    if (row) { const card = row.querySelector('.card'); card.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1.15)'; card.style.transform = ''; setTimeout(() => { row.querySelector('.track').className = 'track'; }, 300); }
+    for (const p of drawerRow.querySelectorAll('.drawer')) p.classList.remove('target');
+  }
+}
+
+// ---- Notes for building it ----
+function seedSql() {
+  const q = s => `'${String(s).replace(/'/g, "''")}'`;
+  const lines = [];
+  lines.push(`-- Waterway on iPhone, the proof of concept: a subset of the Mac's tables, the same names.
+-- A thread is in one drawer: moving it is one UPDATE of threads.mailbox.
+CREATE TABLE contacts (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL DEFAULT '',
+    approved   INTEGER NOT NULL DEFAULT 0,
+    blocked    INTEGER NOT NULL DEFAULT 0,
+    face_hue   INTEGER NOT NULL,  -- faces.rs: the background's hue
+    face_shirt INTEGER NOT NULL   -- and the shoulders'
+);
+CREATE TABLE contact_addresses (
+    address    TEXT PRIMARY KEY COLLATE NOCASE,
+    contact_id INTEGER NOT NULL REFERENCES contacts (id) ON DELETE CASCADE
+);
+CREATE TABLE threads (
+    id      INTEGER PRIMARY KEY,
+    mailbox TEXT NOT NULL CHECK (mailbox IN ('inbox', 'later', 'archive', 'blocked'))
+);
+CREATE TABLE emails (
+    id           INTEGER PRIMARY KEY,
+    thread_id    INTEGER NOT NULL REFERENCES threads (id),
+    sent         INTEGER NOT NULL DEFAULT 0,  -- mine
+    seen         INTEGER NOT NULL DEFAULT 0,
+    from_name    TEXT NOT NULL DEFAULT '',
+    from_address TEXT NOT NULL DEFAULT '',
+    to_addresses TEXT NOT NULL DEFAULT '',
+    subject      TEXT NOT NULL DEFAULT '',
+    body         TEXT NOT NULL DEFAULT '',  -- text/plain
+    received_at  TEXT NOT NULL               -- sent: when it went
+);
+CREATE INDEX emails_by_thread ON emails (thread_id, received_at);
+CREATE TABLE attachments (
+    id       INTEGER PRIMARY KEY,
+    email_id INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+    name     TEXT NOT NULL,
+    type     TEXT NOT NULL,
+    size     INTEGER NOT NULL
+);
+`);
+  lines.push('INSERT INTO contacts (id, name, approved, face_hue, face_shirt) VALUES');
+  lines.push(CONTACTS.map(c => `    (${c.id}, ${q(c.name)}, ${c.approved}, ${c.hue}, ${c.shirt})`).join(',\n') + ';');
+  lines.push('INSERT INTO contact_addresses (address, contact_id) VALUES');
+  lines.push(CONTACTS.map(c => `    (${q(c.address)}, ${c.id})`).join(',\n') + ';');
+  lines.push('INSERT INTO threads (id, mailbox) VALUES');
+  lines.push(THREADS.map(t => `    (${t.id}, ${q(t.mailbox)})`).join(',\n') + ';');
+  lines.push('INSERT INTO emails (id, thread_id, sent, seen, from_name, from_address, to_addresses, subject, body, received_at) VALUES');
+  lines.push(EMAILS.map(e => { const c = CONTACTS.find(x => x.id === e.from); return `    (${e.id}, ${e.thread}, ${e.from === ME ? 1 : 0}, ${e.seen}, ${q(c.name)}, ${q(c.address)}, ${q(e.to)}, ${q(e.subject)}, ${q(e.body)}, ${q(isoAt(e.h))})`; }).join(',\n') + ';');
+  const atts = EMAILS.flatMap(e => (e.atts || []).map(a => [e.id, ...a]));
+  lines.push('INSERT INTO attachments (email_id, name, type, size) VALUES');
+  lines.push(atts.map(([id, n, t, s]) => `    (${id}, ${q(n)}, ${q(t)}, ${s})`).join(',\n') + ';');
+  lines.push(`
+-- A drawer's list, newest first: each thread with its newest message's time.
+-- SELECT t.id, max(e.received_at) AS latest, sum(e.seen = 0 AND e.sent = 0) AS unread
+-- FROM threads t JOIN emails e ON e.thread_id = t.id
+-- WHERE t.mailbox = ?1 GROUP BY t.id ORDER BY latest DESC;
+-- Moving:    UPDATE threads SET mailbox = ?2 WHERE id = ?1;
+-- Reading:   UPDATE emails SET seen = 1 WHERE id = ?1;
+-- Approving: UPDATE contacts SET approved = 1 WHERE id = ?1;
+-- Blocking:  UPDATE contacts SET blocked = 1 WHERE id = ?1, and their threads to 'blocked'.`);
+  return lines.join('\n');
+}
+
+const COLOUR_ROWS = [
+  ['background', 'The page'], ['sheet', 'A message\u2019s paper; the open drawer'], ['text', 'Text'], ['heading', 'A drawer\u2019s name; the text after a name'],
+  ['secondary', 'When; a signature; a quote'], ['border', 'Hairlines'], ['accent', 'The quote button\u2019s chevrons; Undo'],
+  ['fold', 'An unread corner (fold-light at its fold)'], ['new-sender', 'A new sender (its band on new-sender-bg)'],
+  ['drawer-field', 'A drawer that isn\u2019t open'], ['st-front', 'Sort through\u2019s count (st-text on it)'], ['gb-front', 'Get back to\u2019s count (gb-text on it)'],
+  ['gray-front', 'Archive, under a dragged row'], ['check', 'An empty drawer\u2019s check'], ['success', 'Marking as read'], ['danger', 'Block'],
+];
+function renderNotesColours() {
+  const table = document.getElementById('colours');
+  if (!table) return;
+  table.innerHTML = COLOUR_ROWS.map(([k, what]) => `<tr><td class="sw"><span style="background:${css(THEMES.light[k])}"></span><span style="background:${css(THEMES.dark[k])}"></span></td><td><b>${k}</b><br>${what}</td><td><code>${THEMES.light[k].slice(0, 3).join(' ')}</code><br><code>${THEMES.dark[k].slice(0, 3).join(' ')}</code></td></tr>`).join('');
+}
+
+document.getElementById('notes').innerHTML = `
+  <h2>For the proof of concept</h2>
+  <p>Rune draws everything itself (Metal, its own text and layout, springs), so the phone can be the Mac app's page, made narrow: no UIKit look to fit. What's here is what the POC needs; the rest of the Mac app waits.</p>
+  <h3>Screens</h3>
+  <ul>
+    <li><b>A drawer's list.</b> Its name, 30/36 bold in <code>heading</code>, centred, its line under it in the drawer's colour (<code>underline.rs</code>: 4.5 thick, ends fading, drawn in over 550 ms). Scrolled past, the name moves into the bar, 17 semibold. A sheet per thread, newest first, 12 from the screen's sides and 10 apart, square, the list's shadow: the subject 17/23 (bold while unread, the corner folded in blue, 22 across), a count of messages, a paperclip, when; then the picture (20), the name (500, <code>text</code>), a faint chevron and the start of the text, 15/21, two lines.</li>
+    <li><b>A thread's page.</b> Back (‹ and the list's name); the subject, 24/30 bold; a new sender's band; then each message, its writer above it (picture 34, name, when), theirs on the left and mine on the right; the sheet 12 from the sides, padded 18: To (<b>you</b> first), the text 17/26, the signature in <code>secondary</code>, the quote behind the round button (32 across), attachments by name and size. It opens at the oldest unread message.</li>
+    <li><b>The drawers</b>, over the page at the bottom, 26 above the screen's edge, the page fading under them: Archive, Sort through and Get back to, pills 44 tall, 6 apart, 15.5 medium. The open one is a sheet with its shadow, the others ghosts of it. Sort through's count yellow, Get back to's red, a green check for none; the archive has no count.</li>
+    <li><b>Empty</b>: the drawer's drawing (<code>assets/empty</code>) and one line.</li>
+  </ul>
+  <h3>Touch</h3>
+  <ul>
+    <li><b>Tap a row</b>: its thread, pushed in from the right (380 ms). Back, or a drag from the left edge, returns.</li>
+    <li><b>Drag a row sideways</b>: it goes toward its drawer, left to the leftmost of the other two, right to the rightmost. Under it, the drawer's colour, icon and name; past 38% of the row it's armed: a haptic tick (<code>Tx::haptic</code>), the icon grows and the drawer lifts. Let go armed and the row shrinks into its envelope, which flies into the drawer; the rows under it close up. Short of it, it springs back. Rune's <code>El::on_drag</code> carries it; a vertical drag stays a scroll.</li>
+    <li><b>Reading, tap a drawer</b> to put the thread in it: the names say what they do. The page goes on to the next thread of its list (the next one rising into place), or back to the list when none is left. The drawer it's in goes back to the list.</li>
+    <li><b>On a list, tap a drawer</b> to open it.</li>
+    <li><b>Undo</b>: the pill over the drawers, for 5 seconds. Shaking the phone could be the same.</li>
+    <li><b>Read when read</b>: a message's end on the screen for 3 seconds, its ring filling (Marking as read), and its corners unfold. Nothing else marks it read.</li>
+    <li><b>Approve</b> folds the band away and the sender's name loses its purple, the question mark becoming their face. <b>Block</b> sends their mail to Blocked, which has no drawer here.</li>
+  </ul>
+  <h3>Motion</h3>
+  <p>The envelope (<code>flight.rs</code>): the sheet shrinks to 54 × 40, radius 7, by 340 ms, its text fading; it flies on an arc to the drawer, shrinking to 24 × 18, by 820; the drawer swallows it, growing 26% and back, 760 to 1160. The rows close up from 340 to 640. Rune's <code>Spring</code> and <code>El::motion</code> for the rest. With Reduce Motion, none of it: things change in place.</p>
+  <h3>Sizes</h3>
+  <p>The screen is 393 × 852 points (iPhone 15 and 16), the status bar 54 and the bar under it 44, the home indicator 34 (<code>Cx::safe_area()</code>). Everything to touch is 44 or more.</p>
+  <h3>Type</h3>
+  <p>Atkinson Hyperlegible Next (<code>assets/fonts</code>), as on the Mac, bundled with the app. The status bar is the system's. Text grows with Dynamic Type (<code>Cx::system_text_scale()</code>).</p>
+  <h3>Colours</h3>
+  <p><code>theme.rs</code> as it is, oklch: Linen in the light, Warm graphite in the dark, following the phone's (<code>Cx::system_dark()</code>). Light, then dark:</p>
+  <table id="colours"></table>
+  <h3>The database <button class="plain copy" id="copy">Copy</button></h3>
+  <p>SQLite through <code>rusqlite</code> (bundled), as on the Mac: Rune has no storage of its own. The seed is this mail, its times about Saturday, December 19, 2026, 9:41.</p>
+  <pre id="sql"></pre>
+  <h3>Not in it</h3>
+  <p>Sync and the account; writing, replying and drafts; search; Writings, News and Contacts; Settings; Spam, Blocked and the Trash as drawers; downloading attachments; HTML mail and remote images.</p>`;
+document.getElementById('sql').textContent = seedSql();
+document.getElementById('copy').addEventListener('click', async e => {
+  try { await navigator.clipboard.writeText(seedSql()); e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 1400); } catch (err) { /* no clipboard */ }
+});
+
+// ---- Controls ----
+for (const b of document.querySelectorAll('#themes button')) b.addEventListener('click', () => { ui.theme = b.dataset.theme; applyTheme(); save(); history.replaceState(null, '', `#screen=${ui.screen}&theme=${ui.theme}`); });
+document.getElementById('reset').addEventListener('click', () => { db = fresh(); lastMove = null; save(); pick(ui.screen); });
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = SCREENS.findIndex(s => s.key === ui.screen);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { pick(SCREENS[(i + 1) % SCREENS.length].key); e.preventDefault(); }
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { pick(SCREENS[(i + SCREENS.length - 1) % SCREENS.length].key); e.preventDefault(); }
+  else if (e.key === 't' || e.key === 'T') { ui.theme = ui.theme === 'dark' ? 'light' : 'dark'; applyTheme(); save(); history.replaceState(null, '', `#screen=${ui.screen}&theme=${ui.theme}`); }
+});
+
+// A link can say where to start: #screen=thread&theme=dark
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('theme') === 'dark' || hash.get('theme') === 'light') ui.theme = hash.get('theme');
+if (hash.get('screen')) ui.screen = hash.get('screen');
+if (hash.has('fresh')) db = fresh();
+applyTheme();
+document.fonts.ready.then(() => pick(ui.screen));
+</script>
+</body>
+</html>
