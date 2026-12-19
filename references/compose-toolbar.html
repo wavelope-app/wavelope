@@ -23,8 +23,9 @@
      envelope as it flies (as a drawer the page doesn't show already does). In To and Subject its
      formatting folds away; a reply's pill sinks as the reply leaves the page.
   3. A band at the sheet's foot: the sheet's last part in the drawers' paper under a hairline,
-     edge to edge; formatting left, the language as two segments, Close, a red bin, Send right.
-     Sticky: it stays at the window's bottom while the text runs past, a shadow over the text.
+     edge to edge; the language first as a dropdown, the contact editor's (EN, SK), then the
+     formatting; a grey bin and Send right, no Close (Esc). Sticky: it stays at the window's
+     bottom while the text runs past, a shadow over the text.
   4. A strip under Subject: formatting and the language in a tinted strip between Subject and
      the text, as a document editor's, sticking under the toolbar as a long text scrolls; Close,
      Discard and Send at the sheet's foot under a hairline.
@@ -113,10 +114,6 @@
   }
   header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
   .group { display: inline-flex; align-items: center; gap: 6px; }
-  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
-  .segmented button + button { border-left: 1px solid var(--line); }
-  .segmented button.on { background: var(--ink); color: var(--bg); }
   .label { font-size: 12.5px; color: var(--muted); }
   .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .hint kbd, #caption kbd, .above kbd {
@@ -312,11 +309,18 @@
   .lm > svg:nth-of-type(2) { width: 14px; height: 14px; color: var(--secondary); }
   .lm:hover { background: var(--fb-hover, var(--hover)); }
   .lm.open { background: var(--fb-hover, var(--hover)); }
-  /* The language as two segments */
-  .seg { position: relative; flex: none; display: inline-flex; padding: 2px; border-radius: 9px; background: color-mix(in oklab, var(--text) 6%, transparent); }
-  .seg button { height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; white-space: nowrap; }
-  .seg button.on { background: var(--tab-pill); color: var(--text); box-shadow: var(--pill-sh); cursor: default; }
-  .seg button:not(.on):hover { color: var(--text); }
+  /* The language as a dropdown, as the contact editor's (contact_editor.rs, render_language):
+     a box in the surface's colour, the languages icon, its code, a chevron */
+  .dd {
+    position: relative; flex: none; height: 35.7px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); display: inline-flex; align-items: center; gap: 6px;
+    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+  }
+  .dd > svg { flex: none; color: var(--icon); }
+  .dd > svg:nth-of-type(1) { width: 15.75px; height: 15.75px; }
+  .dd > svg:nth-of-type(2) { width: 13.65px; height: 13.65px; }
+  .dd .lc { min-width: 21px; }
+  .dd:hover, .dd.open { background: var(--hover); }
 
   /* Holding ⌘: every button's key, as a keycap */
   .hk {
@@ -389,6 +393,7 @@
     background: var(--drawer-field); border-top: 1px solid var(--separator); cursor: default; transition: box-shadow 160ms;
   }
   .band.stuck { box-shadow: 0 -12px 22px -16px var(--pill-shadow); }
+  .band > .sep { margin: 0 6px; }
 
   /* ---- 4. A strip under Subject, sticky; the message's buttons at the foot ---- */
   .strip {
@@ -540,7 +545,7 @@ const THEMES = {
     background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
     secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)',
     separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
-    'selected-row': 'oklch(0.935 0.030 240)', picture: 'oklch(0.923 0.012 88)',
+    'selected-row': 'oklch(0.935 0.030 240)', picture: 'oklch(0.923 0.012 88)', surface: 'oklch(0.996 0.002 88)',
     accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', danger: 'oklch(0.560 0.190 25)', 'danger-bg': 'oklch(0.955 0.025 25)',
     pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
     selection: 'oklch(0.580 0.160 250 / 0.2)', link: 'oklch(0.455 0.155 264)', 'link-line': 'oklch(0.455 0.155 264 / 0.45)',
@@ -554,7 +559,7 @@ const THEMES = {
     background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
     secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)',
     separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
-    'selected-row': 'oklch(0.310 0.025 245)', picture: 'oklch(0.320 0.007 70)',
+    'selected-row': 'oklch(0.310 0.025 245)', picture: 'oklch(0.320 0.007 70)', surface: 'oklch(0.265 0.006 70)',
     accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', danger: 'oklch(0.720 0.165 25)', 'danger-bg': 'oklch(0.300 0.050 25)',
     pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
     selection: 'oklch(0.720 0.130 240 / 0.25)', link: 'oklch(0.800 0.090 262)', 'link-line': 'oklch(0.800 0.090 262 / 0.45)',
@@ -587,6 +592,7 @@ const face = (who, size = 52) => {
 // MARK: The cases
 
 const LANGS = { en: 'English', sk: 'Slovenčina' };
+const LANG_CODES = { en: 'EN', sk: 'SK' };
 const SIGNATURES = { en: 'Best,\nMe', sk: 'S pozdravom\nJa' };
 
 const CASES = {
@@ -644,9 +650,9 @@ const WAYS = [
     fields: 'The formatting folds away and the pill narrows to the language and the message’s buttons; back in the text it unfolds.',
     caption: '<b>A floating pill.</b> Everything for the message in one pill at the window’s bottom, over the page: the open tab’s paper and its shadow, and a soft one under it, the shape of the drawers and of Find’s bottom field. Formatting first; the language as a small menu (English, Slovenčina; ⌘L switches); then Close, Discard as a red bin (its key in its tooltip) and Send. It floats over the text, not on it, and the page leaves room under the sheet to scroll its end clear. Writings’ drawers sink while it’s up and come up for the envelope as it flies to Sent or Drafts, as a drawer the page doesn’t show already does. A reply’s pill sinks as the reply leaves the page (reading up the thread) and comes back with it. It fits a message’s own window (1000 wide) as it is.' },
   { key: 'band', name: 'A band at the sheet’s foot',
-    blurb: 'The sheet’s foot in the drawers’ paper under a hairline: formatting left, the message’s buttons right. It sticks to the window’s bottom while the text runs past.',
-    fields: 'The formatting dims; the language, Close, Discard and Send stay.',
-    caption: '<b>A band at the sheet’s foot.</b> The sheet’s last part is a band edge to edge, in the drawers’ paper (a step darker than the sheet, in Warm graphite too) under a hairline: formatting on the left; the language as two segments, English and Slovenčina (⌘L), Close, a red bin for Discard and Send on the right. It belongs to its sheet (a reply’s band is the reply’s), and while the text runs past the window’s bottom it sticks there with a shadow over the text under it, coming to rest at the sheet’s end (try the forward). Writings’ drawers sink while writing, as in 2. It reads as a form’s footer: less like paper than the others.' },
+    blurb: 'The sheet’s foot in the drawers’ paper under a hairline: the language (EN, SK) and formatting left, Discard and Send right. It sticks to the window’s bottom while the text runs past.',
+    fields: 'The formatting dims; the language, Discard and Send stay.',
+    caption: '<b>A band at the sheet’s foot.</b> The sheet’s last part is a band edge to edge, in the drawers’ paper (a step darker than the sheet, in Warm graphite too) under a hairline. The language comes first, as a dropdown as the contact editor’s is (a box in the surface’s colour: the languages icon, EN or SK, a chevron; it opens a menu of the two, ⌘L switches), then the formatting; on the right a bin for Discard, grey as the icons are (its key in its tooltip), and Send. There’s no Close: Esc closes, as Back does. It belongs to its sheet (a reply’s band is the reply’s), and while the text runs past the window’s bottom it sticks there with a shadow over the text under it, coming to rest at the sheet’s end (try the forward). Writings’ drawers sink while writing, as in 2. It reads as a form’s footer: less like paper than the others.' },
   { key: 'strip', name: 'A strip under Subject',
     blurb: 'As a document editor’s: formatting and the language in a tinted strip between Subject and the text, sticking under the toolbar; Close, Discard, Send at the foot.',
     fields: 'The strip stays with its formatting dimmed; the language at its end stays live.',
@@ -733,10 +739,9 @@ const lang = () => LANGS[state.lang];
 const keyButton = (act, label, key, kind = '') => `<button class="kb ${kind}" data-act="${act}">${cap(key)}<span class="${act === 'lang' ? 'ln' : ''}">${label}</span></button>`;
 const langKey = (kind = '') => keyButton('lang', lang(), '⌘L', kind);
 const langMenu = (pos = 'up') => `<button class="lm" data-act="langmenu" data-dir="${pos}" ${tip('The language: spelling, signature, keyboard', '⌘L', pos)}>${svg('languages')}<span class="ln">${lang()}</span>${svg('chevronDown')}${hk('⌘L')}</button>`;
-const langSeg = (pos = 'up') => `<span class="seg" ${tip('The language: spelling, signature, keyboard', '⌘L', pos)}>${Object.entries(LANGS).map(([k, v]) =>
-  `<button data-act="lang-${k}" class="${k === state.lang ? 'on' : ''}">${v}</button>`).join('')}${hk('⌘L')}</span>`;
 const langQuiet = (pos = 'down') => `<button class="lq" data-act="lang" ${tip('The language: spelling, signature, keyboard', '', pos)}>${svg('languages')}<span class="ln">${lang()}</span>${cap('⌘L')}</button>`;
-const bin = (pos = 'up') => `<button class="ib danger" data-act="discard" ${tip('Discard (⌘Z brings it back)', '⇧⌘⌫', pos)}>${svg('trash')}${hk('⇧⌘⌫')}</button>`;
+const langDrop = (pos = 'up') => `<button class="dd" data-act="langmenu" data-dir="${pos}" data-codes="1" ${tip('The language: spelling, signature, keyboard', '⌘L', pos)}>${svg('languages')}<span class="lc">${LANG_CODES[state.lang]}</span>${svg('chevronDown')}${hk('⌘L')}</button>`;
+const bin = (pos = 'up', kind = 'danger') => `<button class="ib ${kind}" data-act="discard" ${tip('Discard (⌘Z brings it back)', '⇧⌘⌫', pos)}>${svg('trash')}${hk('⇧⌘⌫')}</button>`;
 const closeKey = (kind = '') => keyButton('close', 'Close', 'Esc', kind);
 const discardKey = (kind = '') => keyButton('discard', 'Discard', '⇧⌘⌫', `danger ${kind}`);
 const sendKey = (kind = '') => keyButton('send', 'Send', '⌘↩', `primary ${kind}`);
@@ -760,7 +765,7 @@ function composeHtml() {
     ${quote}
     <div class="sig" id="sig">${signature()}</div>
     ${w === 'now' ? `<div class="now-row">${langKey()}${closeKey()}${discardKey()}<span class="spacer"></span>${sendKey()}</div>` : ''}
-    ${w === 'band' ? `<div class="band up" id="band">${fmt({ pos: 'up' })}<span class="spacer"></span>${langSeg()}${closeKey('q')}${bin()}${sendKey()}</div>` : ''}
+    ${w === 'band' ? `<div class="band up" id="band">${langDrop()}<span class="sep"></span>${fmt({ pos: 'up' })}<span class="spacer"></span>${bin('up', '')}${sendKey()}</div>` : ''}
     ${w === 'strip' ? `<div class="foot">${closeKey()}${discardKey()}<span class="spacer"></span>${sendKey()}</div>` : ''}
     ${w === 'split' ? `<div class="tabx">${closeKey('q')}${discardKey('q')}${sendKey()}</div>` : ''}
     ${w === 'popover' ? `<button class="handle" id="handle" ${tip('Format this paragraph (or select words)', '', 'up')}>${svg('aa')}</button>` : ''}
@@ -1058,7 +1063,7 @@ function setLang(code) {
   if (!(code in LANGS) || code === state.lang) return;
   state.lang = code;
   for (const el of win.querySelectorAll('.ln')) el.textContent = lang();
-  for (const b of win.querySelectorAll('.seg button')) b.classList.toggle('on', b.dataset.act === `lang-${code}`);
+  for (const el of win.querySelectorAll('.lc')) el.textContent = LANG_CODES[code];
   for (const b of document.querySelectorAll('#lang button')) b.classList.toggle('on', b.dataset.v === code);
   $('#sig').textContent = signature();
   save();
@@ -1085,7 +1090,7 @@ function closeMenu() {
   const layer = win && $('#menus');
   if (layer) layer.innerHTML = '';
   win?.classList.remove('menu-open');
-  for (const b of win?.querySelectorAll('.lm.open, .fb.open') || []) b.classList.remove('open');
+  for (const b of win?.querySelectorAll('.lm.open, .dd.open, .fb.open') || []) b.classList.remove('open');
 }
 function openMenu(anchor, html, dir) {
   closeMenu();
@@ -1108,7 +1113,9 @@ function headingMenu(anchor) {
   openMenu(anchor, HEADINGS.map(h => `<div class="mi ${h.cmd !== 'h0' ? h.cmd : ''}" data-menu="${h.cmd}"><span class="mark">${Number(h.cmd[1]) === now ? svg('check', 2.5) : ''}</span>${h.label}<span class="mk">${h.key}</span></div>`).join(''), dir);
 }
 function langMenuOpen(anchor) {
-  openMenu(anchor, Object.entries(LANGS).map(([k, v]) => `<div class="mi" data-menu="lang-${k}"><span class="mark">${k === state.lang ? svg('check', 2.5) : ''}</span>${v}</div>`).join('') +
+  // The dropdown's menu names each by its code, its name beside it.
+  const codes = !!anchor.dataset.codes;
+  openMenu(anchor, Object.entries(LANGS).map(([k, v]) => `<div class="mi" data-menu="lang-${k}"><span class="mark">${k === state.lang ? svg('check', 2.5) : ''}</span>${codes ? `${LANG_CODES[k]}<span class="mk">${v}</span>` : v}</div>`).join('') +
     `<div class="sepm"></div><div class="note">⌘L switches. The spelling, the signature and the keyboard follow it.</div>`, anchor.dataset.dir || 'up');
 }
 
