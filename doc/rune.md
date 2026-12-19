@@ -15,16 +15,16 @@ What building `ios/` in [Rune](https://github.com/anomalyco/rune) (pinned at `ef
 - **Some behaviour surprised.**
   - What changes in `poll` lands at once unless it calls `tx.animated()`.
   - Everything mounted after the first frame fades in (`Transition::opacity()`) unless it opts out with `Transition::none()`.
-  - The `delay` of the `Anim` given to `animated_height` was ignored; the rows closing behind a filed thread are started from the clock instead (`list.rs`).
-  - Reduce Motion can only be read in the view (`Cx::is_reduced_motion`), not from a handler's `Tx` or from `poll`. The app keeps it in its state through an element keyed by the setting, whose `on_mount` records it (`motion_preference` in `lib.rs`).
+  - The `delay` of the `Anim` given to `animated_height` was ignored; the rows closing behind a filed thread are started from the clock instead (`ios/src/list.rs`).
+  - Reduce Motion can only be read in the view (`Cx::is_reduced_motion`), not from a handler's `Tx` or from `poll`. The app keeps it in its state through an element keyed by the setting, whose `on_mount` records it (`motion_preference` in `ios/src/lib.rs`).
   - Scripts silently ignored an `"at": [x, y]` position (they want `"x"` and `"y"`), tapping nothing, and they can't send touches.
 - **Custom animations are coarse.** The envelope's arc into its drawer is drawn from the clock: `poll` asks for every frame and the whole view is built again each time. Fine at this size; it wouldn't scale to heavier screens. The countdown to read does the same.
-- **Packaging is up to you.** The Xcode project, the Info.plist and the step that builds the crate with Cargo were written by hand, and Xcode's environment (its `SDKROOT`) had to be kept from the Rust build's host scripts (`script/xcode-rust`). Rune's own `scripts/ios-app` is an alternative not tried here.
+- **Packaging is up to you.** The Xcode project, the Info.plist and the step that builds the crate with Cargo were written by hand, and Xcode's environment (its `SDKROOT`) had to be kept from the Rust build's host scripts (`ios/script/xcode-rust`). Rune's own `scripts/ios-app` is an alternative not tried here.
 - **The release binary is about 46 MB**, heavy next to a native app.
 
 ## What it means for Waterway
 
-The big win would be sharing more than the UI. The SQLite store, JMAP sync and message parsing are all Rust, so they could become shared crates used by the gpui Mac app and a Rune iPhone app. The proof of concept didn't do that: it has its own small store (`mail.rs`) and rewrote the theme, faces, folded corners, the line under a name and the empty drawers' drawings. Rune runs on macOS too, so one UI codebase for both is conceivable, but that's a big decision to leave for later.
+The big win would be sharing more than the UI. The SQLite store, JMAP sync and message parsing are all Rust, so they could become shared crates used by the gpui Mac app and a Rune iPhone app. The proof of concept didn't do that: it has its own small store (`ios/src/mail.rs`) and rewrote the theme, faces, folded corners, the line under a name and the empty drawers' drawings. Rune runs on macOS too, so one UI codebase for both is conceivable, but that's a big decision to leave for later.
 
 Before committing to it, test what the proof of concept didn't touch:
 
