@@ -352,6 +352,14 @@ The app should remember it's window size and position.
 
 Some things are not natively supported by JMAP, like contact flags, where the mail their mail goes (etc.). See if it can still be stored via something like labels or tags and whether filters should be used on the remote to filter the mail.
 
+### CLI (for agents)
+
+Out of the box CLI support, with a skill so that agents can use the mail fully, like for example telling my agent "find me an email that mentions Vitamin C".
+
+With that it would be useful to have a waterway:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft.
+
+Some basic permissions, to deny sending email for example would be useful.
+
 ### DMARC (an other sender checks)
 
 Review whether we should perform additional checks on senders, depending on what Fastmail supports, and render a warning sign if a sender fails some.
@@ -359,4 +367,5 @@ Review whether we should perform additional checks on senders, depending on what
 ### Local AIs
 
 Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
+
 
