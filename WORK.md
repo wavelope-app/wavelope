@@ -24,7 +24,6 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### iPhone proof of concept (ios/)
 
-- [ ] Run `ios/script/device` on a real iPhone. Only its parts that run without one are checked: it stops with a message when no iPhone is connected, and the iPhone build compiles unsigned. The team is read from Xcode's settings or an Apple Development certificate; Xcode 27 may keep it elsewhere (`--team` works either way).
 - [ ] Profile on a device: while a message counts down to read and while the envelope flies, the whole view is built each frame from `poll` (a few hundred nodes; under 1 ms a frame headless on this Mac).
 
 ### Keeping everything on the server
@@ -35,6 +34,8 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 ## Done
 
 ### 2026-12-19 — Waterway for iPhone, a proof of concept in Rune (branch `ios-poc`)
+
+- [x] On the operator's iPhone (16e, iOS 27): `script/device` built, signed and installed it with a free account's personal team. Found on the way: Xcode 27 keeps no team ID in its settings, so the team comes from an Apple Development certificate (Manage Certificates in Xcode's Accounts); and this Mac had only the WWDR intermediate that expired in 2023, so the new certificate wasn't valid until Apple's G3 was added to the login keychain. The script now says both. As expected, iOS wouldn't open it until the developer was trusted on the phone.
 
 - [x] Asked: build the iOS proof of concept from `references/ios-poc.html` in Rune, open it in the iOS Simulator, and get the steps ready to install it on an iPhone; on a branch. Done (58e8771): `ios/`, a crate of its own (its own workspace, so the Mac app's checks don't build it), Rune pinned at `efabe33`.
 - [x] Built: every screen and motion of the mockup. A drawer's list, a thread's page, the drawers with their counts; a row dragged sideways into a drawer as an envelope (the counts held until it lands, the drawer swallowing it, the rows closing behind it once it's an envelope); reading, a tap on a drawer filing the thread and the next rising in; Undo; read after 3 seconds with the end on the screen; Approve folding the band, Block filing the sender's mail in Blocked; the quote's button; the back button and the left edge; push, pop and rise between pages; Reduce Motion (no flight, pages in place). The faces, the folded corners (banded triangles from fold_light to fold), the line under a name, the empty drawers' drawings and the envelope's flap are drawn with Rune's shapes, the icons Lucide's.
