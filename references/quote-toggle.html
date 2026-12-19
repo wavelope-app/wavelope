@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the quoted text's button</title>
+<!--
+  The operator, with two screenshots: "Let's build a HTML mockup of the quoted reveal/hide button
+  to look more like this". In them, a round button about 33 across: a pale blue fill in a light
+  blue ring, a blue double chevron. It points right under a signature, the quote hidden, and
+  down over "On December 19, 2026, … wrote:" and the quote, shown.
+
+  Today (email_view.rs: footer_button, render_quote_button; compose.rs: render_quote_button): a
+  quiet box 14 under the text, "Reveal quoted text" or "Hide quoted text" and its key, ⌃Q, in a
+  keycap (ui::key_hint); 13 × 1.05 in `secondary` on `hover`, radius 6. Reading, it's under the
+  message's text, and under the quote once that's shown (the body holds it). Writing a reply,
+  it's under the signature, and under the quote's own field once that's shown. Either way, the
+  quote shown pushes it down: to hide a long quote again, it's at the quote's end.
+
+  Four ways (the list on the left), each live: click the button or press ⌃Q, reading a thread
+  (Jana's reply quoting mine) or writing a reply (mine to hers, under it).
+  1. Now: today's box, to compare.
+  2. Round, as the screenshots: 32 across; a fill of the recipient pill's colour (theme.rs `pill`,
+     55% of it on the sheet), ringed in `pill_line` 2 wide; the chevrons (Lucide's
+     chevrons-right drawn 30 across, stroke 1.9: a glyph 15 across, lines 2.4 wide, as the
+     screenshots') in `accent`. Under the mouse, the fill is `pill`
+     and the ring halfway to `accent`. Hidden, it's 14 under the text, ». Shown, it stays where
+     it was and turns down, a quarter turn in 140 ms (none with Reduce Motion), and the quote
+     unfolds under it, 16 below. The button doesn't move, so a second click hides the quote
+     again, as the screenshots have it. What it does and its key are its tooltip, as a toolbar
+     icon's (ui::tooltip_with_key): "Show quoted text ⌃Q", "Hide quoted text ⌃Q".
+  3. Round, its key beside it: 2, with ⌃Q in a keycap 8 to its right (ui::key_hint), as the app's
+     other buttons show their keys. The tooltip says only what it does.
+  4. Round and quiet: no fill, a 1.5 ring in `border`, the chevrons in `icon`; 2's blue under
+     the mouse. In a thread where each message quotes the one before, every sheet has one: a
+     blue circle on each is a lot of blue on a page that's otherwise paper and ink.
+
+  Recommended: 2, as asked. The round button is clearly a control, apart from the text, and its
+  chevron says which way the quote goes. Keeping it above the quote means it stays put, and a
+  quote of any length hides again where it was shown. If a long thread's circles are too much
+  blue, 4 is the same button gone quiet until the mouse is on it.
+
+  The window and the page come from the code: 1280 wide; the toolbar is 56 (ui.rs); the sheet is
+  880 (layout.rs), padded 34 / 44 / 44 to read and 18 / 44 to write; the text is 20/31
+  (email_view::BODY_SIZE, BODY_LINE_HEIGHT); the quote is in `secondary` behind a 2-wide bar in
+  `border`, 12 in; the signature is 18 under the text, in `secondary`; the band at a reply's foot
+  is compose/band.rs. Colours are theme.rs's oklch, light and "Warm graphite". The type is
+  Atkinson Hyperlegible Next from assets/fonts.
+  The mail is made up: Jana Nováková <jana@example.sk>, and me as Me <me@example.com>.
+  How to use: pick a way on the left (← → with the cursor outside the text), Reading or Writing
+  (1, 2), Light or Dark (T). Click the button, or press ⌃Q. Type in the reply, and in its quote
+  once shown. What's picked is kept in localStorage; a link can say it
+  (#way=round&case=reply&theme=dark; &shown=1 opens it with the quote shown).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd, .above kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  #side { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 12px; min-height: 26px; font-size: 12.5px; color: var(--muted); }
+  .above .said { color: var(--ink); font-weight: 600; }
+  #stage { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .win ::selection { background: var(--selection); }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; border-radius: 8px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; border-radius: 8px; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding: 21px 0 240px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); }
+
+  /* A message, and who wrote it in the margin (margin.rs) */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .sw.mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .face { flex: none; width: 52px; height: 52px; margin-bottom: 10px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; background: var(--picture); color: var(--secondary); }
+  .face.jana { background: oklch(0.86 0.06 40); color: oklch(0.42 0.09 40); }
+  .face.me { background: oklch(0.85 0.05 200); color: oklch(0.40 0.07 210); }
+  .dark .face.jana { background: oklch(0.42 0.07 40); color: oklch(0.88 0.05 40); }
+  .dark .face.me { background: oklch(0.42 0.05 210); color: oklch(0.88 0.04 200); }
+  .msg { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .txt { white-space: pre-wrap; }
+  .sig { margin-top: 18px; color: var(--secondary); white-space: pre-wrap; }
+
+  /* The quote: "On …, … wrote:", then what it quotes behind a bar (text_field.rs) */
+  .quote { white-space: pre-wrap; color: var(--text); }
+  .quote .qb { padding-left: 12px; color: var(--secondary); box-shadow: inset 2px 0 0 var(--border); }
+  .quote[contenteditable] { outline: none; caret-color: var(--accent); cursor: text; }
+
+  /* What's under the text: the button and the quote. The order is the way's. */
+  .tail { display: flex; flex-direction: column; align-items: flex-start; }
+  .tail .quote { display: none; order: 2; margin-top: 16px; align-self: stretch; }
+  .tail.shown .quote { display: block; }
+  .tail .btn { order: 1; margin-top: 14px; display: flex; align-items: center; gap: 8px; }
+  .way-now .tail .quote { order: 1; margin-top: 31px; }
+  .way-now .tail .btn { order: 2; }
+  .cs .tail .quote { margin-top: 16px; }
+  .way-now .cs .tail .quote { margin-top: 31px; }
+
+  /* 1. Today's (email_view::footer_button, ui::key_hint) */
+  .reveal {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 0; border-radius: 6px; background: var(--hover);
+    font: 400 13.65px/20px 'Waterway Sans', sans-serif; color: var(--secondary); cursor: pointer; user-select: none;
+  }
+  .reveal:hover { color: var(--text); }
+  .reveal .h { display: none; }
+  .shown .reveal .h { display: inline; }
+  .shown .reveal .r { display: none; }
+  kbd.hint {
+    flex: none; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border);
+    font: 400 11.55px/15.75px 'Waterway Sans', sans-serif; color: var(--secondary);
+  }
+
+  /* 2–4. Round */
+  .qt {
+    --qt-fill: color-mix(in oklab, var(--pill) 55%, var(--sheet));
+    --qt-ring: var(--pill-line);
+    --qt-icon: var(--accent);
+    position: relative; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer; color: var(--qt-icon); background: var(--qt-fill);
+    box-shadow: inset 0 0 0 2px var(--qt-ring); transition: background-color 120ms, box-shadow 120ms, color 120ms, transform 80ms;
+  }
+  .qt svg { width: 30px; height: 30px; transition: transform 140ms cubic-bezier(0.3, 0, 0.2, 1); }
+  .shown .qt svg { transform: rotate(90deg); }
+  .qt:hover { background: var(--pill); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--pill-line) 50%, var(--accent)); }
+  .qt:active { transform: scale(0.94); }
+  .qt:focus { outline: none; }
+  .way-quiet .qt { --qt-fill: transparent; --qt-icon: var(--icon); box-shadow: inset 0 0 0 1.5px var(--border); }
+  .way-quiet .qt:hover { --qt-icon: var(--accent); background: color-mix(in oklab, var(--pill) 55%, var(--sheet)); box-shadow: inset 0 0 0 2px var(--pill-line); }
+  @media (prefers-reduced-motion: reduce) { .qt svg { transition: none; } }
+
+  /* A tooltip, as the app's (ui::tooltip_body): the label, then the key */
+  .tip {
+    position: absolute; z-index: 50; display: none; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px;
+    background: var(--text); color: var(--background); font-size: 12.6px; line-height: 16.8px; white-space: nowrap; pointer-events: none;
+    box-shadow: 0 4px 6px -1px oklch(0 0 0 / 0.1), 0 2px 4px -2px oklch(0 0 0 / 0.1);
+  }
+  .tip.on { display: flex; }
+  .tip .k { opacity: 0.7; }
+
+  /* ---- Compose's sheet (compose.rs): To, Subject, the text, the signature, the band ---- */
+  .cs { position: relative; padding: 18px 44px 0; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .row > .k { flex: none; width: 67.2px; height: 29.9px; display: flex; align-items: center; font-size: 14.7px; line-height: 1; color: var(--secondary); }
+  .row.subj { padding: 10px 0; }
+  .row.subj > .k { height: 24.15px; }
+  .fieldbox { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16.8px; line-height: 24.15px; }
+  .pl {
+    flex: none; height: 29.9px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 3px; border-radius: 999px;
+    font-size: 15.75px; font-weight: 500; line-height: 1; white-space: nowrap; background: var(--sheet); color: var(--text); box-shadow: inset 0 0 0 1px var(--pill-line);
+  }
+  .pl .face { width: 23px; height: 23px; margin: 0; font-size: 9.5px; }
+  .ends { flex: none; display: flex; gap: 2px; margin-right: -6px; }
+  .lnk { height: 28.35px; padding: 0 8px; border-radius: 7px; display: inline-flex; align-items: center; color: var(--secondary); font-size: 14.7px; font-weight: 500; }
+  .body { padding-top: 22px; outline: none; caret-color: var(--accent); white-space: pre-wrap; cursor: text; }
+
+  .band {
+    position: sticky; bottom: 0; z-index: 3; margin: 30px -44px 0; padding: 10px 12px; display: flex; align-items: center; gap: 6px;
+    background: var(--drawer-field); border-top: 1px solid var(--separator);
+  }
+  .dd {
+    flex: none; height: 35.7px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+    display: inline-flex; align-items: center; gap: 6px; font-size: 15.75px; font-weight: 500; color: var(--text);
+  }
+  .dd svg { flex: none; color: var(--icon); width: 15.75px; height: 15.75px; }
+  .dd svg + span + svg { width: 13.65px; height: 13.65px; }
+  .sep { flex: none; width: 1px; height: 18px; background: var(--border); margin: 0 11px; }
+  .fb { flex: none; width: 32px; height: 32px; border-radius: 7px; display: inline-grid; place-items: center; color: var(--icon); }
+  .fb svg, .ib svg { width: 18px; height: 18px; }
+  .ib { flex: none; width: 34px; height: 34px; margin-left: auto; margin-right: 22px; border-radius: 999px; display: inline-grid; place-items: center; color: var(--icon); }
+  .kb {
+    flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
+    background: var(--accent); color: var(--accent-text); font-size: 15.75px; font-weight: 500; line-height: 21px; white-space: nowrap;
+  }
+  .kb kbd {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
+    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); font: 600 12.6px/1 'Waterway Sans', sans-serif;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>The quoted text’s button</h1>
+  <div class="group"><span class="label">Case</span><div class="segmented" id="cases"></div></div>
+  <div class="group"><span class="label">Theme</span><div class="segmented" id="themes"></div></div>
+  <div class="hint">Click the button, or <kbd>⌃Q</kbd><i>·</i><kbd>←</kbd><kbd>→</kbd> ways<i>·</i><kbd>1</kbd><kbd>2</kbd> case<i>·</i><kbd>T</kbd> theme</div>
+</header>
+<main>
+  <nav id="ways">
+    <p class="intro">A round button like the screenshots’: <b>»</b> where a quote is hidden, <b>⌄</b> over it once shown.</p>
+  </nav>
+  <div id="side">
+    <div class="above" id="above"></div>
+    <div id="stage"></div>
+    <div id="caption"></div>
+  </div>
+</main>
+<script>
+// MARK: The ways and cases
+
+const WAYS = [
+  { id: 'now', name: 'Now', blurb: 'Today’s box under the text: its label and ⌃Q. A quote shown pushes it down to the quote’s end.',
+    caption: '<b>Now.</b> <code>email_view::footer_button</code>: “Reveal quoted text” and its key in a keycap, 13 × 1.05 in <code>secondary</code> on <code>hover</code>, 14 under the text. Shown, the quote goes above it, so “Hide quoted text” moves to the quote’s end, as far down as the quote is long. It reads as a note at the foot of the text more than as a control.' },
+  { id: 'round', name: 'Round, as the screenshots', rec: true, blurb: '32 across, the pill’s pale blue in its ring, the chevrons in the accent. » hidden; shown, it turns ⌄ and the quote unfolds under it. Its tooltip says what it does, with ⌃Q.',
+    caption: '<b>Round, as the screenshots.</b> 32 across, its fill the recipient pill’s colour (<code>pill</code>, 55% of it on the sheet), ringed 2 wide in <code>pill_line</code>, the chevrons (Lucide’s chevrons-right drawn 30 across: a glyph 15 across, its lines 2.4 wide) in <code>accent</code>. Under the mouse the fill is <code>pill</code> and the ring halfway to <code>accent</code>. Hidden: » 14 under the text. Shown: it stays where it was and turns down, a quarter turn in 140 ms, and the quote opens 16 under it. A second click is in the same place, whatever the quote’s length. Rest the mouse on it: “Show quoted text ⌃Q”, as a toolbar icon’s tooltip. In compose it’s under the signature, and the quote’s field (to edit) under it.' },
+  { id: 'key', name: 'Round, its key beside it', blurb: 'The same, with ⌃Q in a keycap beside it, as the app’s other buttons show their keys.',
+    caption: '<b>Round, its key beside it.</b> The round button with ⌃Q 8 to its right (<code>ui::key_hint</code>), as the band’s Send, the drawers and the sender band’s buttons show theirs. The key is in view without hovering; the tooltip says only what it does. One more thing on every sheet that quotes, in a thread.' },
+  { id: 'quiet', name: 'Round and quiet', blurb: 'No fill, a thin ring in the border’s grey, the chevrons in the icons’; blue under the mouse. A thread quoting at every message has one on each.',
+    caption: '<b>Round and quiet.</b> The same circle with no fill, ringed 1.5 wide in <code>border</code>, the chevrons in <code>icon</code>: the toolbar’s greys. Under the mouse it’s 2’s blue. A thread of six messages, each quoting the one before, has six: in 2 that’s six blue circles down the page; here they sit back until wanted.' },
+];
+const CASES = [
+  { id: 'read', name: 'Reading' },
+  { id: 'reply', name: 'Writing a reply' },
+];
+const THEME_NAMES = [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
+
+// MARK: Icons (Lucide, stroke 2 on 24, as assets/icons has them)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevrons: '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" x2="20" y1="12" y2="12"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  heading: '<path d="M6 12h12"/><path d="M6 20V4"/><path d="M18 20V4"/>',
+  list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  listOrdered: '<path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+  quote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite", and its shadows
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)',
+    separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
+    picture: 'oklch(0.923 0.012 88)', surface: 'oklch(0.996 0.002 88)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)',
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    selection: 'oklch(0.580 0.160 250 / 0.2)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'drawer-field': 'oklch(0.982 0.006 88)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
+    picture: 'oklch(0.320 0.007 70)', surface: 'oklch(0.265 0.006 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    selection: 'oklch(0.720 0.130 240 / 0.25)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'drawer-field': 'oklch(0.229 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs: a shadow's layers, (how dark of `sheet_shadow`, how far down, blur, spread).
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+
+// MARK: The mail (made up)
+
+const MINE = `Hi Jana,
+
+Would you and Peter like to come for dinner on Friday? Around seven, nothing fancy.`;
+const MY_SIGNATURE = `--
+Best,
+Me`;
+const HERS = `Ahoj!
+
+Friday works for both of us. We’ll bring the wine and something sweet.
+
+Jana`;
+const ON_MINE = 'On Thursday, 18 December 2026 at 19:02, Me <me@example.com> wrote:';
+const ON_HERS = 'On Friday, 19 December 2026 at 08:41, Jana Nováková <jana@example.sk> wrote:';
+const esc = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const quoteOf = (on, text) => `${esc(on)}\n\n<div class="qb">${esc(text)}</div>`;
+
+// MARK: State
+
+const state = { way: 'round', case: 'read', theme: 'light', shown: { read: false, reply: false }, reply: null, replyQuote: null };
+try { Object.assign(state, JSON.parse(localStorage.getItem('quote-toggle') || '{}'), { shown: { read: false, reply: false }, reply: null, replyQuote: null }); } catch {}
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k === 'way' && WAYS.some(w => w.id === v)) state.way = v;
+  if (k === 'case' && CASES.some(c => c.id === v)) state.case = v;
+  if (k === 'theme' && THEMES[v]) state.theme = v;
+  if (k === 'shown' && v === '1') state.shown[state.case === 'read' ? 'read' : 'reply'] = true;
+}
+const save = () => localStorage.setItem('quote-toggle', JSON.stringify({ way: state.way, case: state.case, theme: state.theme }));
+
+// MARK: Drawing
+
+// The button under the text, the way's.
+function button(which) {
+  if (state.way === 'now') {
+    return `<span class="btn"><button class="reveal" data-q="${which}"><span class="r">Reveal quoted text</span><span class="h">Hide quoted text</span><kbd class="hint">⌃Q</kbd></button></span>`;
+  }
+  const key = state.way === 'key' ? '<kbd class="hint">⌃Q</kbd>' : '';
+  return `<span class="btn"><button class="qt" data-q="${which}" aria-label="Show quoted text">${svg('chevrons', 1.9)}</button>${key}</span>`;
+}
+
+function message(who, face, name, when, text, tail) {
+  return `<div class="sw ${who}">
+    <div class="who"><div class="face ${face}">${face === 'me' ? 'Me' : 'JN'}</div><b>${name}</b><span>${when}</span></div>
+    <div class="msg"><div class="txt">${esc(text)}</div>${tail}</div>
+  </div>`;
+}
+
+function reading() {
+  const tail = `<div class="tail ${state.shown.read ? 'shown' : ''}" data-tail="read">${button('read')}<div class="quote">${quoteOf(ON_MINE, MINE + '\n\n' + MY_SIGNATURE)}</div></div>`;
+  return message('mine', 'me', 'Me', 'Thu 19:02', MINE + '\n\n' + MY_SIGNATURE, '')
+    + message('', 'jana', 'Jana Nováková', 'Fri 08:41', HERS, tail);
+}
+
+function writing() {
+  const body = state.reply ?? esc('Lovely, see you at seven!');
+  const quote = state.replyQuote ?? quoteOf(ON_HERS, HERS);
+  const hers = `<div class="tail" data-tail="hers">${button('hers')}<div class="quote">${quoteOf(ON_MINE, MINE + '\n\n' + MY_SIGNATURE)}</div></div>`;
+  const fmt = ['bold', 'italic', 'strike', 'code', 'heading', 'list', 'listOrdered', 'quote', 'link']
+    .map(name => `<span class="fb">${svg(name)}</span>`).join('');
+  return message('', 'jana', 'Jana Nováková', 'Fri 08:41', HERS, hers) + `
+    <div class="sw mine">
+      <div class="who"><div class="face me">Me</div><b>Me</b><span>me@example.com</span></div>
+      <div class="cs">
+        <div class="row"><span class="k">To</span><div class="fieldbox"><span class="pl"><span class="face jana">JN</span>Jana Nováková</span></div><div class="ends"><span class="lnk">Cc</span><span class="lnk">Bcc</span></div></div>
+        <div class="row subj"><span class="k">Subject</span><div class="fieldbox">Re: Dinner on Friday</div></div>
+        <div class="body" contenteditable="true" spellcheck="false" id="body">${body}</div>
+        <div class="sig">${esc(MY_SIGNATURE)}</div>
+        <div class="tail ${state.shown.reply ? 'shown' : ''}" data-tail="reply">${button('reply')}<div class="quote" contenteditable="true" spellcheck="false" id="replyQuote">${quote}</div></div>
+        <div class="band">
+          <span class="dd">${svg('languages')}<span>EN</span>${svg('chevronDown')}</span>
+          <span class="sep"></span>${fmt}
+          <span class="ib">${svg('trash')}</span>
+          <span class="kb"><kbd>⌘↩</kbd>Send</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+let win, scale = 1;
+
+function draw() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const t = THEMES[state.theme];
+  const stage = document.getElementById('stage');
+  stage.innerHTML = `<div class="win way-${state.way} ${state.theme}">
+    <div class="bar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="back">${svg('chevronLeft')}Inbox</div>
+      <div class="tabs">${['Inbox', 'Writings', 'News', 'Contacts'].map(n => `<span class="tab ${n === 'Inbox' ? 'open' : ''}">${n}</span>`).join('')}</div>
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>
+    </div>
+    <div class="page"><div class="scroll"><div class="col">
+      <div class="title">Dinner on Friday</div>
+      ${state.case === 'read' ? reading() : writing()}
+    </div></div></div>
+    <div class="tip" id="tip"><span class="l"></span><span class="k"></span></div>
+  </div>`;
+  win = stage.firstElementChild;
+  for (const [k, v] of Object.entries(t)) if (k !== 'shadowColor') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(PILL_SHADOW, t.shadowColor));
+  fit();
+  if (state.case === 'reply') {
+    const scroll = win.querySelector('.scroll');
+    // The reply near the window's foot, as a thread glides to it (the column keeps 240 under it).
+    scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight - 200;
+    win.querySelector('#body').addEventListener('input', e => { state.reply = e.target.innerHTML; });
+    win.querySelector('#replyQuote').addEventListener('input', e => { state.replyQuote = e.target.innerHTML; });
+  }
+  for (const b of win.querySelectorAll('[data-q]')) {
+    b.addEventListener('mousedown', e => e.preventDefault());  // the keyboard stays where it is
+    b.addEventListener('click', () => { hideTip(); toggle(b.dataset.q); });
+    if (b.classList.contains('qt')) {
+      b.addEventListener('mouseenter', e => tipLater(b, e));
+      b.addEventListener('mousemove', e => { tipAt = e; });
+      b.addEventListener('mouseleave', hideTip);
+    }
+  }
+  drawChrome();
+}
+
+function drawChrome() {
+  const seg = (id, list, key) => {
+    document.getElementById(id).innerHTML = list
+      .map(x => `<button class="${state[key] === x.id ? 'on' : ''}" data-${key}="${x.id}">${x.name}</button>`).join('');
+  };
+  seg('cases', CASES, 'case');
+  seg('themes', THEME_NAMES, 'theme');
+  const nav = document.getElementById('ways');
+  nav.querySelectorAll('.item').forEach(n => n.remove());
+  WAYS.forEach((w, i) => nav.insertAdjacentHTML('beforeend',
+    `<button class="item ${state.way === w.id ? 'on' : ''}" data-way="${w.id}"><div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.rec ? '<span class="rec">Recommended</span>' : ''}</div><p>${w.blurb}</p></button>`));
+  document.getElementById('caption').innerHTML = WAYS.find(w => w.id === state.way).caption;
+  drawAbove();
+}
+
+function drawAbove() {
+  const which = state.case === 'read' ? 'read' : 'reply';
+  const whose = state.case === 'read' ? 'Jana’s reply: the quote of mine' : 'My reply: the quote of hers';
+  document.getElementById('above').innerHTML =
+    `<span>${whose}</span><span class="said">${state.shown[which] ? 'shown' : 'hidden'}</span><span>· click the button, or <kbd>⌃Q</kbd></span>`;
+}
+
+function fit() {
+  const stage = document.getElementById('stage');
+  scale = Math.min(1, stage.clientWidth / 1280);
+  win.style.transform = `scale(${scale})`;
+  stage.style.height = `${900 * scale}px`;
+}
+
+// MARK: Showing and hiding
+
+function toggle(which) {
+  const tail = win.querySelector(`[data-tail="${which}"]`);
+  const shown = !tail.classList.contains('shown');
+  tail.classList.toggle('shown', shown);
+  if (which in state.shown) state.shown[which] = shown;
+  // Hidden with the cursor in it: back to the text's end, as compose does.
+  const quote = tail.querySelector('.quote');
+  if (!shown && quote.contains(document.activeElement)) {
+    const body = win.querySelector('#body');
+    body.focus();
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    range.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }
+  for (const b of tail.querySelectorAll('.qt')) b.setAttribute('aria-label', shown ? 'Hide quoted text' : 'Show quoted text');
+  drawAbove();
+}
+
+// The tooltip: after a moment on the button, below and to the right of the mouse.
+let tipTimer = null, tipAt = null;
+function tipLater(b, e) {
+  tipAt = e;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    const tip = win.querySelector('#tip');
+    const shown = b.closest('.tail').classList.contains('shown');
+    tip.querySelector('.l').textContent = shown ? 'Hide quoted text' : 'Show quoted text';
+    tip.querySelector('.k').textContent = state.way === 'key' ? '' : '⌃Q';
+    const box = win.getBoundingClientRect();
+    tip.style.left = `${(tipAt.clientX - box.left) / scale + 12}px`;
+    tip.style.top = `${(tipAt.clientY - box.top) / scale + 16}px`;
+    tip.classList.add('on');
+  }, 500);
+}
+function hideTip() {
+  clearTimeout(tipTimer);
+  win?.querySelector('#tip')?.classList.remove('on');
+}
+
+// MARK: Input
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-way], [data-case], [data-theme]');
+  if (!t) return;
+  if (t.dataset.way) state.way = t.dataset.way;
+  if (t.dataset.case) state.case = t.dataset.case;
+  if (t.dataset.theme) state.theme = t.dataset.theme;
+  save();
+  draw();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyQ') {
+    e.preventDefault();
+    hideTip();
+    toggle(state.case === 'read' ? 'read' : 'reply');
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.activeElement?.isContentEditable) return;
+  const i = WAYS.findIndex(w => w.id === state.way);
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const next = WAYS[(i + (e.key === 'ArrowRight' ? 1 : WAYS.length - 1)) % WAYS.length];
+    state.way = next.id;
+  } else if (e.key === '1' || e.key === '2') {
+    state.case = CASES[Number(e.key) - 1].id;
+  } else if (e.key === 't' || e.key === 'T') {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+  } else {
+    return;
+  }
+  e.preventDefault();
+  save();
+  draw();
+});
+
+addEventListener('resize', fit);
+draw();
+</script>
+</body>
+</html>
