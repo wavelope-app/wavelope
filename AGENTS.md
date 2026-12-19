@@ -1,6 +1,6 @@
 # Working on Waterway
 
-[README.md](README.md) describes the app, keyboard shortcuts and [source tree](README.md#code). [TASK.md](TASK.md) is the brief. Keep [WORK.md](WORK.md) current as you go. Move completed items from Pending to Done, record decisions and test results, and commit and push it with the work.
+[README.md](README.md) describes the app, keyboard shortcuts and [source tree](README.md#code). [TASK.md](TASK.md) is the brief. Keep [WORK.md](WORK.md) current as you go. Move completed items from Pending to Done, record decisions and test results, and commit and push it with the work. Put ad hoc write-ups (findings, plans, notes on a tool) in `doc/`.
 
 ## Start here
 
