@@ -22,12 +22,26 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] Self's `window_state.rs`, which Waterway's came from, likely has the same two faults: a move to another display saved under the old one, and macOS's moves as displays come and go remembered. Not changed there.
 
+### iPhone proof of concept (ios/)
+
+- [ ] Run `ios/script/device` on a real iPhone. Only its parts that run without one are checked: it stops with a message when no iPhone is connected, and the iPhone build compiles unsigned. The team is read from Xcode's settings or an Apple Development certificate; Xcode 27 may keep it elsewhere (`--team` works either way).
+- [ ] Profile on a device: while a message counts down to read and while the envelope flies, the whole view is built each frame from `poll` (a few hundred nodes; under 1 ms a frame headless on this Mac).
+
 ### Keeping everything on the server
 
 - [ ] Decide what [remote-sync.md](remote-sync.md) leaves to the operator: the cards layer (now, later or never), blocked senders and spammers filed on the server (groups and rules, which make them contacts) or when Waterway runs, and with cards `⇧N` on a new sender and cards made or deleted elsewhere; the records' JSON readable or gzipped.
 - [ ] Check on Fastmail, on an account of its own, what remote-sync.md lists: the Waterway mailbox shown or hidden (web, iPhone, Apple Mail), a record kept as written and out of rules and search, the picture's blob reused, custom keywords on mail; for cards, a token with Contacts access, groups and the rule on a group's members, a second address book. Then build the records, and the cards if wanted.
 
 ## Done
+
+### 2026-12-19 — Waterway for iPhone, a proof of concept in Rune (branch `ios-poc`)
+
+- [x] Asked: build the iOS proof of concept from `references/ios-poc.html` in Rune, open it in the iOS Simulator, and get the steps ready to install it on an iPhone; on a branch. Done (58e8771): `ios/`, a crate of its own (its own workspace, so the Mac app's checks don't build it), Rune pinned at `efabe33`.
+- [x] Built: every screen and motion of the mockup. A drawer's list, a thread's page, the drawers with their counts; a row dragged sideways into a drawer as an envelope (the counts held until it lands, the drawer swallowing it, the rows closing behind it once it's an envelope); reading, a tap on a drawer filing the thread and the next rising in; Undo; read after 3 seconds with the end on the screen; Approve folding the band, Block filing the sender's mail in Blocked; the quote's button; the back button and the left edge; push, pop and rise between pages; Reduce Motion (no flight, pages in place). The faces, the folded corners (banded triangles from fold_light to fold), the line under a name, the empty drawers' drawings and the envelope's flap are drawn with Rune's shapes, the icons Lucide's.
+- [x] Decided: the mail is the mockup's sample in SQLite, at `Library/Application Support/waterway-poc.sqlite` in the app's folder on the phone, a temporary file on the Mac, in memory headless; a long press on a list's name puts it back as it came, since there's no other way to start over on a phone. The safe area comes from iOS; off the phone it's an iPhone's (62 and 34). Reduce Motion is kept in the state by an element keyed by the setting, mounted again as it changes, since only the view can read it.
+- [x] Decided: Xcode builds it with no sources of its own: a Build Rust phase runs Cargo (in a clean environment, so Xcode's SDKROOT doesn't reach the host's build scripts; `rust-toolchain.toml` pins 1.100.1 and the two iOS targets, since mise's toolchain isn't on Xcode's PATH) and puts the binary in the bundle. Signing is automatic; the team and a bundle identifier of its own go in `xcode/Local.xcconfig`, outside Git, written by `script/device`.
+- [x] Found: Xcode 27 has no Simulator.app; Xcode's Device Hub (`Contents/Applications/DeviceHub.app`) shows the simulators, the newest iPhone Pro first, and shuts them down as it quits. `script/sim` boots that one when none is, and opens whichever of the two the Xcode has.
+- [x] Checks: `cargo test` in `ios/`, 13 passing: the mail, the text, and touch on the screens through Rune's test runtime (a row dragged up scrolls the list, dragged left goes to the Archive, a little springs back; a tap opens a thread and the edge goes back; a drawer tap files the thread; with Reduce Motion a row files without flying). Headless snapshots of every scene, light and dark, and scripted input (a row into the Archive and Undo; a thread opened, read after 3 seconds, filed in Get back to and the next rising; Approve; Block), looked at frame by frame. `cargo fmt --check` and `cargo clippy --all-targets` clean in `ios/`, and the Mac crate's fmt and both clippy runs. The simulator build installed and opened on the iPhone 17 and iPhone 18 Pro simulators; the iPhone build compiles (unsigned, arm64).
 
 ### 2026-12-19 — A mockup of Waterway for iPhone, for a proof of concept in Rune (main)
 
