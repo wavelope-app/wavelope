@@ -2099,13 +2099,7 @@ impl TextField {
     /// In a rich text field, the formatting shortcuts on the number row are read here too, for the
     /// same reason.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key_equivalents: Vec<(char, char)> = cx
-            .keyboard_mapper()
-            .get_key_equivalents()
-            .into_iter()
-            .flatten()
-            .map(|(&us, &local)| (us, local))
-            .collect();
+        let key_equivalents = crate::keys::key_equivalents(cx);
         if self.spelling_menu_word().is_none() {
             if self.rich
                 && !self.read_only

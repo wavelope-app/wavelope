@@ -1854,13 +1854,7 @@ impl Root {
         if in_text_field && !command {
             return;
         }
-        let key_equivalents: Vec<(char, char)> = cx
-            .keyboard_mapper()
-            .get_key_equivalents()
-            .into_iter()
-            .flatten()
-            .map(|(&us, &local)| (us, local))
-            .collect();
+        let key_equivalents = crate::keys::key_equivalents(cx);
         let Some(NumberKey { digit, shifted }) = number_row(&event.keystroke, key_equivalents)
         else {
             return;

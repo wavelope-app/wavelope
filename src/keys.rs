@@ -398,6 +398,21 @@ pub struct NumberKey {
     pub shifted: bool,
 }
 
+/// What the U.S. layout's keys type on the keyboard's layout now, as pairs (gpui's keyboard
+/// mapper), for `number_row` and the formatting keys. None off screen: the keys there are the
+/// U.S. layout's, whatever this Mac's keyboard is (layouts are the VM's to test).
+pub fn key_equivalents(cx: &App) -> Vec<(char, char)> {
+    if crate::off_screen() {
+        return Vec::new();
+    }
+    cx.keyboard_mapper()
+        .get_key_equivalents()
+        .into_iter()
+        .flatten()
+        .map(|(&us, &local)| (us, local))
+        .collect()
+}
+
 /// The number-row key `keystroke` is, by position, plain, with ⇧ or with ⌘ (`None` for any
 /// other key, or with ⌃ or ⌥). gpui gives a key with ⇧ as what it types (`!` on the U.S.
 /// layout, no ⇧), and on a layout like Slovak the row types + ľ š č ť ž ý á í é, and with ⇧ the
