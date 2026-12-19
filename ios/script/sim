@@ -1,0 +1,40 @@
+#!/bin/bash
+# Builds Waterway for the iOS Simulator, installs it on the booted simulator (booting one first if
+# none is) and opens it.
+#
+#   script/sim                  the booted simulator, or the newest iPhone Pro
+#   script/sim "iPhone 17"      that one
+set -euo pipefail
+source "$(dirname "$0")/xcode-env"
+
+device="${1:-}"
+xcodebuild -project "$PROJECT" -scheme Waterway -configuration Release -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" -quiet build
+app="$DERIVED/Build/Products/Release-iphonesimulator/Waterway.app"
+
+if [[ -n "$device" ]]; then
+  xcrun simctl boot "$device" 2>/dev/null || true
+  target="$device"
+else
+  if ! xcrun simctl list devices booted | grep -q '(Booted)'; then
+    # The newest iPhone Pro, as Xcode's Device Hub shows first; any iPhone otherwise.
+    available="$(xcrun simctl list devices available)"
+    pick="$(sed -nE 's/^ +(iPhone [0-9]+ Pro) \(.*/\1/p' <<<"$available" | sort -k2 -n | tail -1)"
+    [[ -n "$pick" ]] || pick="$(sed -nE 's/^ +(iPhone[^(]*[^ (]) \(.*/\1/p' <<<"$available" | head -1)"
+    xcrun simctl boot "$pick"
+  fi
+  target=booted
+fi
+# The Simulator's window: Simulator.app until Xcode 26, the Device Hub since Xcode 27.
+developer="${DEVELOPER_DIR:-$(xcode-select -p)}"
+for ui in "$developer/Applications/Simulator.app" "$(dirname "$developer")/Applications/DeviceHub.app"; do
+  if [[ -d "$ui" ]]; then
+    open "$ui"
+    break
+  fi
+done
+xcrun simctl install "$target" "$app"
+id="$(bundle_id "$app")"
+xcrun simctl terminate "$target" "$id" 2>/dev/null || true
+xcrun simctl launch "$target" "$id" >/dev/null
+echo "Waterway is open in the Simulator."

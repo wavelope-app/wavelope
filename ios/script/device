@@ -1,0 +1,114 @@
+#!/bin/bash
+# Builds Waterway for an iPhone connected to this Mac (by cable, or on the same Wi-Fi once paired),
+# signs it with your Apple Account's team, installs it and opens it. See README.md for the steps
+# before the first run: an Apple Account in Xcode, and Developer Mode on the iPhone.
+#
+#   script/device                   the iPhone connected, the team Xcode knows
+#   script/device --team ABCDE12345 that team (Xcode › Settings › Accounts)
+#   script/device --device "Name"   that iPhone, by name or identifier
+#   script/device --bundle-id ID    another bundle identifier (they're unique across all teams)
+#
+# The team and bundle identifier are kept in xcode/Local.xcconfig, which isn't in Git.
+set -euo pipefail
+source "$(dirname "$0")/xcode-env"
+
+team="${WATERWAY_TEAM:-}"
+bundle="${WATERWAY_BUNDLE_ID:-}"
+device=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --team) team="$2"; shift 2 ;;
+    --bundle-id) bundle="$2"; shift 2 ;;
+    --device) device="$2"; shift 2 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "script/device: unknown option $1" >&2; exit 2 ;;
+  esac
+done
+
+# What an earlier run chose.
+if [[ -f "$LOCAL" ]]; then
+  [[ -n "$team" ]] || team="$(sed -n 's/^WATERWAY_TEAM *= *//p' "$LOCAL")"
+  [[ -n "$bundle" ]] || bundle="$(sed -n 's/^WATERWAY_BUNDLE_ID *= *//p' "$LOCAL")"
+fi
+
+# The team of the Apple Account signed in to Xcode.
+if [[ -z "$team" ]]; then
+  teams="$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null |
+    sed -n 's/.*teamID = \([A-Z0-9]*\);.*/\1/p' | sort -u)"
+  if [[ -z "$teams" ]]; then
+    teams="$(security find-certificate -a -c "Apple Development" -p 2>/dev/null |
+      openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p' | sort -u)"
+  fi
+  count="$(printf '%s' "$teams" | grep -c . || true)"
+  if [[ "$count" == 1 ]]; then
+    team="$teams"
+  elif [[ "$count" -gt 1 ]]; then
+    echo "Xcode knows more than one team; pick one with --team:" >&2
+    printf '  %s\n' $teams >&2
+    exit 1
+  else
+    cat >&2 <<'MSG'
+No team to sign with. Open Xcode › Settings › Accounts, add your Apple Account (a free one will do),
+then run this again, or give your team's ID with --team (it's under the account in that window).
+MSG
+    exit 1
+  fi
+fi
+lower="$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
+[[ -n "$bundle" ]] || bundle="com.example.waterway-poc.$lower"
+
+# The iPhone: the one named, or the only real one paired with this Mac.
+list="$(mktemp -t waterway-devices)"
+trap 'rm -f "$list"' EXIT
+xcrun devicectl list devices --quiet --json-output "$list" >/dev/null
+read -r id udid name < <(python3 - "$list" "$device" <<'PY'
+import json, sys
+devices = json.load(open(sys.argv[1]))["result"]["devices"]
+wanted = sys.argv[2]
+found = []
+for d in devices:
+    p = d.get("properties", {})
+    hw, dev = p.get("hardware", {}), p.get("device", {})
+    if hw.get("fidelity", hw.get("reality")) == "simulated" or hw.get("platform") != "iOS":
+        continue
+    name = dev.get("name") or hw.get("marketingName") or "iPhone"
+    if wanted and wanted not in (name, d["identifier"], hw.get("udid")):
+        continue
+    found.append((d["identifier"], hw.get("udid", ""), name))
+if len(found) == 1:
+    print(*found[0])
+elif found:
+    sys.stderr.write("More than one iPhone; pick one with --device:\n")
+    for f in found:
+        sys.stderr.write(f"  {f[2]} ({f[0]})\n")
+else:
+    sys.stderr.write("No iPhone found. Connect it with a cable, unlock it and tap Trust, then run this again.\n")
+PY
+) || true
+if [[ -z "${id:-}" ]]; then
+  exit 1
+fi
+echo "Building for $name, team $team, as $bundle"
+cat > "$LOCAL" <<CONF
+// Written by script/device; not in Git.
+WATERWAY_TEAM = $team
+WATERWAY_BUNDLE_ID = $bundle
+CONF
+
+
+xcodebuild -project "$PROJECT" -scheme Waterway -configuration Release \
+  -destination "platform=iOS,id=$udid" -derivedDataPath "$DERIVED" \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
+app="$DERIVED/Build/Products/Release-iphoneos/Waterway.app"
+
+xcrun devicectl device install app --device "$id" "$app"
+if ! xcrun devicectl device process launch --device "$id" "$bundle" >/dev/null; then
+  cat >&2 <<'MSG'
+
+It's installed, but iOS wouldn't open it. On the iPhone, open Settings › General › VPN & Device
+Management, tap your Apple Account under Developer App and Trust it, then open Waterway from the
+Home Screen. (Developer Mode must be on too: Settings › Privacy & Security › Developer Mode.)
+MSG
+  exit 1
+fi
+echo "Waterway is open on $name."

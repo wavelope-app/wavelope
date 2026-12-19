@@ -1,0 +1,5 @@
+# Xcode's build runs Cargo without the shell's toolchain settings: name the toolchain here, with
+# the iPhone's and the simulator's targets.
+[toolchain]
+channel = "1.100.1"
+targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim"]

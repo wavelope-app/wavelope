@@ -1,0 +1,25 @@
+# Sourced by script/sim and script/device: Xcode's tools even when xcode-select points at the
+# Command Line Tools, and the paths the builds share.
+
+if [[ -z "${DEVELOPER_DIR:-}" ]] && ! xcode-select -p 2>/dev/null | grep -q '\.app/'; then
+  for xcode in /Applications/Xcode.app /Applications/Xcode-beta.app; do
+    if [[ -d "$xcode/Contents/Developer" ]]; then
+      export DEVELOPER_DIR="$xcode/Contents/Developer"
+      break
+    fi
+  done
+fi
+if ! xcrun --find xcodebuild >/dev/null 2>&1; then
+  echo "Xcode isn't installed: install it from the App Store, open it once, then run this again." >&2
+  exit 1
+fi
+
+IOS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT="$IOS/xcode/Waterway.xcodeproj"
+DERIVED="$IOS/build/DerivedData"
+LOCAL="$IOS/xcode/Local.xcconfig"
+
+# The bundle identifier of a built app.
+bundle_id() {
+  /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Info.plist"
+}

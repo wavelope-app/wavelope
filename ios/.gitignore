@@ -1,0 +1,5 @@
+/target/
+/build/
+/xcode/Local.xcconfig
+xcuserdata/
+*.xcworkspace/

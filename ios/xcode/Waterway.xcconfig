@@ -1,0 +1,11 @@
+// Signing for a phone. Put your own in Local.xcconfig, which Git leaves out:
+//   WATERWAY_TEAM = ABCDE12345        (Xcode › Settings › Accounts: your team's ID)
+//   WATERWAY_BUNDLE_ID = com.yourname.waterway-poc
+// script/device writes it for you.
+WATERWAY_TEAM =
+WATERWAY_BUNDLE_ID = com.example.waterway-poc
+
+#include? "Local.xcconfig"
+
+DEVELOPMENT_TEAM = $(WATERWAY_TEAM)
+PRODUCT_BUNDLE_IDENTIFIER = $(WATERWAY_BUNDLE_ID)

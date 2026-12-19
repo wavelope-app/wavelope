@@ -1,0 +1,26 @@
+#!/bin/bash
+# Xcode's "Build Rust" phase: builds the app with Cargo for the platform Xcode is building and
+# puts it in the app as its executable. Xcode signs the app afterwards.
+set -euo pipefail
+
+case "${PLATFORM_NAME:?Run from Xcode}" in
+  iphonesimulator) target=aarch64-apple-ios-sim ;;
+  iphoneos) target=aarch64-apple-ios ;;
+  *) echo "error: Waterway builds for an iPhone or its simulator, not $PLATFORM_NAME" >&2; exit 1 ;;
+esac
+
+crate="$(cd "$SRCROOT/.." && pwd)"
+cd "$crate" # for rust-toolchain.toml
+
+# Cargo builds its build scripts for the Mac, and Xcode's SDKROOT and the like would point them
+# at iOS: Cargo gets only what it needs.
+env -i \
+  HOME="$HOME" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}" \
+  PATH="${CARGO_HOME:-$HOME/.cargo}/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+  DEVELOPER_DIR="$DEVELOPER_DIR" \
+  IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
+  CARGO_TERM_COLOR=never \
+  cargo build --release --target "$target" --bin waterway-ios
+
+mkdir -p "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
+cp "target/$target/release/waterway-ios" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
