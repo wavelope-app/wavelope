@@ -12,6 +12,8 @@
 
 use std::time::Duration;
 
+use gpui::{Font, FontStyle, FontWeight};
+
 use super::{Checked, MAIL, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -159,11 +161,47 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("cmd-shift-x");
     ui.type_text("Teraz");
     ui.key("cmd-shift-x");
+    ui.type_text(" ");
+    ui.key("cmd-i");
+    ui.type_text("spolu");
+    ui.key("cmd-i");
     ui.wait(ms(400));
     let spammers = ui.log_since("showed drawer spammers");
     ui.check(
         "⌘⇧X in the message strikes through, not opening Spammers' drawer",
         !spammers,
+    )?;
+    // ⌘I's italics in an italic face of the app's font, in each weight it uses, not upright.
+    let faces = ui.cx.update(|cx| {
+        let text = cx.text_system();
+        [
+            FontWeight::NORMAL,
+            FontWeight::MEDIUM,
+            FontWeight::SEMIBOLD,
+            FontWeight::BOLD,
+        ]
+        .map(|weight| {
+            let face = |style| {
+                let font = Font {
+                    weight,
+                    style,
+                    ..gpui::font(crate::fonts::FAMILY)
+                };
+                text.resolve_font(&font)
+            };
+            (face(FontStyle::Normal), face(FontStyle::Italic))
+        })
+    });
+    let mut ids: Vec<_> = faces
+        .iter()
+        .flat_map(|&(upright, italic)| [upright, italic])
+        .collect();
+    ids.sort_by_key(|id| id.0);
+    ids.dedup();
+    ui.equals(
+        "an italic face for each weight, and an upright one",
+        ids.len(),
+        8,
     )?;
     ui.shot("written-rich");
 
@@ -232,8 +270,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         html.contains("<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>"),
     )?;
     ui.check(
-        "and what's bold, after it",
-        html.contains("</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>"),
+        "and what's bold, struck through and italic, after it",
+        html.contains("</ul><p><b>Pozor</b> na cestu. <s>Teraz</s> <i>spolu</i></p>"),
     )?;
     let banded = html
         .contains("<h2>Nákup</h2><blockquote type=\"cite\"><p>Teším <b>sa</b></p></blockquote>");
@@ -253,7 +291,7 @@ pub fn run(ui: &mut Ui) -> Checked {
             "Beriem aj sánky.",
             "- chlieb",
             "- mlieko",
-            "Pozor na cestu. Teraz",
+            "Pozor na cestu. Teraz spolu",
         ],
     )?;
     let flew = ui.log_since(&format!("flew email {silvester} to sent"));
