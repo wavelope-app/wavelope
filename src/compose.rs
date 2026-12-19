@@ -191,7 +191,9 @@ pub enum ComposeKind {
 /// reply. In To, whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it
 /// was to or copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc;
 /// its Bcc stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left
-/// out: nothing's sent to them (`Store::blocked_recipients`).
+/// out: nothing's sent to them (`Store::blocked_recipients`). A message to myself (every address
+/// on it mine, one address to another) goes back to whom it's answered to after all: its
+/// sender, or for mine, whom it went to.
 fn reply_recipients(
     email: &Email,
     mine: &[String],
@@ -233,8 +235,20 @@ fn reply_recipients(
             })
             .collect()
     };
-    let to = once(to);
+    let answered = to.clone();
+    let mut to = once(to);
     let cc = once(others);
+    if to.is_empty() && cc.is_empty() {
+        let mut taken: Vec<String> = Vec::new();
+        to = (answered.into_iter())
+            .filter(|address| {
+                let email = address.email.to_lowercase();
+                let new = !taken.contains(&email);
+                taken.push(email);
+                new && !blocked(&address.email)
+            })
+            .collect();
+    }
     (to, cc)
 }
 
@@ -2376,6 +2390,60 @@ mod tests {
         let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
         assert_eq!(answer.draft.to, "Jana <jana@example.com>");
         assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
+    }
+
+    #[test]
+    fn a_reply_to_a_message_to_myself_goes_back_to_where_it_came_from() {
+        let (store, _) = store_with_message("");
+        let me = store.me().unwrap().unwrap();
+        store
+            .save_contact(&crate::store::ContactEdit {
+                id: Some(me.id),
+                name: me.name,
+                addresses: vec!["me@example.com".into(), "me@work.example".into()],
+                ..crate::store::ContactEdit::default()
+            })
+            .unwrap();
+        // Sent from one address of mine to another: it came in from the first.
+        let id = store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Inbox,
+                thread: None,
+                seen: false,
+                from: Address::new("Me", "me@work.example"),
+                reply_to: "",
+                to: "Me <me@example.com>",
+                cc: "",
+                subject: "Note",
+                text: "",
+                html: "",
+                format: TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "Me <me@work.example>");
+        assert_eq!(answer.draft.cc, "");
+        // Its copy in Sent: to whom it went, the other.
+        let draft = Draft {
+            to: "Me <me@example.com>".into(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: "Note".into(),
+            body: "Milk".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let mine = store.save_draft(None, &draft, Utc::now()).unwrap();
+        store.send_draft(mine, "", Utc::now()).unwrap();
+        let follow_up = start(&store, Language::EnglishUs, ComposeKind::Reply(mine)).unwrap();
+        assert_eq!(follow_up.draft.to, "Me <me@example.com>");
     }
 
     #[test]
