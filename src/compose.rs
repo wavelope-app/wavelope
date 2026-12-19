@@ -1,12 +1,13 @@
 //! Writing a message, in the main window: To, Cc, Bcc, Subject and the text, on a sheet of
 //! paper, spellchecked in the message's language, with that language's signature under it. A new
 //! message (or a forward, or a draft) is on a page of its own; a reply is at the bottom of the
-//! thread it answers (`EmailView::reply`). Along the bottom of the sheet, what can be done to it,
-//! each led by its key (`render_buttons`).
+//! thread it answers (`EmailView::reply`). Along the bottom of the sheet, a band of what can be
+//! done to it and to its text (`band.rs`): the language, the formatting, Discard and Send, kept on
+//! the page while the sheet runs past its bottom.
 //!
 //! The language starts as the first recipient's (the language rules: their address, their
 //! domain, or its top-level domain, `.sk` being Slovak), and follows the recipient until it's
-//! picked by hand (⌘L, or its button). The keyboard switches to it too, and back to the one
+//! picked by hand (⌘L, or the band's menu). The keyboard switches to it too, and back to the one
 //! there was when writing ends. Sending remembers the language for the recipients.
 //!
 //! What's written is saved as a draft as you type. Closing it (Escape, ⌘W) keeps the draft (on a
@@ -40,11 +41,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use chrono::Utc;
 use gpui::{
-    Action, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, EventEmitter,
+    AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, EventEmitter,
     FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, ScrollHandle,
     SharedString, Subscription, Task, Window, actions, anchored, canvas, deferred, div, prelude::*,
     px,
 };
+
+mod band;
 
 use crate::LogErr;
 use crate::address::{self, Address};
@@ -69,7 +72,9 @@ use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{Contact, Draft, Email, EmailId, Role, Sender, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
-use crate::ui::{self, ButtonKind};
+use crate::ui;
+
+use band::BandMenu;
 
 actions!(
     compose,
@@ -538,6 +543,12 @@ pub struct ComposeView {
     /// Cc or Bcc shaking (its key in it, with someone in it: only taking them out hides it), and
     /// since when.
     shaking: Option<(Field, Instant)>,
+    /// The band's menu open (the heading's, the language's), and the one a click outside just
+    /// closed, where (that click, on its button, doesn't open it again).
+    band_menu: Option<BandMenu>,
+    closed_menu: Option<(BandMenu, gpui::Point<Pixels>)>,
+    /// The band stuck to the page's bottom, as last logged.
+    band_stuck: Rc<Cell<bool>>,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -602,7 +613,8 @@ impl ComposeView {
             cx.new(|cx| {
                 let mut text_field = TextField::new(field.placeholder(), window, cx);
                 if field == Field::Body {
-                    text_field = text_field.multiline(scroll).rich();
+                    // The cursor kept above the band, stuck at the page's bottom.
+                    text_field = text_field.multiline(scroll).rich().keep_above(band::HEIGHT);
                 }
                 if field.spellchecked() {
                     text_field = text_field.spellchecked(language);
@@ -726,6 +738,9 @@ impl ComposeView {
             came_from: Field::To,
             rows_shown: [false; 2],
             shaking: None,
+            band_menu: None,
+            closed_menu: None,
+            band_stuck: Rc::default(),
             _save_task: None,
             _subscriptions: subscriptions,
         };
@@ -1464,13 +1479,10 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// ⌘L (or its button): the next language. Picked by hand, it stays, and new messages
-    /// start in it.
+    /// ⌘L: the next language. Picked by hand, it stays, and new messages start in it.
     fn toggle_language(&mut self, _: &ToggleLanguage, window: &mut Window, cx: &mut Context<Self>) {
-        let language = self.language.next();
-        self.language_fixed = true;
-        spelling::set_default_language(language, cx);
-        self.apply_language(language, window, cx);
+        self.close_band_menu(cx);
+        self.pick_language(self.language.next(), window, cx);
     }
 
     fn edited(&mut self, cx: &mut Context<Self>) {
@@ -1895,12 +1907,14 @@ impl ComposeView {
             .collect()
     }
 
-    /// The sheet: the addresses and the subject, the text, and the signature under it.
+    /// The sheet: the addresses and the subject, the text, the signature under it, and the band
+    /// at its foot.
     fn render_sheet(
         &self,
         theme: &Theme,
         suggesting: Option<Field>,
         shaken: Option<(Field, f32)>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so). As it's
@@ -1916,7 +1930,6 @@ impl ComposeView {
             .relative()
             .px(px(SHEET_PADDING))
             .pt(px(18.))
-            .pb(px(SHEET_PADDING))
             .bg(theme.sheet)
             .shadow(theme::sheet_shadow(theme))
             .cursor_text()
@@ -1985,7 +1998,7 @@ impl ComposeView {
                         )
                     }),
             )
-            .child(self.render_buttons(theme))
+            .child(self.render_band(theme, window, cx))
             .into_any_element()
     }
 
@@ -2033,57 +2046,6 @@ impl ComposeView {
             }));
         Some(div().mt(px(14.)).flex().child(button).into_any_element())
     }
-
-    /// What can be done to the message being written, along the bottom of its sheet, each led
-    /// by its key: switch its language, close it (the draft kept), discard it; and on the right,
-    /// send it. They act on the message that has the keyboard (their clicks leave it there).
-    fn render_buttons(&self, theme: &Theme) -> AnyElement {
-        let button = |id: &'static str,
-                      label: SharedString,
-                      key: &'static str,
-                      kind: ButtonKind,
-                      action: Box<dyn Action>| {
-            ui::key_button(id, label, key, kind, theme).on_click(
-                move |_: &ClickEvent, window, cx| window.dispatch_action(action.boxed_clone(), cx),
-            )
-        };
-        div()
-            .mt(px(30.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .child(button(
-                "language",
-                self.language.label().into(),
-                "⌘L",
-                ButtonKind::Plain,
-                Box::new(ToggleLanguage),
-            ))
-            .child(button(
-                "close",
-                "Close".into(),
-                "Esc",
-                ButtonKind::Plain,
-                Box::new(text_field::DismissMenu),
-            ))
-            .child(button(
-                "discard",
-                "Discard".into(),
-                "⇧⌘⌫",
-                ButtonKind::Danger,
-                Box::new(DiscardDraft),
-            ))
-            .child(div().flex_1())
-            .child(button(
-                "send",
-                "Send".into(),
-                "⌘↩",
-                ButtonKind::Primary,
-                Box::new(Send),
-            ))
-            .into_any_element()
-    }
 }
 
 impl Focusable for ComposeView {
@@ -2119,6 +2081,12 @@ impl Render for ComposeView {
                 debug_log(format_args!("{done} the {} row", field.name()));
             }
         }
+        // The heading's menu is the text's: it goes with the cursor.
+        if self.band_menu == Some(BandMenu::Heading)
+            && !self.body.focus_handle(cx).is_focused(window)
+        {
+            self.band_menu = None;
+        }
         let shaken = self.shaken(window, cx);
         // A pill is selected while its field has the keyboard.
         self.selected_pill = self.selected_pill(window, cx);
@@ -2129,7 +2097,7 @@ impl Render for ComposeView {
             .as_ref()
             .map(|suggesting| suggesting.field)
             .filter(|field| self.field(*field).focus_handle(cx).is_focused(window));
-        let sheet = self.render_sheet(&theme, suggesting, shaken, cx);
+        let sheet = self.render_sheet(&theme, suggesting, shaken, window, cx);
         let view = div()
             .key_context("Compose")
             .track_focus(&self.focus_handle)
@@ -2164,8 +2132,15 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::pill_escape))
             .on_action(cx.listener(Self::pill_undo))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
+            // Escape closes the band's menu first.
             .on_action(
-                cx.listener(|this, _: &text_field::DismissMenu, window, cx| this.close(window, cx)),
+                cx.listener(|this, _: &text_field::DismissMenu, window, cx| {
+                    if this.band_menu.is_some() {
+                        this.close_band_menu(cx);
+                    } else {
+                        this.close(window, cx);
+                    }
+                }),
             )
             // Return in a one-line field goes on to the next one.
             .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {

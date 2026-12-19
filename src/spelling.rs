@@ -30,6 +30,14 @@ impl Language {
         }
     }
 
+    /// Its two letters, where there's room for no more: compose's band.
+    pub fn short(self) -> &'static str {
+        match self {
+            Language::EnglishUs => "EN",
+            Language::Slovak => "SK",
+        }
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Language::EnglishUs => "en_US",

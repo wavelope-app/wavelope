@@ -926,6 +926,21 @@ scenario_compose() {
   key $KEY_X cmd shift
   type_text "Teraz"
   key $KEY_X cmd shift
+  # The band (the rest is off screen): ⇧⌘9 and ⌘\ by key code on the Slovak keyboard (9 on its
+  # number row, ň where \ is), and a click on its Bold, as macOS clicks.
+  key $KEY_RETURN
+  type_text "Pozdrav"
+  key $KEY_9 cmd shift
+  check "⇧⌘9 puts the paragraph in a quote" wait_for 3 log_since "format: Quote"
+  key $KEY_LEFT cmd shift
+  sleep 0.3
+  position=$(at "band bold")
+  click "${position%,*}" "${position#*,}"
+  check "a click on the band's Bold bolds what's selected" wait_for 3 log_since "format: Bold"
+  sleep 0.3
+  shot 08g-band
+  key $KEY_BACKSLASH cmd
+  check "⌘\\ makes it plain again" wait_for 3 log_since "format: Plain"
   sleep 0.4
   shot 08f-written-rich
   drafts=$(sql "select count(*) from $MAIL where mailbox = 'drafts'")
@@ -935,6 +950,8 @@ scenario_compose() {
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
   check "and what's bold, after it" \
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>'"
+  check "and the quote, plain" \
+    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -qF '<blockquote type=\"cite\"><p>Pozdrav</p></blockquote>'"
   check "⌘⇧X struck it through, not opening Spammers" \
     bash -c "! (tail -n +$log_start '$log' | grep -q 'showed drawer spammers')"
   check "and its text part has them as text" \

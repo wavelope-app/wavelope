@@ -1,13 +1,14 @@
-//! Writing: a new message on a page of its own, under Writings (its drawers, Sent and Drafts,
-//! along the bottom), its language following the recipient, its last misspelled word found with
-//! ⌘S and ignored, closed as a draft (its envelope flying to the Drafts drawer, the page landing
-//! on the drafts' list); going on with the draft, written as rich text (a list, bold), sent back
-//! to Drafts' list; Writings' drawers over the drafts, ⌫ deleting a draft for good (nothing
-//! flies: it goes nowhere) and ⌘Z bringing it back; a message being written discarded, deleted
-//! for good too. Bcc, hidden till
-//! asked for, shown with ⌥⌘B (`copies` has the rest). The keyboard switched to the message's
-//! language and back, typing through macOS's text system, and leaving a field (a blur, which gpui
-//! sends only to an active window: this one never is), are the VM's.
+//! Writing: a new message on a page of its own, under Writings (no drawers while it's written:
+//! the band at its sheet's foot), its language following the recipient, its last misspelled
+//! word found with ⌘S and ignored, closed as a draft (its envelope flying to the Drafts drawer,
+//! the page landing on the drafts' list); going on with the draft, written as rich text (a list,
+//! bold), sent back to Drafts' list; the band's buttons and menus, and the band staying at the
+//! page's bottom while the sheet runs past it, in light and dark; Writings' drawers over the
+//! drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z bringing it back;
+//! a message being written discarded, deleted for good too. Bcc, hidden till asked for, shown
+//! with ⌥⌘B (`copies` has the rest). The keyboard switched to the message's language and back,
+//! typing through macOS's text system, and leaving a field (a blur, which gpui sends only to an
+//! active window: this one never is), are the VM's.
 
 use std::time::Duration;
 
@@ -34,12 +35,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     let writings = ui.log_since("open tab: writings");
     ui.check("under Writings, its tab open", writings)?;
-    let drawers = ui.at_since("drawer sent").is_some() && ui.at_since("drawer drafts").is_some();
-    ui.check(
-        "Writings' drawers along the bottom: Sent and Drafts",
-        drawers,
-    )?;
-    ui.equals("neither pulled out", ui.pulled_out().as_str(), "none")?;
+    let drawers = ui.at_since("drawer sent").is_some() || ui.at_since("drawer drafts").is_some();
+    ui.check("no drawers along the bottom while it's written", !drawers)?;
+    let band = ui.at_since("band").is_some();
+    ui.check("the band at its sheet's foot", band)?;
     ui.log_mark();
     ui.type_text("peter@horvath.sk");
     let slovak = ui.log_since("compose language: sk_SK");
@@ -167,6 +166,55 @@ pub fn run(ui: &mut Ui) -> Checked {
         !spammers,
     )?;
     ui.shot("written-rich");
+
+    ui.step(
+        "The band's buttons: a heading from its menu, bold, a quote, the language from its menu",
+    );
+    ui.key("enter");
+    ui.type_text("Nákup");
+    ui.log_mark();
+    ui.click(ui.at("band heading").expect("the heading's button drawn"));
+    let opened = ui.log_since("band menu: heading");
+    ui.check("a click on the heading's button opens its menu", opened)?;
+    ui.wait(ms(100));
+    ui.shot("band-heading-menu");
+    ui.log_mark();
+    ui.click(ui.at("band menu h2").expect("Heading 2 in its menu"));
+    let h2 = ui.log_since("format: Heading(2)");
+    ui.check("Heading 2 there makes the paragraph one", h2)?;
+    let closed = ui.log_since("band menu closed");
+    ui.check("and closes the menu", closed)?;
+    // The keyboard stayed in the text.
+    ui.key("enter");
+    ui.type_text("Teším sa");
+    ui.key("alt-shift-left");
+    ui.log_mark();
+    ui.click(ui.at("band bold").expect("Bold drawn"));
+    let bold = ui.log_since("format: Bold");
+    ui.check("Bold bolds the word selected", bold)?;
+    ui.click(ui.at("band quote").expect("Quote drawn"));
+    let quote = ui.log_since("format: Quote");
+    ui.check("Quote puts its paragraph in a quote", quote)?;
+    ui.click(ui.at("band heading").expect("the heading's button drawn"));
+    ui.key_logs(
+        "escape",
+        "Escape with a menu open closes the menu",
+        "band menu closed",
+    )?;
+    let closed = ui.log_since("closed compose");
+    ui.check("not the message", !closed)?;
+    ui.log_mark();
+    ui.click(ui.at("band language").expect("the language drawn"));
+    let opened = ui.log_since("band menu: language");
+    ui.check("a click on the language opens its menu", opened)?;
+    ui.wait(ms(100));
+    ui.shot("band-language-menu");
+    ui.click(ui.at("band menu EN").expect("EN in its menu"));
+    let english = ui.log_since("compose language: en_US");
+    ui.check("EN there switches it to English", english)?;
+    ui.key_logs("cmd-l", "⌘L back to Slovak", "compose language: sk_SK")?;
+    ui.wait(ms(300));
+    ui.shot("band");
     let drafts: i64 = ui
         .sql(&format!(
             "select count(*) from {MAIL} where mailbox = 'drafts'"
@@ -186,6 +234,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check(
         "and what's bold, after it",
         html.contains("</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>"),
+    )?;
+    let banded = html
+        .contains("<h2>Nákup</h2><blockquote type=\"cite\"><p>Teším <b>sa</b></p></blockquote>");
+    if !banded {
+        println!("    {html}");
+    }
+    ui.check(
+        "and what the band's buttons did: a heading, a quote, bold",
+        banded,
     )?;
     let body = ui.sql(&format!("select body from emails where id = {silvester}"));
     let text: Vec<&str> = body.lines().take(4).collect();
@@ -308,6 +365,44 @@ pub fn run(ui: &mut Ui) -> Checked {
         "what's typed after it goes on in the subject, saved too",
         saved == first,
     )?;
+    // A text taller than the page: the band stays at the page's bottom while the sheet runs past
+    // it, and comes to rest at its foot.
+    let (width, height) = (ui.width(), ui.height());
+    ui.log_mark();
+    ui.key("tab");
+    for line in 1..=24 {
+        ui.type_text(&format!("Riadok {line}"));
+        ui.key("enter");
+    }
+    ui.wait(ms(200));
+    let stuck = ui.log_since("compose band stuck");
+    ui.check("the band sticks at the page's bottom", stuck)?;
+    let band = ui.at("band");
+    ui.check(
+        "where it's drawn, over the text",
+        band.is_some_and(|(_, y)| y > height - 60 && y < height),
+    )?;
+    ui.shot("band-stuck");
+    ui.log_mark();
+    ui.scroll((width / 2, height / 2), 400, 6, 30);
+    let still = ui.positions_since("band").is_empty() && !ui.log_since("compose band at rest");
+    ui.check("scrolled up, it doesn't move", still)?;
+    ui.scroll((width / 2, height / 2), -800, 8, 30);
+    let rest = ui.log_since("compose band at rest");
+    ui.check("scrolled to the sheet's end, it rests at its foot", rest)?;
+    let band = ui.at("band");
+    ui.check(
+        "above the page's bottom, under the signature",
+        band.is_some_and(|(_, y)| y < height - 100),
+    )?;
+    ui.shot("band-at-rest");
+    // In dark, from the ⋮ menu (⌘0 while writing), and back to light.
+    ui.key_logs("cmd-0 j j", "⌘0, the ⋮ menu's Dark row", "more menu: dark")?;
+    ui.key_logs("enter", "Return: dark", "appearance: dark")?;
+    ui.wait(ms(600));
+    ui.shot("band-dark");
+    ui.key_logs("cmd-0 j", "⌘0, its Light row", "more menu: light")?;
+    ui.key_logs("enter", "Return: light again", "appearance: light")?;
     let discarded: i64 = saved.parse().unwrap();
     ui.key_logs(
         "cmd-shift-backspace",

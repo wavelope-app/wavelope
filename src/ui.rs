@@ -475,15 +475,27 @@ pub fn tooltip_text(
     let text = text.into();
     move |_, cx| {
         let text = text.clone();
-        cx.new(|_| TextTooltip(text)).into()
+        cx.new(|_| TextTooltip(text, None)).into()
     }
 }
 
-struct TextTooltip(SharedString);
+/// A tooltip that says `text`, then the key that does the same, for `.tooltip(…)`.
+pub fn tooltip_with_key(
+    text: impl Into<SharedString>,
+    key: &'static str,
+) -> impl Fn(&mut gpui::Window, &mut App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| TextTooltip(text, Some(key))).into()
+    }
+}
+
+struct TextTooltip(SharedString, Option<&'static str>);
 
 impl Render for TextTooltip {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        tooltip_body(self.0.clone(), None, cx)
+        tooltip_body(self.0.clone(), self.1, cx)
     }
 }
 

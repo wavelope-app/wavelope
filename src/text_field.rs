@@ -219,22 +219,37 @@ fn menu_key(
     Some(MenuKey::Digit(digit as usize))
 }
 
-/// A formatting shortcut on the number row.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum FormatKey {
-    /// ⌘⌥1–3, and ⌘⌥0 for a paragraph again.
+/// What a rich text field's formatting does, from its keys or from a toolbar's buttons
+/// (`TextField::apply`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// ⌘B, ⌘I, ⌘⇧X, ⌘E: the selection (or what's typed next) so, or not any more.
+    Bold,
+    Italic,
+    Strike,
+    Mono,
+    /// ⌘K: the selection a link to the URL copied, or the link taken off.
+    Link,
+    /// ⌘⌥1–3 a heading (again: text), and ⌘⌥0 a paragraph of text.
     Heading(u8),
-    /// ⌘⇧7 numbered, ⌘⇧8 bulleted.
-    List { numbered: bool },
+    /// ⌘⇧7 numbered, ⌘⇧8 bulleted (again: text).
+    List {
+        numbered: bool,
+    },
+    /// ⌘⇧9: a quote, or out of one.
+    Quote,
+    /// ⌘\: bold, italic, struck through, monospaced and links taken off the selection (or off
+    /// what's typed next). A heading, a list or a quote stays.
+    Plain,
 }
 
-/// What a number-row shortcut formats. The keys go by position, as in `menu_key`. With ⌘⇧
-/// the US layout reports the shifted character (⌘& for ⌘⇧7) and Slovak the digit, and with
-/// ⌘ alone Slovak types its letters there (+ ľ š …), so all of those count.
+/// What a shortcut on the number row (or ⌘\) formats. The keys go by position, as in
+/// `menu_key`. With ⌘⇧ the US layout reports the shifted character (⌘& for ⌘⇧7) and Slovak the
+/// digit, and with ⌘ alone Slovak types its letters there (+ ľ š …), so all of those count.
 fn format_key(
     keystroke: &Keystroke,
     key_equivalents: impl IntoIterator<Item = (char, char)>,
-) -> Option<FormatKey> {
+) -> Option<Format> {
     let modifiers = &keystroke.modifiers;
     if !modifiers.platform || modifiers.control || modifiers.function {
         return None;
@@ -243,21 +258,60 @@ fn format_key(
     let (Some(key), None) = (chars.next(), chars.next()) else {
         return None;
     };
+    let us = key_equivalents
+        .into_iter()
+        .find(|&(_, local)| local == key)
+        .map(|(us, _)| us);
+    // Slovak types ň where US has \, ⌘ or not; gpui's table for it pairs ň with `, so it's
+    // taken as it is.
+    let backslash = key == '\\' || key == 'ň' || us == Some('\\');
+    if !modifiers.alt && !modifiers.shift && backslash {
+        return Some(Format::Plain);
+    }
     let position = |key: char| {
         key.to_digit(10)
             .or_else(|| ")!@#$%^&*(".find(key).map(|digit| digit as u32))
     };
-    let digit = position(key).or_else(|| {
-        key_equivalents
-            .into_iter()
-            .find(|&(_, local)| local == key)
-            .and_then(|(us, _)| position(us))
-    })?;
+    let digit = position(key).or_else(|| us.and_then(position))?;
     match (modifiers.alt, digit) {
-        (true, 0..=3) => Some(FormatKey::Heading(digit as u8)),
-        (false, 7) => Some(FormatKey::List { numbered: true }),
-        (false, 8) => Some(FormatKey::List { numbered: false }),
+        (true, 0..=3) => Some(Format::Heading(digit as u8)),
+        (false, 7) => Some(Format::List { numbered: true }),
+        (false, 8) => Some(Format::List { numbered: false }),
+        (false, 9) => Some(Format::Quote),
         _ => None,
+    }
+}
+
+/// What the selection has on, for a toolbar's buttons (`TextField::formats`): a style while all
+/// of it has it (or, with nothing selected, while what's typed next will), a paragraph's kind or
+/// a quote while every paragraph it's in is so. Each is what its key would take off again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Formats {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub mono: bool,
+    pub link: bool,
+    /// 1–3: every paragraph that heading; 0 otherwise.
+    pub heading: u8,
+    /// Every paragraph an item of a numbered list (`Some(true)`), or of a bulleted one.
+    pub list: Option<bool>,
+    pub quote: bool,
+}
+
+impl Formats {
+    pub fn has(&self, format: Format) -> bool {
+        match format {
+            Format::Bold => self.bold,
+            Format::Italic => self.italic,
+            Format::Strike => self.strike,
+            Format::Mono => self.mono,
+            Format::Link => self.link,
+            Format::Heading(level) => self.heading == level,
+            Format::List { numbered } => self.list == Some(numbered),
+            Format::Quote => self.quote,
+            Format::Plain => false,
+        }
     }
 }
 
@@ -377,6 +431,9 @@ pub struct TextField {
     /// The scroll container around a wrapping field, so it can keep the cursor visible.
     scroll_handle: Option<ScrollHandle>,
     autoscroll: bool,
+    /// How much of the scroll container's bottom something covers (compose's band, stuck
+    /// there): the cursor's kept above it.
+    bottom_room: Pixels,
 
     content_version: usize,
     misspelled: Vec<Range<usize>>,
@@ -634,6 +691,7 @@ impl TextField {
             scroll_x: px(0.),
             scroll_handle: None,
             autoscroll: false,
+            bottom_room: px(0.),
             content_version: 0,
             misspelled: Vec::new(),
             found: Vec::new(),
@@ -702,6 +760,12 @@ impl TextField {
     }
 
     /// Soft-wraps, grows with its text, and takes line breaks (for a body).
+    /// Keeps the cursor `room` above the scroll container's bottom as it scrolls to it.
+    pub fn keep_above(mut self, room: f32) -> Self {
+        self.bottom_room = px(room);
+        self
+    }
+
     pub fn multiline(self, scroll_handle: ScrollHandle) -> Self {
         let mut this = self.wrapping(scroll_handle);
         this.newlines = true;
@@ -1588,6 +1652,7 @@ impl TextField {
                 None => styles.push(style),
             }
             self.typing_styles = Some(styles);
+            cx.notify();
             return;
         }
         self.push_undo();
@@ -1639,6 +1704,10 @@ impl TextField {
             cx.propagate();
             return;
         }
+        self.link(cx);
+    }
+
+    fn link(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_range.clone();
         let on_link = if selected.is_empty() {
             self.link_around(selected.start)
@@ -1676,18 +1745,133 @@ impl TextField {
         cx.notify();
     }
 
+    /// Formats the selection (or the paragraphs it's in) as `format`'s key does: a rich text
+    /// field's keys, and a toolbar's buttons for the field (which keep the keyboard in it).
+    pub fn apply(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rich || self.read_only {
+            return;
+        }
+        crate::debug_log(format_args!("format: {format:?}"));
+        match format {
+            Format::Bold => self.toggle_style(rich::Style::Bold, cx),
+            Format::Italic => self.toggle_style(rich::Style::Italic, cx),
+            Format::Strike => self.toggle_style(rich::Style::Strike, cx),
+            Format::Mono => self.toggle_style(rich::Style::Mono, cx),
+            Format::Link => self.link(cx),
+            Format::Heading(_) | Format::List { .. } => self.format(format, window, cx),
+            Format::Quote => self.toggle_quote(window, cx),
+            Format::Plain => self.plain(cx),
+        }
+    }
+
+    /// What the selection has on (`Formats`).
+    pub fn formats(&self) -> Formats {
+        if !self.rich {
+            return Formats::default();
+        }
+        let rich = self.rich_text();
+        let range = self.selected_range.clone();
+        let styles = if range.is_empty() {
+            self.typing_styles
+                .clone()
+                .unwrap_or_else(|| rich.typing_styles(range.start))
+        } else {
+            [
+                rich::Style::Bold,
+                rich::Style::Italic,
+                rich::Style::Strike,
+                rich::Style::Mono,
+            ]
+            .into_iter()
+            .filter(|style| rich.has_style(range.clone(), style))
+            .collect()
+        };
+        let link = if range.is_empty() {
+            self.link_around(range.start).is_some()
+        } else {
+            self.spans.iter().any(|span| {
+                matches!(span.style, rich::Style::Link(_))
+                    && span.range.start < range.end
+                    && range.start < span.range.end
+            })
+        };
+        let lines = self.selected_lines();
+        let paragraphs = &rich.paragraphs[lines.start..lines.end.min(rich.paragraphs.len())];
+        let all = |kind: &dyn Fn(&Kind) -> bool| {
+            !paragraphs.is_empty() && paragraphs.iter().all(|paragraph| kind(&paragraph.kind))
+        };
+        let heading = (1..=3)
+            .find(|level| all(&|kind| *kind == Kind::Heading(*level)))
+            .unwrap_or(0);
+        let list = [true, false].into_iter().find(|numbered| {
+            all(&|kind| matches!(kind, Kind::Item { numbered: n, .. } if n == numbered))
+        });
+        Formats {
+            bold: styles.contains(&rich::Style::Bold),
+            italic: styles.contains(&rich::Style::Italic),
+            strike: styles.contains(&rich::Style::Strike),
+            mono: styles.contains(&rich::Style::Mono),
+            link,
+            heading,
+            list,
+            quote: !paragraphs.is_empty() && paragraphs.iter().all(|p| p.quote > 0),
+        }
+    }
+
+    /// ⌘⇧9: the paragraphs the selection is in a quote; all of them in one already, out of it
+    /// (a level, for a quote in a quote).
+    fn toggle_quote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lines = self.selected_lines();
+        let count = self.content.split('\n').count();
+        self.paragraphs.resize(count, Paragraph::default());
+        let all = self.paragraphs[lines.start..lines.end.min(count)]
+            .iter()
+            .all(|paragraph| paragraph.quote > 0);
+        self.change_paragraphs(lines, window, cx, |paragraph| {
+            paragraph.quote = if all {
+                paragraph.quote - 1
+            } else {
+                paragraph.quote.max(1)
+            };
+        });
+    }
+
+    /// ⌘\: the selection's bold, italic, struck through, monospaced and links taken off; with
+    /// nothing selected, what's typed next is plain.
+    fn plain(&mut self, cx: &mut Context<Self>) {
+        let range = self.selected_range.clone();
+        if range.is_empty() {
+            self.typing_styles = Some(Vec::new());
+            cx.notify();
+            return;
+        }
+        let mut plain = self.rich_text();
+        plain.unstyle(range.clone());
+        if plain.spans == self.spans {
+            return;
+        }
+        self.push_undo();
+        self.redo_stack.clear();
+        self.last_edit = None;
+        self.with_rich(|rich| rich.unstyle(range));
+        self.revision += 1;
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
     /// ⌘⌥1–3 a heading (again: text), ⌘⌥0 text, ⌘⇧7 and ⌘⇧8 a numbered or bulleted list (again:
     /// text), over the paragraphs the selection is in.
-    fn format(&mut self, key: FormatKey, window: &mut Window, cx: &mut Context<Self>) {
+    fn format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
         let lines = self.selected_lines();
-        let target = match key {
-            FormatKey::Heading(0) => Kind::Text,
-            FormatKey::Heading(level) => Kind::Heading(level),
-            FormatKey::List { numbered } => Kind::Item {
+        let target = match format {
+            Format::Heading(0) => Kind::Text,
+            Format::Heading(level) => Kind::Heading(level),
+            Format::List { numbered } => Kind::Item {
                 depth: 0,
                 numbered,
                 continued: false,
             },
+            _ => return,
         };
         let same = |kind: &Kind| match (kind, &target) {
             (Kind::Item { numbered: a, .. }, Kind::Item { numbered: b, .. }) => a == b,
@@ -2103,10 +2287,10 @@ impl TextField {
         if self.spelling_menu_word().is_none() {
             if self.rich
                 && !self.read_only
-                && let Some(key) = format_key(&event.keystroke, key_equivalents)
+                && let Some(format) = format_key(&event.keystroke, key_equivalents)
             {
                 cx.stop_propagation();
-                self.format(key, window, cx);
+                self.apply(format, window, cx);
             }
             return;
         }
@@ -3868,6 +4052,7 @@ impl Element for TextFieldElement {
             .autoscroll
             .then(|| field.scroll_handle.clone())
             .flatten();
+        let bottom_room = field.bottom_room;
         self.field.update(cx, |field, _| {
             field.scroll_x = scroll_x;
             field.autoscroll = false;
@@ -3879,8 +4064,9 @@ impl Element for TextFieldElement {
             let top = layout.text_origin.y + cursor_position.y;
             let bottom = top + row_height;
             let mut offset = scroll_handle.offset();
-            if bottom > viewport.bottom() {
-                offset.y -= bottom - viewport.bottom();
+            let shown_bottom = viewport.bottom() - bottom_room;
+            if bottom > shown_bottom {
+                offset.y -= bottom - shown_bottom;
             } else if top < viewport.top() {
                 offset.y += viewport.top() - top;
             }
@@ -4384,23 +4570,33 @@ mod tests {
     #[test]
     fn formatting_keys_on_the_number_row_work_on_any_layout() {
         let key = |source: &'static str, slovak: bool| {
-            // What the US 1, 7, 8 and 0 keys type on the Slovak layout, and Shift + 7.
-            let pairs = [('1', '+'), ('7', 'ý'), ('8', 'á'), ('0', 'é'), ('&', '7')];
+            // gpui's table for Slovak: what the US 1, 7, 8, 9 and 0 keys type there, Shift + 7
+            // and 9, and ň paired with ` (macOS types it where \ is).
+            let pairs = [
+                ('1', '+'),
+                ('7', 'ý'),
+                ('8', 'á'),
+                ('9', 'í'),
+                ('0', 'é'),
+                ('`', 'ň'),
+                ('&', '7'),
+                ('(', '9'),
+            ];
             format_key(
                 &Keystroke::parse(source).unwrap(),
                 pairs.into_iter().filter(|_| slovak),
             )
         };
-        let numbered = Some(FormatKey::List { numbered: true });
-        let bulleted = Some(FormatKey::List { numbered: false });
+        let numbered = Some(Format::List { numbered: true });
+        let bulleted = Some(Format::List { numbered: false });
         // US: ⌘⌥1 is reported as cmd-alt-1, ⌘⇧7 as cmd-& and ⌘⇧8 as cmd-*.
-        assert_eq!(key("cmd-alt-1", false), Some(FormatKey::Heading(1)));
-        assert_eq!(key("cmd-alt-0", false), Some(FormatKey::Heading(0)));
+        assert_eq!(key("cmd-alt-1", false), Some(Format::Heading(1)));
+        assert_eq!(key("cmd-alt-0", false), Some(Format::Heading(0)));
         assert_eq!(key("cmd-&", false), numbered);
         assert_eq!(key("cmd-*", false), bulleted);
         // Slovak: ⌘⌥1 as cmd-alt-+, ⌘⇧7 as cmd-7, and ⌘7 alone as cmd-ý.
-        assert_eq!(key("cmd-alt-+", true), Some(FormatKey::Heading(1)));
-        assert_eq!(key("cmd-alt-é", true), Some(FormatKey::Heading(0)));
+        assert_eq!(key("cmd-alt-+", true), Some(Format::Heading(1)));
+        assert_eq!(key("cmd-alt-é", true), Some(Format::Heading(0)));
         assert_eq!(key("cmd-7", true), numbered);
         assert_eq!(key("cmd-á", true), bulleted);
         // Other numbers and modifiers aren't formatting.
@@ -4409,6 +4605,12 @@ mod tests {
         assert_eq!(key("alt-1", false), None);
         assert_eq!(key("ctrl-alt-1", false), None);
         assert_eq!(key("cmd-b", false), None);
+        // ⌘⇧9 a quote: cmd-( on US, cmd-9 on Slovak. ⌘\ plain text, ⌘ň on Slovak; not with ⇧.
+        assert_eq!(key("cmd-(", false), Some(Format::Quote));
+        assert_eq!(key("cmd-9", true), Some(Format::Quote));
+        assert_eq!(key("cmd-\\", false), Some(Format::Plain));
+        assert_eq!(key("cmd-ň", true), Some(Format::Plain));
+        assert_eq!(key("cmd-shift-\\", false), None);
     }
 
     #[test]

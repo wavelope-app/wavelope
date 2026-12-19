@@ -8,8 +8,8 @@
 //! later (`a`, `s`, `d`; on a newsletter, they move it into them, as into the Inbox's). They're
 //! over every page of their tab's with mail, so a message goes into one from there
 //! (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's), and a
-//! message's page from any of them; Writings' over a message being written on a page of its own;
-//! not while a reply's being written at the bottom of a thread. Contacts' are its groups,
+//! message's page from any of them; not while a message's being written, on a page of its own or
+//! at the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
 //! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's
 //! is, a shield and its key (`x`): over the index and a contact's page. A message opened from a
 //! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a
@@ -258,15 +258,16 @@ impl Root {
     }
 
     /// The tab whose drawers show along the bottom of the page: over every list and every
-    /// message (`drawers_over_mail`), Writings' over a message being written on a page of its
-    /// own, Contacts' over its index (its search too); but not while a reply's being written at
-    /// the bottom of a thread: the keys go to the reply then, not the mail.
+    /// message (`drawers_over_mail`), Contacts' over its index (its search too); but not while a
+    /// message's being written, on a page of its own or at the bottom of a thread: the keys go to
+    /// it then, not the mail, and its band is along the page's bottom. Writings' come up for its
+    /// envelope as it flies (a `Visit`), as any drawer the page doesn't show does.
     pub(super) fn drawers_shown(&self, cx: &App) -> Option<Tab> {
         match &self.page {
             Page::List => self.drawers_over_mail(cx),
             Page::Email(view) if view.read(cx).writing_reply() => None,
             Page::Email(_) => self.drawers_over_mail(cx),
-            Page::Compose { .. } => Some(Tab::Writings),
+            Page::Compose { .. } => None,
             Page::Contacts => Some(Tab::Contacts),
             Page::Settings(_) | Page::EditContact { .. } => None,
         }

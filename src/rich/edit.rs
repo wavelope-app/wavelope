@@ -189,6 +189,36 @@ impl Rich {
         self.normalize();
     }
 
+    /// Takes bold, italic, struck through, monospaced and links off `range` (⌘\): a link goes
+    /// whole, as ⌘K takes it off. Images stay.
+    pub fn unstyle(&mut self, range: Range<usize>) {
+        let mut spans = Vec::new();
+        for span in self.spans.drain(..) {
+            let overlaps = span.range.start < range.end && range.start < span.range.end;
+            if !overlaps || matches!(span.style, Style::Image(_)) {
+                spans.push(span);
+                continue;
+            }
+            if matches!(span.style, Style::Link(_)) {
+                continue;
+            }
+            if span.range.start < range.start {
+                spans.push(Span {
+                    range: span.range.start..range.start,
+                    style: span.style.clone(),
+                });
+            }
+            if range.end < span.range.end {
+                spans.push(Span {
+                    range: range.end..span.range.end,
+                    style: span.style,
+                });
+            }
+        }
+        self.spans = spans;
+        self.normalize();
+    }
+
     /// A URL just typed, before `offset` (`https://…`, `http://…`, `www.…`), made a link, if it
     /// isn't one yet. Returns whether it made one.
     pub fn link_url_before(&mut self, offset: usize) -> bool {
@@ -477,5 +507,22 @@ mod tests {
             styled(&rich, &Style::Link("https://a.example".into())),
             ["link"]
         );
+    }
+    #[test]
+    fn plain_text_takes_the_styles_off_the_selection_and_a_link_whole() {
+        let mut rich = Rich::plain("bold and a link and a picture");
+        rich.toggle_style(0..8, Style::Bold);
+        rich.toggle_style(9..15, Style::Italic);
+        rich.toggle_style(11..15, Style::Link("https://a.example".into()));
+        rich.toggle_style(
+            22..29,
+            Style::Image(crate::rich::Picture::at("https://a.example/a.png")),
+        );
+        rich.unstyle(5..13);
+        assert_eq!(styled(&rich, &Style::Bold), ["bold "]);
+        assert_eq!(styled(&rich, &Style::Italic), ["nk"]);
+        assert!(styled(&rich, &Style::Link("https://a.example".into())).is_empty());
+        rich.unstyle(0..29);
+        assert_eq!(rich.spans.len(), 1, "the picture stays");
     }
 }
