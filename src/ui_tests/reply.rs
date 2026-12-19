@@ -1,9 +1,10 @@
 //! A reply at the bottom of a thread: in Slovak for a .sk address, with its signature, saved as
-//! it's written, its quote shown and hidden with ⌃Q, sent in its place (nothing flying, the page not
-//! jumping, then gliding to it); `a` on my reply archiving the whole thread, going on, and ⌘Z; l and
-//! h from page to page, m; the sent reply in its thread in Sent, the mouse over it and a click
-//! making it the current one. The keyboard switched to Slovak and back, typing through macOS's text
-//! system and the Slovak number row are the VM's.
+//! it's written, its quote shown under the signature (↓ into it, ↑ back) and hidden with ⌃Q,
+//! sent in its place, the signature above the quote (nothing flying, the page not jumping, then
+//! gliding to it); `a` on my reply archiving the whole thread, going on, and ⌘Z; l and h from
+//! page to page, m; the sent reply in its thread in Sent, the mouse over it and a click making it
+//! the current one. The keyboard switched to Slovak and back, typing through macOS's text system
+//! and the Slovak number row are the VM's.
 
 use std::time::Duration;
 
@@ -89,11 +90,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs(
         "ctrl-q",
-        "⌃Q shows it, in the reply's text",
+        "⌃Q shows it, under the signature, as it's sent",
         "compose quote: shown",
     )?;
     ui.wait(ms(300));
     ui.shot("reply-quote");
+    // A field of its own: ↓ from the text's last line goes into it, ↑ from its first back.
+    ui.key_logs(
+        "down down",
+        "↓ from the text's last line goes into the quote",
+        "compose quote: cursor in it",
+    )?;
+    ui.key("up");
+    ui.type_text("Teším sa.");
     ui.key_logs("ctrl-q", "⌃Q again hides it", "compose quote: hidden")?;
     let reply_at = ui.at("reply in its thread");
     ui.check("the reply's place is on the page", reply_at.is_some())?;
@@ -126,14 +135,25 @@ pub fn run(ui: &mut Ui) -> Checked {
     let mailbox = ui.mailbox_of(reply);
     ui.equals("it's in Sent", mailbox.as_str(), "sent")?;
     let text = body(ui);
-    let signature: Vec<&str> = text.lines().rev().take(2).collect();
+    let lines: Vec<&str> = text.lines().collect();
     ui.equals(
-        "with the Slovak signature",
-        signature,
-        vec!["Ja", "S pozdravom"],
+        "with what's written (↑ out of the quote went back to it), the Slovak signature under it",
+        lines.get(..7).unwrap_or_default(),
+        [
+            "Ďakujeme, prídeme radi!",
+            "Teším sa.",
+            "",
+            "-- ",
+            "S pozdravom",
+            "Ja",
+            "",
+        ]
+        .as_slice(),
     )?;
-    let quoted = text.lines().any(|line| line.starts_with("> Ahoj,"));
-    ui.check("and the quote of Jana's message", quoted)?;
+    let quoted = (lines.get(7))
+        .is_some_and(|line| line.starts_with("On ") && line.ends_with("wrote:"))
+        && lines.iter().any(|line| line.starts_with("> Ahoj,"));
+    ui.check("and the quote of Jana's message under that", quoted)?;
     let thread = ui.log_since(&format!("showed thread of email {dinner}: 2 messages"));
     ui.check(
         "the reply is in the thread of Jana's message, which shows it under hers",

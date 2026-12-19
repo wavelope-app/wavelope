@@ -16,12 +16,12 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, App, Bounds, ClickEvent, ColorSpace, Context, Element, ElementId,
-    Focusable, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, canvas,
-    deferred, div, fill, linear_color_stop, linear_gradient, point, prelude::*, px, size, svg,
+    GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
+    Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, canvas, deferred, div, fill,
+    linear_color_stop, linear_gradient, point, prelude::*, px, size, svg,
 };
 
-use super::{ComposeView, Field};
+use super::ComposeView;
 use crate::debug_log;
 use crate::email_view::SHEET_PADDING;
 use crate::layout;
@@ -154,9 +154,13 @@ impl ComposeView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // The formatting's live with the cursor in the text.
-        let writing = self.body.focus_handle(cx).is_focused(window);
-        let formats = self.body.read(cx).formats();
+        // The formatting's live with the cursor in the text (or in a reply's quote, shown).
+        let in_use = self.text_in_use(window, cx);
+        let writing = in_use.is_some();
+        let formats = in_use
+            .unwrap_or_else(|| self.body.clone())
+            .read(cx)
+            .formats();
         let send = ui::key_button("send", "Send", "⌘↩", ButtonKind::Primary, theme)
             .ml(px(12.))
             .relative()
@@ -500,11 +504,12 @@ impl ComposeView {
         }
     }
 
-    /// The text formatted from the band, the cursor staying in it.
+    /// The text formatted from the band (or a reply's quote, shown), the cursor staying in it.
     fn apply_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
-        self.body
+        let field = self.text_in_use(window, cx);
+        field
+            .unwrap_or_else(|| self.body.clone())
             .update(cx, |field, cx| field.apply(format, window, cx));
-        self.last_field = Field::Body;
     }
 
     /// A language picked (the band's menu, ⌘L): it stays, and new messages start in it.

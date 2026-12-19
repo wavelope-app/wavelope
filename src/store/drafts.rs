@@ -279,11 +279,15 @@ impl Store {
             if references.contains(['\r', '\n', '\0']) {
                 bail!("invalid reply headers");
             }
-            // Written as rich text, it goes as HTML too (our subset), and its text from that.
+            // Written as rich text, it goes as HTML too (our subset), and its text from that. A
+            // reply's signature goes above its quote.
             let rich = email.rich.as_deref().and_then(Rich::from_json);
             let (body, html, rich) = match rich {
                 Some(rich) => {
-                    let rich = rich.with_signature(signature);
+                    let rich = match email.in_reply_to {
+                        Some(_) => rich.with_signature_above_quote(signature),
+                        None => rich.with_signature(signature),
+                    };
                     (
                         rich.to_text(),
                         Some(rich.to_html_document()),

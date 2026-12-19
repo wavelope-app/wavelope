@@ -536,6 +536,25 @@ impl Rich {
         rich
     }
 
+    /// What's sent of a reply: what's written, `signature` under it (`with_signature`), then the
+    /// quote at its end (`split_reply_quote`, from "On …, … wrote:"), a blank line apart. With
+    /// no such quote, as `with_signature`.
+    pub fn with_signature_above_quote(&self, signature: &str) -> Rich {
+        let Some((written, quote)) = self.split_reply_quote() else {
+            return self.with_signature(signature);
+        };
+        // All quote, nothing written: a paragraph to start from (`slice` gives none).
+        let written = if written.paragraphs.is_empty() {
+            Rich::plain("")
+        } else {
+            written
+        };
+        let mut rich = written.with_signature(signature);
+        rich.append(&Rich::plain(""));
+        rich.append(&quote.with_signature(""));
+        rich
+    }
+
     /// The line a list shows for it, up to `limit` characters: its text, without quotes (and the
     /// line before one that says who wrote it), the signature, images and a table's tabs.
     pub fn preview(&self, limit: usize) -> String {
@@ -1449,6 +1468,36 @@ mod tests {
              > Ahoj,\n>\n> ako?"
         );
         assert_eq!(joined.split_reply_quote().unwrap().1, quote);
+        // Sent: the signature above the quote, which is still the end's, to hide when it's read
+        // (the signature shown).
+        let sent = joined.with_signature_above_quote("S pozdravom\nJa");
+        assert_eq!(
+            sent.to_text(),
+            "Dobre.\n\n-- \nS pozdravom\nJa\n\nOn Friday, Jana <jana@example.sk> wrote:\n\
+             > Ahoj,\n>\n> ako?"
+        );
+        assert_eq!(
+            sent.without_end_quote().unwrap().text,
+            "Dobre.\n\n-- \nS pozdravom\nJa"
+        );
+        // Nothing written: the signature, then the quote. No signature: as before.
+        let sent = reply.with_signature_above_quote("Ja");
+        assert!(
+            sent.to_text().ends_with(
+                "\n-- \nJa\n\nOn Friday, Jana <jana@example.sk> wrote:\n> Ahoj,\n>\n> ako?"
+            ),
+            "{}",
+            sent.to_text()
+        );
+        assert_eq!(
+            joined.with_signature_above_quote("").to_text(),
+            joined.to_text()
+        );
+        // No quote: at the end.
+        assert_eq!(
+            Rich::plain("Hi\n").with_signature_above_quote("Ja").text,
+            "Hi\n\n-- \nJa"
+        );
         // All of it deleted but the quote: no line is added before it.
         let (empty, _) = quote.split_reply_quote().unwrap();
         assert_eq!(empty.with_quote(&quote), quote);

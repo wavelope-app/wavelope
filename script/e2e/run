@@ -687,7 +687,7 @@ scenario_reply() {
     bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
   log_mark
   key $KEY_Q ctrl
-  check "⌃Q shows it, in the reply's text" wait_for 3 log_since "compose quote: shown"
+  check "⌃Q shows it, under the signature" wait_for 3 log_since "compose quote: shown"
   sleep 0.3
   shot 07a-reply-quote
   key $KEY_Q ctrl
@@ -708,9 +708,9 @@ scenario_reply() {
       (( ${sent_at#*,} - ${reply_at#*,} <= 6 && ${reply_at#*,} - ${sent_at#*,} <= 6 )) ||
       { echo '    reply at $reply_at, sent at $sent_at'; exit 1; }"
   check "it's in Sent" equals "$(mailbox_of "$reply")" sent
-  check "with the Slovak signature" \
-    bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | tail -2 | tr '\n' '|' | grep -q '^S pozdravom|Ja|$'"
-  check "and the quote of Jana's message" \
+  check "with the Slovak signature, under what's written" \
+    bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | head -7 | tr '\n' '|' | grep -q '^Ďakujeme, prídeme radi!||-- |S pozdravom|Ja||On '"
+  check "and the quote of Jana's message under it" \
     bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"
   check "the keyboard is back to the one before: U.S." wait_for 3 keyboard_is en
   check "the reply is in the thread of Jana's message, which shows it under hers" \

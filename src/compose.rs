@@ -489,11 +489,13 @@ pub struct ComposeView {
     bcc: Entity<TextField>,
     subject: Entity<TextField>,
     body: Entity<TextField>,
-    /// A reply's quote at the end (with "On …, … wrote:"), kept out of the text while it's
-    /// hidden, as it starts (`Rich::split_reply_quote`); the draft has it after the text.
+    /// A reply's quote at the end (with "On …, … wrote:"), kept out of the text
+    /// (`Rich::split_reply_quote`), hidden as it starts; the draft has it after the text, and
+    /// what's sent after the signature.
     quote: Option<Rich>,
-    /// The quote was asked for (⌃Q): it's in the text, to edit, until it's hidden again.
-    quote_shown: bool,
+    /// The quote asked for (⌃Q): under the signature, as it's sent, in a field of its own to
+    /// edit, until it's hidden again.
+    quote_field: Option<(Entity<TextField>, Subscription)>,
     language: Language,
     /// Picked by hand (or the draft's): no longer follows the recipient.
     language_fixed: bool,
@@ -670,6 +672,8 @@ impl ComposeView {
                     TextFieldEvent::ExitDown => {
                         if let Some(below) = this.step_shown(field, true, cx) {
                             this.focus_field(below, false, window, cx)
+                        } else if field == Field::Body {
+                            this.focus_quote(window, cx);
                         }
                     }
                     TextFieldEvent::ExitUp => {
@@ -714,7 +718,7 @@ impl ComposeView {
             subject,
             body,
             quote,
-            quote_shown: false,
+            quote_field: None,
             language,
             language_fixed: start.language_fixed,
             error: None,
@@ -1416,8 +1420,10 @@ impl ComposeView {
     /// What's written, the addresses as a message's header has them.
     fn draft(&self, cx: &App) -> Draft {
         let written = self.body.read(cx).rich_text();
-        let body = match &self.quote {
-            Some(quote) => written.with_quote(quote),
+        let shown = (self.quote_field.as_ref()).map(|(field, _)| field.read(cx).rich_text());
+        let quote = (self.quote.clone().or(shown)).filter(|quote| !quote.is_blank());
+        let body = match quote {
+            Some(quote) => written.with_quote(&quote),
             None => written,
         };
         let header = |field: Field| address::header_list(&self.recipients(field, cx));
@@ -1907,8 +1913,8 @@ impl ComposeView {
             .collect()
     }
 
-    /// The sheet: the addresses and the subject, the text, the signature under it, and the band
-    /// at its foot.
+    /// The sheet: the addresses and the subject, the text, the signature under it, a reply's
+    /// quote under that (or the button that shows it), and the band at its foot.
     fn render_sheet(
         &self,
         theme: &Theme,
@@ -1976,7 +1982,6 @@ impl ComposeView {
                     .line_height(px(BODY_LINE_HEIGHT))
                     .child(self.body.clone()),
             )
-            .children(self.render_quote_button(theme, cx))
             .child(
                 div()
                     .mt(px(18.))
@@ -1998,28 +2003,48 @@ impl ComposeView {
                         )
                     }),
             )
+            // A reply's quote under the signature, as it's sent.
+            .children(self.quote_field.as_ref().map(|(field, _)| {
+                div()
+                    .mt(px(BODY_LINE_HEIGHT))
+                    .text_size(px(BODY_SIZE))
+                    .line_height(px(BODY_LINE_HEIGHT))
+                    .child(field.clone())
+            }))
+            .children(self.render_quote_button(theme, cx))
             .child(self.render_band(theme, window, cx))
             .into_any_element()
     }
 
-    /// ⌃Q: a reply's quote, hidden, put back in the text (to edit), or taken out of it again
-    /// (what's at its end, as `Rich::reply_quote` finds it). The text's undo starts over.
-    fn toggle_quote(&mut self, _: &ToggleReplyQuote, _: &mut Window, cx: &mut Context<Self>) {
+    /// ⌃Q: a reply's quote, hidden, shown under the signature in a field of its own (to edit),
+    /// or hidden again, as it was left. The cursor stays where it is, or goes back to the text.
+    fn toggle_quote(&mut self, _: &ToggleReplyQuote, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(quote) = self.quote.take() {
-            self.body.update(cx, |field, cx| {
-                let cursor = field.selection().end;
-                field.set_rich(&field.rich_text().with_quote(&quote), cursor, cx);
+            let scroll = self.scroll.clone();
+            let field = cx.new(|cx| {
+                // Someone else's words, not spellchecked; the cursor kept above the band.
+                let mut field = TextField::new("", window, cx)
+                    .multiline(scroll)
+                    .rich()
+                    .keep_above(band::HEIGHT);
+                field.set_rich(&quote, 0, cx);
+                field
             });
-            self.quote_shown = true;
+            let subscription =
+                cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
+                    TextFieldEvent::Changed => this.edited(cx),
+                    TextFieldEvent::ExitUp => this.focus_field(Field::Body, true, window, cx),
+                    _ => {}
+                });
+            self.quote_field = Some((field, subscription));
             debug_log(format_args!("compose quote: shown"));
-        } else if self.quote_shown {
-            self.quote = self.body.update(cx, |field, cx| {
-                let (written, quote) = field.rich_text().split_reply_quote()?;
-                let cursor = field.selection().end.min(written.text.len());
-                field.set_rich(&written, cursor, cx);
-                Some(quote)
-            });
-            self.quote_shown = false;
+        } else if let Some((field, _)) = self.quote_field.take() {
+            let had_keyboard = field.focus_handle(cx).is_focused(window);
+            let quote = field.read(cx).rich_text();
+            self.quote = (!quote.is_blank()).then_some(quote);
+            if had_keyboard {
+                self.focus_field(Field::Body, true, window, cx);
+            }
             if self.quote.is_some() {
                 debug_log(format_args!("compose quote: hidden"));
             }
@@ -2027,13 +2052,35 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// Under a reply's text, the box that shows its quote, and hides it again (⌃Q), as a
-    /// message's does while it's read.
+    /// ↓ on the text's last line, with the quote shown: its start.
+    fn focus_quote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((field, _)) = &self.quote_field else {
+            return;
+        };
+        let field = field.clone();
+        self.finish_typing(self.last_field, window, cx);
+        window.focus(&field.focus_handle(cx), cx);
+        field.update(cx, |field, cx| field.move_cursor_to(false, window, cx));
+        debug_log(format_args!("compose quote: cursor in it"));
+    }
+
+    /// The text the cursor's in: what's written, or a reply's quote shown under the signature.
+    fn text_in_use(&self, window: &Window, cx: &App) -> Option<Entity<TextField>> {
+        let quote = self.quote_field.as_ref().map(|(field, _)| field);
+        [Some(&self.body), quote]
+            .into_iter()
+            .flatten()
+            .find(|field| field.focus_handle(cx).is_focused(window))
+            .cloned()
+    }
+
+    /// Under a reply's signature (and its quote, when it's shown), the box that shows the quote
+    /// and hides it again (⌃Q), as a message's does while it's read.
     fn render_quote_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let label = match (&self.quote, self.quote_shown) {
+        let label = match (&self.quote, &self.quote_field) {
             (Some(_), _) => "Reveal quoted text",
-            (None, true) => "Hide quoted text",
-            (None, false) => return None,
+            (None, Some(_)) => "Hide quoted text",
+            (None, None) => return None,
         };
         let button = email_view::footer_button(("compose-quote", 0), label, "⌃Q", theme)
             // The keyboard stays where it is (the sheet would take a click to the text's end).
@@ -2082,9 +2129,7 @@ impl Render for ComposeView {
             }
         }
         // The heading's menu is the text's: it goes with the cursor.
-        if self.band_menu == Some(BandMenu::Heading)
-            && !self.body.focus_handle(cx).is_focused(window)
-        {
+        if self.band_menu == Some(BandMenu::Heading) && self.text_in_use(window, cx).is_none() {
             self.band_menu = None;
         }
         let shaken = self.shaken(window, cx);
