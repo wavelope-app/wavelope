@@ -24,10 +24,16 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ### Keeping everything on the server
 
-- [ ] Decide what [remote-sync.md](remote-sync.md) leaves to the operator: blocked senders and spammers kept here or in groups with rules on the server, `⇧N` on a new sender (a card makes them known), deleting a card as an approved contact goes back to New senders, and asking before the first sync writes to the address book.
-- [ ] Check on Fastmail, on an account of its own, what remote-sync.md lists (a token with Contacts access, a card's keywords, groups and photo kept, the rule on a group's members, a second address book, custom keywords on mail). Then build it.
+- [ ] Decide what [remote-sync.md](remote-sync.md) leaves to the operator: the cards layer (now, later or never), blocked senders and spammers filed on the server (groups and rules, which make them contacts) or when Waterway runs, and with cards `⇧N` on a new sender and cards made or deleted elsewhere; the records' JSON readable or gzipped.
+- [ ] Check on Fastmail, on an account of its own, what remote-sync.md lists: the Waterway mailbox shown or hidden (web, iPhone, Apple Mail), a record kept as written and out of rules and search, the picture's blob reused, custom keywords on mail; for cards, a token with Contacts access, groups and the rule on a group's members, a second address book. Then build the records, and the cards if wanted.
 
 ## Done
+
+### 2026-12-19 — remote-sync.md around a mailbox of records (main)
+
+- [x] Asked: rewrite [remote-sync.md](remote-sync.md) around the operator's idea, a mailbox of Waterway's own as a database, messages in it carrying JSON, to sync contacts as Waterway wants and the rest too. Rewritten (0915cc1): a message for each record (a contact with anything mail can't give again, signatures, language rules, words, settings, the Trash's dates, tombstones), with an `X-Waterway-Record` header and a JSON attachment, a contact's picture beside it; replaced as a draft's revisions are, the later `updated` winning between two Macs; recognised by the header as it's read, wherever another app moves it; deleted only by a tombstone, never by a record going missing; read before the mail on a first sync. Keywords keep where a thread was. Fastmail's contacts became an optional layer written from the records, for what only cards do (a rule filing News while the Mac is off, the allow list, the phone's suggestions). The README's sync section points to it as such.
+- [x] Tested against the local Stalwart 1.2.4 (as test@example.com, a mailbox of its own made and destroyed): an unsubscribed mailbox stays so; a record's header read back as written and its JSON byte for byte, a thread of its own; revision 2 written and revision 1 destroyed in one `Email/set`, `Email/changes` showing revision 2 alone; moved to the Inbox as another app might. Stalwart doesn't search custom headers (`Email/query` by the header found nothing a minute on), nor a word only in the JSON, while the message's text was found at once: records are recognised as they're read, not by a query. Nothing tried against Fastmail.
+- [x] Checks: documentation only; formatting and both Clippy runs clean.
 
 ### 2026-12-19 — Findings on keeping contacts and the rest on the server (main)
 
