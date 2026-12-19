@@ -4,7 +4,9 @@
 //! a tooltip instead); their name and address to select and copy, the switch for where their mail
 //! goes, Edit opening the editor on their page, their picture their page; staying while the mouse
 //! goes onto it, going once it has left both, with a key, with a click beside it, or with another
-//! page (and not showing over it: a click on her name before it has shown).
+//! page (and not showing over it: a click on her name before it has shown); a name drawn under the
+//! mouse at rest (a message come in) showing none till the mouse moves. A window behind another
+//! app's showing none is the VM's: off screen, the window is never in front.
 
 use std::time::Duration;
 
@@ -464,5 +466,40 @@ pub fn run(ui: &mut Ui) -> Checked {
     let page = ui.log_since(&format!("showed contact {jana}"));
     ui.check("its picture: her page", page)?;
     let both = ui.at("address 1 on the card");
-    ui.check("her page's card has both addresses", both.is_some())
+    ui.check("her page's card has both addresses", both.is_some())?;
+
+    ui.step(
+        "A name drawn under the mouse at rest shows no card till the mouse moves on it: a \
+         message come in, the rows moving down under it",
+    );
+    let sarah =
+        ui.sql("select contact_id from contact_addresses where address = 'sarah@millerlabs.io'");
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.key("g j j j");
+    let sender = ui
+        .at(&format!("sender of email {recruiter} in the list"))
+        .expect("who it's from, on its row");
+    ui.mouse_to(sender);
+    ui.wait(SHOW_AFTER * 2);
+    ui.log_mark();
+    ui.deliver("someone@new.example", "Just in");
+    ui.wait(ms(600));
+    let moved = ui.at(&format!("sender of email {recruiter} in the list"));
+    ui.check(
+        "a message come in, the rows move down: Sarah's name, on the row above, under the mouse",
+        moved.is_some_and(|(_, y)| y > sender.1),
+    )?;
+    let gone = ui.log_since(&hid);
+    ui.check("Emma's card goes, her name gone from under the mouse", gone)?;
+    let card = ui.log_since("showed the card of contact");
+    ui.check(
+        "and Sarah's doesn't show: the mouse didn't move onto her",
+        !card,
+    )?;
+    ui.log_mark();
+    ui.mouse_to((sender.0 + 3, sender.1));
+    ui.wait(SHOW_AFTER * 2);
+    let card = ui.log_since(&format!("showed the card of contact {sarah}"));
+    ui.check("the mouse moving on her name: her card", card)?;
+    Ok(())
 }

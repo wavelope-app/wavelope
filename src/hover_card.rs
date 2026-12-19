@@ -9,15 +9,22 @@
 //! copies from it), the page scrolling or another page (`HoverCard::on_page`). A click before it
 //! shows (on the name, which opens their page) and it doesn't. Its picture opens their page. One
 //! for each window (`HoverCard`, drawn by the window's root), found by the window's id.
+//!
+//! Only the mouse coming onto a name shows its card, in the window in front: not a name drawn
+//! under a mouse at rest (a message come into the thread, the page gliding or scrolling), which
+//! waits for the mouse to move, nor in a window behind another app's. The card goes as its
+//! window does behind another.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Entity, Global, HoverListenerMode, MouseDownEvent, Pixels, Point, ScrollEvent,
-    SharedString, Subscription, Task, WeakEntity, Window, WindowId, anchored, canvas, deferred,
-    div, point, prelude::*, px,
+    App, Context, DispatchPhase, Entity, Global, HoverListenerMode, MouseDownEvent, MouseMoveEvent,
+    Pixels, Point, ScrollEvent, SharedString, Subscription, Task, WeakEntity, Window, WindowId,
+    anchored, canvas, deferred, div, point, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -68,14 +75,21 @@ pub struct HoverCard {
     shown: Option<Shown>,
     /// Whose name (picture, address) the mouse is on, if anyone's.
     over: Option<Of>,
+    /// That name came under the mouse at rest (`moved`), or in a window behind: its card waits
+    /// for the mouse to move.
+    held: bool,
     /// The mouse is on the card.
     over_card: bool,
     /// Showing a card, or hiding it, once it's time.
     timer: Option<Task<()>>,
     /// What's on the page under it (a hash), as the window's root last said.
     page: Option<u64>,
+    /// The mouse has moved since the window was last drawn: a name the mouse comes onto then
+    /// is one it moved onto, not one drawn under it.
+    moved: Rc<Cell<bool>>,
     _mail: Subscription,
     _keys: Subscription,
+    _activation: Subscription,
 }
 
 struct Shown {
@@ -108,14 +122,23 @@ impl HoverCard {
                 this.refresh(cx);
             }
         });
+        // Its window behind another app's: it goes.
+        let _activation = cx.observe_window_activation(window, |card, window, cx| {
+            if !window.is_window_active() {
+                card.dismiss(cx);
+            }
+        });
         Self {
             shown: None,
             over: None,
+            held: false,
             over_card: false,
             timer: None,
             page: None,
+            moved: Rc::default(),
             _mail,
             _keys,
+            _activation,
         }
     }
 
@@ -129,27 +152,56 @@ impl HoverCard {
         self.over.as_ref().is_some_and(|over| over.is(of))
     }
 
-    /// The mouse came onto (`hovered`) or left `of`'s name (picture, address), at `at`.
-    fn over(&mut self, of: Of, hovered: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// The mouse came onto (`hovered`) or left `of`'s name (picture, address), at `at`. Its card
+    /// shows after a moment if the mouse moved onto it (`show`), or once it moves on it.
+    fn over(
+        &mut self,
+        of: Of,
+        hovered: bool,
+        at: Point<Pixels>,
+        show: bool,
+        cx: &mut Context<Self>,
+    ) {
         if hovered {
             self.over = Some(of.clone());
+            self.held = !show;
             if self.showing(&of) {
                 self.timer = None;
-                return;
+            } else if show {
+                self.show_later(of, at, cx);
+            } else {
+                // Another's card, shown, goes: the mouse isn't on their name any more.
+                self.hide_later(cx);
             }
-            self.timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SHOW_AFTER).await;
-                this.update(cx, |this, cx| {
-                    if this.is_over(&of) {
-                        this.show(of, at, cx);
-                    }
-                })
-                .ok();
-            }));
         } else if self.is_over(&of) {
             self.over = None;
+            self.held = false;
             self.hide_later(cx);
         }
+    }
+
+    /// The mouse moved in the window, in front: the name it's been on since one was drawn under
+    /// it shows its card after a moment, as if it had just come onto it.
+    fn mouse_moved(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.held) {
+            return;
+        }
+        if let Some(of) = self.over.clone().filter(|of| !self.showing(of)) {
+            self.show_later(of, at, cx);
+        }
+    }
+
+    /// Shows `of`'s card after `SHOW_AFTER`, if the mouse is still on their name by then.
+    fn show_later(&mut self, of: Of, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SHOW_AFTER).await;
+            this.update(cx, |this, cx| {
+                if this.is_over(&of) {
+                    this.show(of, at, cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     fn over_card(&mut self, hovered: bool, cx: &mut Context<Self>) {
@@ -159,7 +211,7 @@ impl HoverCard {
         }
     }
 
-    /// Hides it after `HIDE_AFTER`, if the mouse isn't back on it or what it's for by then.
+    /// Hides it after `HIDE_AFTER`, if the mouse isn't back on it or the name it's for by then.
     fn hide_later(&mut self, cx: &mut Context<Self>) {
         if self.shown.is_none() {
             self.timer = None;
@@ -168,7 +220,8 @@ impl HoverCard {
         self.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HIDE_AFTER).await;
             this.update(cx, |this, cx| {
-                if this.over.is_none() && !this.over_card {
+                let on_its_name = this.over.as_ref().is_some_and(|over| this.showing(over));
+                if !on_its_name && !this.over_card {
                     this.hide(cx);
                 }
             })
@@ -204,6 +257,7 @@ impl HoverCard {
     /// (a click, a key, another page).
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.over = None;
+        self.held = false;
         self.hide(cx);
     }
 
@@ -244,6 +298,28 @@ impl HoverCard {
 impl Render for HoverCard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
+        // The mouse's moves, before the names under it hear of them (capture), from one drawing
+        // of the window to the next: what comes under a mouse at rest is drawn there.
+        let moves = {
+            let card = this.clone();
+            let moved = self.moved.clone();
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    moved.set(false);
+                    let card = card.clone();
+                    let moved = moved.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Capture || !in_front(window) {
+                            return;
+                        }
+                        moved.set(true);
+                        let at = event.position;
+                        card.update(cx, |card, cx| card.mouse_moved(at, cx)).ok();
+                    });
+                },
+            )
+        };
         let Some(shown) = &self.shown else {
             // A click anywhere, before it shows: no card. A click on the name opens their page,
             // and the card would show over it.
@@ -256,7 +332,7 @@ impl Render for HoverCard {
                     });
                 },
             );
-            return div().absolute().child(cancel);
+            return div().absolute().child(moves).child(cancel);
         };
         let at = point(shown.at.x - px(LEFT), shown.at.y + px(BELOW));
         // A click beside it or a scroll hides it at once (a key too: `new`).
@@ -281,7 +357,7 @@ impl Render for HoverCard {
         .top_0()
         .left_0()
         .size_full();
-        div().absolute().child(
+        div().absolute().child(moves).child(
             deferred(
                 anchored()
                     .position(at)
@@ -306,6 +382,12 @@ impl Render for HoverCard {
     }
 }
 
+/// Whether `window` is in front, taking the keys: off screen, where the window never does,
+/// as if it were.
+fn in_front(window: &Window) -> bool {
+    window.is_window_active() || crate::off_screen()
+}
+
 fn of(window: &Window, cx: &App) -> Option<Entity<HoverCard>> {
     let cards = cx.try_global::<Cards>()?;
     cards.0.get(&window.window_handle().window_id())?.upgrade()
@@ -318,7 +400,11 @@ pub fn over(whose: Of, hovered: bool, window: &mut Window, cx: &mut App) {
         return;
     };
     let at = window.mouse_position();
-    card.update(cx, |card, cx| card.over(whose, hovered, at, cx));
+    let active = in_front(window);
+    card.update(cx, |card, cx| {
+        let show = active && card.moved.get();
+        card.over(whose, hovered, at, show, cx)
+    });
 }
 
 /// The same, for an address: its contact's, if it has one.
