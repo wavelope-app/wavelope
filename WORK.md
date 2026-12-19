@@ -22,7 +22,19 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] Self's `window_state.rs`, which Waterway's came from, likely has the same two faults: a move to another display saved under the old one, and macOS's moves as displays come and go remembered. Not changed there.
 
+### Keeping everything on the server
+
+- [ ] Decide what [remote-sync.md](remote-sync.md) leaves to the operator: blocked senders and spammers kept here or in groups with rules on the server, `⇧N` on a new sender (a card makes them known), deleting a card as an approved contact goes back to New senders, and asking before the first sync writes to the address book.
+- [ ] Check on Fastmail, on an account of its own, what remote-sync.md lists (a token with Contacts access, a card's keywords, groups and photo kept, the rule on a group's members, a second address book, custom keywords on mail). Then build it.
+
 ## Done
+
+### 2026-12-19 — Findings on keeping contacts and the rest on the server (main)
+
+- [x] Asked: investigate how Fastmail's contacts can sync Waterway's contacts, and TASK.md's Sync all content remotely as a whole. Written up in [remote-sync.md](remote-sync.md) (04e025b), linked from TASK.md's item and the README's sync section, whose "JMAP has nowhere for them" no longer held.
+- [x] Found: Fastmail offers JMAP for Contacts (RFC 9610), and a card holds a contact's name, company, addresses (the primary by `pref`), picture and language. No API for rules, but Cyrus filters mail by a contact group's members as it's delivered (`fromContactGroupId` through Sieve's `jmapquery`), so one rule written by hand can file News. Anyone on a card is a contact to Fastmail (spam score 0, no greylisting, not "Sender is not a contact"), so only approved contacts and me belong there, never new senders. Settings would go in a document kept as a message, where a thread was in a few custom keywords (Cyrus allows 128 a mailbox).
+- [x] Tested against the local Stalwart 1.2.4 (as test@example.com, an address book of its own made and destroyed with its cards): a card's name, company, addresses with `pref`, language, keywords, a photo set by blob and a group's members kept; a vendor-specific property at a card's top refused (`invalidProperties`), one inside an email entry kept; `ContactCard/query` by `email` found nothing right after. Nothing tried against Fastmail.
+- [x] Checks: documentation only; formatting and both Clippy runs clean.
 
 ### 2026-12-18 — An in-place restore tested against Stalwart; its limits raised (main)
 
