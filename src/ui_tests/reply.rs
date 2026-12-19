@@ -88,12 +88,22 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the draft has the quote of Jana's message, hidden as the reply's written",
         quoted,
     )?;
+    let button = ui.at("compose quote button");
+    ui.check(
+        "under the signature, the quote's round button",
+        button.is_some(),
+    )?;
     ui.key_logs(
         "ctrl-q",
         "⌃Q shows it, under the signature, as it's sent",
         "compose quote: shown",
     )?;
     ui.wait(ms(300));
+    let shown_at = ui.at("compose quote button");
+    ui.check(
+        "its button stays where it was, the quote opening under it",
+        shown_at == button,
+    )?;
     ui.shot("reply-quote");
     // A field of its own: ↓ from the text's last line goes into it, ↑ from its first back.
     ui.key_logs(
@@ -104,6 +114,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("up");
     ui.type_text("Teším sa.");
     ui.key_logs("ctrl-q", "⌃Q again hides it", "compose quote: hidden")?;
+    // The page shorter, the column back where it was: the button with it.
+    let button = ui.at("compose quote button").expect("its button");
+    ui.log_mark();
+    ui.click(button);
+    ui.check(
+        "a click on its button shows it again",
+        ui.log_since("compose quote: shown"),
+    )?;
+    ui.key_logs("ctrl-q", "⌃Q hides it again", "compose quote: hidden")?;
     let reply_at = ui.at("reply in its thread");
     ui.check("the reply's place is on the page", reply_at.is_some())?;
     ui.key_logs(

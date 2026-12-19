@@ -1,9 +1,10 @@
 //! Reading through the new mail in its thread: the oldest unread opened, the quote at the end of a
-//! reply shown and hidden (⌃Q, a click on its box), marked read 3 seconds (on gpui's clock) after
-//! its end is on the page; j, k, g and G from message to message, the column gliding; the mouse over
-//! another message making it the current one, the one under them staying put; m; h going on up the
-//! list; an attachment downloaded when opened (not opened: `crate::off_screen`); archiving from a
-//! page, going on to the message under it, and ⌘Z bringing it and its page back.
+//! reply shown and hidden (⌃Q, a click on its button, which stays put), marked read 3 seconds (on
+//! gpui's clock) after its end is on the page; j, k, g and G from message to message, the column
+//! gliding; the mouse over another message making it the current one, the one under them staying
+//! put; m; h going on up the list; an attachment downloaded when opened (not opened:
+//! `crate::off_screen`); archiving from a page, going on to the message under it, and ⌘Z bringing
+//! it and its page back.
 
 use std::time::Duration;
 
@@ -79,10 +80,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         face,
     )?;
     let quote = format!("quote of email {contract}");
-    let boxed = ui.at(&quote).is_some();
+    let button = ui.at(&quote);
     ui.check(
-        "the quote at the end of Maria's reply is hidden: a box under it shows it",
-        boxed,
+        "the quote at the end of Maria's reply is hidden: a button where it folds shows it",
+        button.is_some(),
     )?;
     ui.log_mark();
     ui.key("q");
@@ -94,7 +95,13 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("showed the quote of email {contract}"),
     )?;
     ui.wait(ms(400));
-    // No Original button beside the box (the picture shows it): ⇧O alone opens the original.
+    // As high as it was (the sheet may still be shaking from q, side to side).
+    let shown_at = ui.at(&quote);
+    ui.check(
+        "its button stays where it was, the quote opening under it",
+        shown_at.map(|at| at.1) == button.map(|at| at.1),
+    )?;
+    // No Original button beside it (the picture shows it): ⇧O alone opens the original.
     ui.shot("quote-shown");
     ui.key_logs(
         "shift-o",
@@ -106,12 +113,15 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌃Q again hides it",
         &format!("hid the quote of email {contract}"),
     )?;
-    let boxed = ui.at_since(&quote);
-    ui.check("its box back where it was", boxed.is_some())?;
+    let hidden_at = ui.at(&quote);
+    ui.check(
+        "its button still there",
+        hidden_at.map(|at| at.1) == button.map(|at| at.1),
+    )?;
     ui.log_mark();
-    ui.click(boxed.unwrap());
+    ui.click(hidden_at.unwrap());
     let shown = ui.log_since(&format!("showed the quote of email {contract}"));
-    ui.check("a click on the box shows it again", shown)?;
+    ui.check("a click on the button shows it again", shown)?;
     ui.key_logs(
         "ctrl-q",
         "⌃Q hides it again, as it does while writing",

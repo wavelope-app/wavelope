@@ -114,6 +114,11 @@ pub struct Theme {
     pub pill_line: Hsla,
     pub pill: Hsla,
     pub pill_text: Hsla,
+    /// The round button that shows and hides a quote (`email_view::quote_button`): the pill's
+    /// tint, paler (55% of it on the sheet), ringed in `pill_line`; under the mouse, `pill`
+    /// ringed halfway to the accent. Its chevrons are the accent.
+    pub quote_button: Hsla,
+    pub quote_button_hover_line: Hsla,
     pub selection: Hsla,
     pub misspelling: Hsla,
     /// A link in a message's text, and in what's written: ink, a little toward violet, apart
@@ -349,6 +354,8 @@ impl Theme {
             pill_line: oklch(0.800, 0.070, 245.).into(),
             pill: oklch(0.935, 0.035, 245.).into(),
             pill_text: oklch(0.430, 0.130, 255.).into(),
+            quote_button: oklch(0.962, 0.019, 245.).into(),
+            quote_button_hover_line: oklch(0.690, 0.115, 248.).into(),
             selection: oklch(0.580, 0.160, 250.).hsla().alpha(0.2),
             misspelling: oklch(0.641, 0.229, 23.).into(),
             link: oklch(0.455, 0.155, 264.).into(),
@@ -456,6 +463,8 @@ impl Theme {
             pill_line: oklch(0.470, 0.075, 245.).into(),
             pill: oklch(0.330, 0.050, 245.).into(),
             pill_text: oklch(0.870, 0.060, 240.).into(),
+            quote_button: oklch(0.294, 0.026, 245.).into(),
+            quote_button_hover_line: oklch(0.595, 0.102, 242.).into(),
             selection: oklch(0.720, 0.130, 240.).hsla().alpha(0.25),
             misspelling: oklch(0.716, 0.210, 21.).into(),
             link: oklch(0.800, 0.090, 262.).into(),
@@ -732,6 +741,7 @@ icons!(
     "chevron-down",
     "chevron-left",
     "chevron-right",
+    "chevrons-right",
     "circle-help",
     "code",
     "command",

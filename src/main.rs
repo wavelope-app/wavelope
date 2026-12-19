@@ -54,6 +54,7 @@ mod pasteboard;
 mod picture_crop;
 mod pills;
 mod query;
+mod quote_button;
 mod recovery;
 mod rich;
 mod root;

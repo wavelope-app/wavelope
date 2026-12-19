@@ -54,7 +54,7 @@ use crate::address::{self, Address};
 use crate::avatars;
 use crate::contacts::{self, Suggestion};
 use crate::debug_log;
-use crate::email_view::{self, BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
+use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
 use crate::flight;
 use crate::format;
 use crate::input_source;
@@ -65,6 +65,7 @@ use crate::layout::Layout;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::margin::{self, Side, Who};
 use crate::pills;
+use crate::quote_button;
 use crate::rich::Rich;
 use crate::shake;
 use crate::spelling::{self, Language};
@@ -510,6 +511,8 @@ pub struct ComposeView {
     /// What shows under the signature, as it's sent, in a field of its own to edit: a reply's
     /// quote asked for (⌃Q, until it's hidden again), or the message a forward forwards.
     under_signature: Option<(Entity<TextField>, Subscription)>,
+    /// When the quote was last shown or hidden: its button's chevrons turn (`quote_button`).
+    quote_turned: Option<Instant>,
     language: Language,
     /// Picked by hand (or the draft's): no longer follows the recipient.
     language_fixed: bool,
@@ -743,6 +746,7 @@ impl ComposeView {
             body,
             quote,
             under_signature: None,
+            quote_turned: None,
             language,
             language_fixed: start.language_fixed,
             error: None,
@@ -2030,15 +2034,20 @@ impl ComposeView {
                         )
                     }),
             )
-            // A reply's quote, or a forward's message, under the signature, as it's sent.
+            // A reply's button for its quote, under the signature; its quote under it once shown,
+            // or a forward's message, as it's sent.
+            .children(self.render_quote_button(theme, cx))
             .children(self.under_signature.as_ref().map(|(field, _)| {
+                let above = match self.in_reply_to {
+                    Some(_) => quote_button::BELOW,
+                    None => BODY_LINE_HEIGHT,
+                };
                 div()
-                    .mt(px(BODY_LINE_HEIGHT))
+                    .mt(px(above))
                     .text_size(px(BODY_SIZE))
                     .line_height(px(BODY_LINE_HEIGHT))
                     .child(field.clone())
             }))
-            .children(self.render_quote_button(theme, cx))
             .child(self.render_band(theme, window, cx))
             .into_any_element()
     }
@@ -2052,8 +2061,10 @@ impl ComposeView {
         }
         if let Some(quote) = self.quote.take() {
             self.show_under_signature(&quote, window, cx);
+            self.quote_turned = Some(crate::now(cx));
             debug_log(format_args!("compose quote: shown"));
         } else if let Some((field, _)) = self.under_signature.take() {
+            self.quote_turned = Some(crate::now(cx));
             let had_keyboard = field.focus_handle(cx).is_focused(window);
             let quote = field.read(cx).rich_text();
             self.quote = (!quote.is_blank()).then_some(quote);
@@ -2111,15 +2122,17 @@ impl ComposeView {
             .cloned()
     }
 
-    /// Under a reply's signature (and its quote, when it's shown), the box that shows the quote
-    /// and hides it again (⌃Q), as a message's does while it's read.
+    /// Under a reply's signature, over its quote once that's shown, the round button that shows
+    /// the quote and hides it again (⌃Q), as a message's does while it's read
+    /// (`quote_button.rs`).
     fn render_quote_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let label = match (&self.quote, &self.under_signature) {
-            (Some(_), _) => "Reveal quoted text",
-            (None, Some(_)) if self.in_reply_to.is_some() => "Hide quoted text",
+        let shown = match (&self.quote, &self.under_signature) {
+            (Some(_), _) => false,
+            (None, Some(_)) if self.in_reply_to.is_some() => true,
             _ => return None,
         };
-        let button = email_view::footer_button(("compose-quote", 0), label, "⌃Q", theme)
+        let (turn, _) = quote_button::turn(shown, self.quote_turned, cx);
+        let button = quote_button::button("compose-quote", shown, turn, theme)
             // The keyboard stays where it is (the sheet would take a click to the text's end).
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -2127,8 +2140,27 @@ impl ComposeView {
             })
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.toggle_quote(&ToggleReplyQuote, window, cx)
-            }));
-        Some(div().mt(px(14.)).flex().child(button).into_any_element())
+            }))
+            // Where it is, for the tests to click.
+            .child(
+                canvas(
+                    |bounds, _, _| {
+                        layout::log_position("compose quote button".into(), bounds.center())
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        Some(
+            div()
+                .mt(px(quote_button::ABOVE))
+                .flex()
+                .child(button)
+                .into_any_element(),
+        )
     }
 }
 
@@ -2140,6 +2172,10 @@ impl Focusable for ComposeView {
 
 impl Render for ComposeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The quote's button turning.
+        if quote_button::turn(self.quote.is_none(), self.quote_turned, cx).1 {
+            window.request_animation_frame();
+        }
         if let Some(field) = self.focused_field(window, cx) {
             // Left by a click in another field: what was typed in it goes in as pills.
             if field != self.last_field && self.last_field.addresses() {

@@ -5,6 +5,7 @@
 //! `input.rs` example from gpui's repository into something usable for writing. It started
 //! as the compose window's field in hey-client.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -434,6 +435,12 @@ pub struct TextField {
     /// How much of the scroll container's bottom something covers (compose's band, stuck
     /// there): the cursor's kept above it.
     bottom_room: Pixels,
+    /// Room left between its lines, above a line (its index; past the last, at the end): for
+    /// what's drawn there (`set_gap`).
+    gap: Option<(usize, Pixels)>,
+    /// Where the gap's top left corner was drawn, in the window, this frame: set as the field is
+    /// laid out, before what's drawn after it, which goes there (`gap_at`).
+    gap_at: Rc<Cell<Option<Point<Pixels>>>>,
 
     content_version: usize,
     misspelled: Vec<Range<usize>>,
@@ -582,6 +589,22 @@ impl TextField {
             .collect()
     }
 
+    /// Leaves `height` of room above the line `line` (past the last: under it), for something
+    /// drawn there (a read message's quote's button, `email_view::InGap`); or none.
+    pub fn set_gap(&mut self, gap: Option<(usize, f32)>, cx: &mut Context<Self>) {
+        let gap = gap.map(|(line, height)| (line, px(height)));
+        if self.gap != gap {
+            self.gap = gap;
+            cx.notify();
+        }
+    }
+
+    /// Where its gap (`set_gap`) is in the window as it's drawn: known once the field is laid
+    /// out in a frame, so to what's drawn after it, in the same frame.
+    pub fn gap_at(&self) -> Rc<Cell<Option<Point<Pixels>>>> {
+        self.gap_at.clone()
+    }
+
     /// Where the first link is on screen (in the window, a little into its text), as it was
     /// drawn last: for the e2e test to click. None before it's drawn (`has_link` says if it will
     /// be anything else).
@@ -692,6 +715,8 @@ impl TextField {
             scroll_handle: None,
             autoscroll: false,
             bottom_room: px(0.),
+            gap: None,
+            gap_at: Rc::default(),
             content_version: 0,
             misspelled: Vec::new(),
             found: Vec::new(),
@@ -3166,6 +3191,8 @@ struct Laid {
     lines: Vec<HardLine>,
     height: Pixels,
     inline: Vec<DrawnImage>,
+    /// Where the room left between its lines starts (`TextField::set_gap`), from its top.
+    gap_top: Option<Pixels>,
 }
 
 /// How big a line's font is: a heading's larger.
@@ -3295,7 +3322,14 @@ fn layout_lines(
     let mut inline = Vec::new();
     let mut start = 0;
     let mut y = px(0.);
+    let mut gap_top = None;
     for (index, text) in content.split('\n').enumerate() {
+        if let Some((line, height)) = field.gap
+            && line == index
+        {
+            gap_top = Some(y);
+            y += height;
+        }
         let end = start + text.len();
         let paragraph = field.paragraphs.get(index).unwrap_or(&plain);
         let heading = match paragraph.kind {
@@ -3477,10 +3511,16 @@ fn layout_lines(
         y += line_height * rows as f32;
         start = end + 1;
     }
+    // Past the last line: under it.
+    if let Some((_, height)) = field.gap.filter(|_| gap_top.is_none()) {
+        gap_top = Some(y);
+        y += height;
+    }
     Laid {
         lines,
         height: y,
         inline,
+        gap_top,
     }
 }
 
@@ -3987,6 +4027,7 @@ impl Element for TextFieldElement {
             total_height: laid.height,
             inline: laid.inline,
         };
+        (field.gap_at).set(laid.gap_top.map(|top| bounds.origin + point(px(0.), top)));
 
         let cursor_offset = field.cursor_offset();
         let cursor_position = field.cursor_position(&layout);

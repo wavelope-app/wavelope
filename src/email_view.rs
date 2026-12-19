@@ -84,6 +84,7 @@ use crate::mail_list;
 use crate::margin::{self, Side, Who};
 use crate::memo::{self, ForwardMemo, Memo};
 use crate::original;
+use crate::quote_button;
 use crate::rich::{self, Forward, Rich};
 use crate::root;
 use crate::shake;
@@ -219,8 +220,10 @@ struct Message {
     texts: Texts,
     /// The quote at the end of a reply (`Rich::end_quote`) was asked for (`⌃Q`): it shows.
     quote_shown: bool,
-    /// It has a quote at the end, which `⌃Q` (or the box under the text) shows and hides.
+    /// It has a quote at the end, which `⌃Q` (or the button where it folds) shows and hides.
     has_quote: bool,
+    /// When its quote was last shown or hidden: the button's chevrons turn (`quote_button`).
+    quote_turned: Option<Instant>,
     /// Something went wrong opening one of its attachments.
     notice: Option<SharedString>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
@@ -241,6 +244,7 @@ impl Message {
             texts,
             quote_shown: false,
             has_quote,
+            quote_turned: None,
             notice: None,
             sheet_bounds: Rc::default(),
         }
@@ -509,6 +513,8 @@ impl Texts {
         let shown = some_paragraph(shown);
         let without = shown.without_end_quote();
         let has_quote = without.is_some();
+        // Where it folds, the same line hidden or shown: its button's room there.
+        let fold = shown.end_quote_fold();
         let body = match without.filter(|_| !quote) {
             Some(body) => {
                 self.with_quote = Some(shown.text);
@@ -522,15 +528,26 @@ impl Texts {
         self.only_forwards = !forwards.is_empty() && !body.has_text();
         // Nothing in it shows as text (a picture, say): its original has it, and with no button
         // for it, the note says its key.
-        let (body, muted) = if body.has_text() || !email.has_html || !forwards.is_empty() {
+        let (body, muted, fold) = if body.has_text() || !email.has_html || !forwards.is_empty() {
             let muted = signature(&body);
-            (body, muted)
+            (body, muted, fold)
         } else {
             let note =
                 Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
             let all = std::iter::once(0..note.text.len()).collect();
-            (note, all)
+            (note, all, None)
         };
+        let gap = fold.map(|line| {
+            let next = match body.lines().nth(line) {
+                // Half a line high, as the field draws it.
+                Some(next) if body.text[next.clone()].trim().is_empty() => {
+                    quote_button::Next::Blank
+                }
+                Some(_) => quote_button::Next::Text,
+                None => quote_button::Next::Nothing,
+            };
+            (line, quote_button::gap(next))
+        });
         let (drawn, coming) = match self.images_load {
             true => pictures(&body, email, self.body.downgrade(), cx),
             false => (HashMap::new(), Vec::new()),
@@ -543,6 +560,7 @@ impl Texts {
         self.body.update(cx, |field, cx| {
             field.set_rich_text(&body, muted, cx);
             field.set_pictures(drawn, cx);
+            field.set_gap(gap, cx);
         });
         // Each forward in a field of its own (kept, with what's selected in it, where there was
         // one), its images as the message's.
@@ -1360,6 +1378,7 @@ impl EmailView {
             return;
         }
         message.quote_shown = !message.quote_shown;
+        message.quote_turned = Some(crate::now(cx));
         let email = message.email.clone();
         message.has_quote = message.texts.show(&email, message.quote_shown, cx);
         let done = if message.quote_shown { "showed" } else { "hid" };
@@ -2018,24 +2037,13 @@ impl EmailView {
             true => memo::render_alone(memo, id, theme),
             false => memo::render(memo, id, theme),
         });
-        let body = (!only_forwards).then(|| render_body(message));
-        // The original has no button: `⇧O` opens it.
-        let footer = message.has_quote.then(|| {
-            div()
-                .flex()
-                .mt(px(14.))
-                .child(render_quote_button(
-                    index,
-                    id,
-                    message.quote_shown,
-                    theme,
-                    cx,
-                ))
-                .into_any_element()
-        });
+        // Where its quote folds, the button that shows and hides it, in the room the text leaves
+        // there. The original has no button: `⇧O` opens it.
+        let button = (message.has_quote).then(|| render_quote_button(index, message, theme, cx));
+        let body = (!only_forwards).then(|| render_body(message, button));
         let mut attachments = self.render_attachments(index, theme, cx);
         let has_memo = memo.is_some();
-        let own: Vec<AnyElement> = memo.into_iter().chain(body).chain(footer).collect();
+        let own: Vec<AnyElement> = memo.into_iter().chain(body).collect();
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
         let content: Vec<AnyElement> = if folded {
@@ -2159,7 +2167,11 @@ impl EmailView {
         let first_line = forward_first_line(memo.is_some());
         // Over its first line: the memo is pulled up, as a message's is.
         let top = BOX_LINE + BOX_TOP + if memo.is_some() { memo::PULL_UP } else { 0. };
-        let body = render_text(text.body.clone(), format!("forward {number} of email {id}"));
+        let body = render_text(
+            text.body.clone(),
+            format!("forward {number} of email {id}"),
+            None,
+        );
         // Its sides, the line's included: the text where the message's is.
         let inside = SHEET_PADDING - BOX_INSET;
         // The line, drawn before what's on it: a div's own border is drawn over its children.
@@ -2480,22 +2492,25 @@ impl EmailView {
     }
 }
 
-/// Under a reply's text, the box that shows the quote at the end, hidden until it's asked for,
-/// and hides it again: a click, or `⌃Q`.
+/// Where the quote at the end of a reply folds, the round button that shows it, hidden until
+/// it's asked for, and hides it again: a click, or `⌃Q` (`quote_button.rs`). In the room the
+/// text leaves there (`Texts::show`), it stays put as the quote opens under it. A click on it
+/// makes its message the current one first, as one on the sheet would.
 fn render_quote_button(
     index: usize,
-    id: EmailId,
-    shown: bool,
+    message: &Message,
     theme: &Theme,
     cx: &mut Context<EmailView>,
 ) -> AnyElement {
-    let label = if shown {
-        "Hide quoted text"
-    } else {
-        "Reveal quoted text"
-    };
-    footer_button(("quote", id.0 as u64), label, "⌃Q", theme)
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.flip_quote(index, cx)))
+    let id = message.email.id;
+    let (turn, _) = quote_button::turn(message.quote_shown, message.quote_turned, cx);
+    let button = quote_button::button(("quote", id.0 as u64), message.quote_shown, turn, theme)
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if this.has_stops() {
+                this.select_part(index, 0, false, cx);
+            }
+            this.flip_quote(index, cx)
+        }))
         // Where it is, for the e2e test to click.
         .child(
             canvas(
@@ -2506,8 +2521,8 @@ fn render_quote_button(
             .top_0()
             .left_0()
             .size_full(),
-        )
-        .into_any_element()
+        );
+    quote_button::in_gap(message.texts.body.read(cx).gap_at(), button).into_any_element()
 }
 
 /// Whether a message has an original to show (`original.rs`): an HTML part, and a sender who
@@ -2516,38 +2531,15 @@ fn has_original(message: &Message) -> bool {
     message.email.has_html && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
 }
 
-/// A quiet button under a message's text (or a reply's being written), with its key.
-pub fn footer_button(
-    id: (&'static str, u64),
-    label: &'static str,
-    key: &'static str,
-    theme: &Theme,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .relative()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(10.))
-        .py(px(4.))
-        .rounded(px(6.))
-        .bg(theme.hover)
-        .text_size(ui_px(13.))
-        .text_color(theme.secondary_text)
-        .cursor_pointer()
-        .hover(|style| style.text_color(theme.text))
-        .child(label)
-        .child(ui::key_hint(key, theme))
-}
-
-fn render_body(message: &Message) -> AnyElement {
+/// A message's text, and the button for its quote, if it has one, where the quote folds.
+fn render_body(message: &Message, button: Option<AnyElement>) -> AnyElement {
     let id = message.email.id;
-    render_text(message.texts.body.clone(), format!("email {id}"))
+    render_text(message.texts.body.clone(), format!("email {id}"), button)
 }
 
-/// A text on a sheet, `field`: a message's, or a forward's in it (`what` it is, for the log).
-fn render_text(field: Entity<TextField>, what: String) -> AnyElement {
+/// A text on a sheet, `field`: a message's, or a forward's in it (`what` it is, for the log);
+/// and what's drawn in the room it leaves (`in_gap`), after it.
+fn render_text(field: Entity<TextField>, what: String, in_gap: Option<AnyElement>) -> AnyElement {
     let body = field.clone();
     div()
         .relative()
@@ -2575,6 +2567,7 @@ fn render_text(field: Entity<TextField>, what: String) -> AnyElement {
             .left_0()
             .size_full(),
         )
+        .children(in_gap)
         .into_any_element()
 }
 
@@ -2596,6 +2589,12 @@ impl Render for EmailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let layout = Layout::for_window(window);
+        // A quote's button turning.
+        if (self.messages.iter())
+            .any(|message| quote_button::turn(message.quote_shown, message.quote_turned, cx).1)
+        {
+            window.request_animation_frame();
+        }
         // The ring in the sheet's corner fills up.
         if self
             .reading

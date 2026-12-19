@@ -487,17 +487,27 @@ impl Rich {
             .then_some(start..end)
     }
 
-    /// Without the quote at the end (`end_quote`), and the blank lines before it: what a reply
-    /// shows until its quote is asked for. Its signature, after the quote, stays.
-    pub fn without_end_quote(&self) -> Option<Rich> {
+    /// Where the quote at the end (`end_quote`) folds away: the line after the last one of
+    /// text above it, blank lines aside. The lines before it are the same whether the quote's
+    /// hidden (`without_end_quote`) or shown, so what marks the quote stays put there.
+    pub fn end_quote_fold(&self) -> Option<usize> {
         let quote = self.end_quote()?;
         let lines: Vec<Range<usize>> = self.lines().collect();
         let mut end = quote.start;
         while end > 0 && is_blank_line(&self.text[lines[end - 1].clone()]) {
             end -= 1;
         }
+        Some(end)
+    }
+
+    /// Without the quote at the end (`end_quote`), and the blank lines before it: what a reply
+    /// shows until its quote is asked for. Its signature, after the quote, stays.
+    pub fn without_end_quote(&self) -> Option<Rich> {
+        let quote = self.end_quote()?;
+        let end = self.end_quote_fold()?;
+        let lines = self.lines().count();
         let mut shown = self.slice(0..end);
-        let rest = self.slice(quote.end..lines.len());
+        let rest = self.slice(quote.end..lines);
         if rest.has_text() {
             shown.append(&rest);
         }
@@ -1548,6 +1558,8 @@ mod tests {
         assert!(quote.ends_with("Máš čas?\n\nJana"), "{quote}");
         let shown = text(reply).without_end_quote().unwrap();
         assert_eq!(shown.text, "Ahoj,\n\nv sobotu môžem.");
+        // It folds after "v sobotu môžem.", the third line: shown or hidden, two lines above it.
+        assert_eq!(text(reply).end_quote_fold(), Some(3));
         // Gmail wraps a long line over two.
         let wrapped = "Sure.\n\nOn Mon, Dec 7, 2026 at 10:00 AM Jana Nováková <\n\
                        jana@example.sk> wrote:\n> Lunch?\n";
@@ -1557,6 +1569,9 @@ mod tests {
         let signed = "Yes.\n\nOn Monday, Jana wrote:\n> Lunch?\n\n-- \nMe\n";
         let shown = text(signed).without_end_quote().unwrap();
         assert_eq!(shown.text, "Yes.\n\n-- \nMe");
+        // Folded after "Yes.", above the signature.
+        assert_eq!(text(signed).end_quote_fold(), Some(1));
+        assert_eq!(text("Just text.\n").end_quote_fold(), None);
         // A quote with the reply under it isn't at the end; all quote, nothing to hide;
         // a forward is never hidden.
         assert_eq!(hidden("> Lunch?\n\nYes.\n"), None);
