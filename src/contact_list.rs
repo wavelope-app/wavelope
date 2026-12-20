@@ -4,7 +4,8 @@
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
 //! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`),
 //! and New contact (`n`) at the right end of its title's line. Each is on a card: their picture,
-//! their name (or address, without one) and their first address under it, and on its right
+//! their name (or first address, without one) and all their addresses under it, by commas
+//! (`card_addresses`), and on its right
 //! whether their mail goes to News, and in a search's results, what they are if not simply known: a
 //! new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside
 //! the selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space
@@ -838,7 +839,7 @@ impl ContactList {
         )
     }
 
-    /// A contact's card: picture, name and first address, and what they are on the right.
+    /// A contact's card: picture, name and addresses, and what they are on the right.
     fn render_contact(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let id = self.contacts[index].id;
         let selected = self.selected == Some(id);
@@ -890,7 +891,6 @@ impl ContactList {
         } else {
             theme.sheet
         };
-        let named = !contact.name.trim().is_empty();
         let name = div()
             .truncate()
             .text_size(px(NAME_SIZE))
@@ -898,13 +898,13 @@ impl ContactList {
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(theme.text)
             .child(SharedString::from(contact.shown_name().to_string()));
-        let address = named.then(|| {
+        let address = card_addresses(contact).map(|addresses| {
             div()
                 .truncate()
                 .text_size(px(ADDRESS_SIZE))
                 .line_height(px(ADDRESS_LINE_HEIGHT))
                 .text_color(theme.secondary_text)
-                .child(SharedString::from(contact.first_address().to_string()))
+                .child(SharedString::from(addresses))
         });
         div()
             .relative()
@@ -935,6 +935,14 @@ impl ContactList {
                 )
             })
     }
+}
+
+/// The line under a contact's name on their card: all their addresses, in their order, by
+/// commas. Without a name, the first is their name, so the others (none: no line).
+fn card_addresses(contact: &Contact) -> Option<String> {
+    let skip = usize::from(contact.name.trim().is_empty());
+    let addresses = contact.addresses.get(skip..).unwrap_or_default();
+    (!addresses.is_empty()).then(|| addresses.join(", "))
 }
 
 /// What a contact is, if not simply known: a new sender (not approved yet), blocked, a spammer (in
@@ -1143,6 +1151,26 @@ mod tests {
             has_picture: false,
             me: false,
         }
+    }
+
+    #[test]
+    fn a_card_lists_all_their_addresses_by_commas_and_without_a_name_the_rest() {
+        let mut jana = contact(1, "Jana");
+        assert_eq!(card_addresses(&jana).as_deref(), Some("1@example.com"));
+        jana.addresses.push("jana@work.example".into());
+        jana.addresses.push("jana@home.example".into());
+        assert_eq!(
+            card_addresses(&jana).as_deref(),
+            Some("1@example.com, jana@work.example, jana@home.example")
+        );
+        // Without a name the first is their name: the line has the others, and with none, no line.
+        jana.name = " ".into();
+        assert_eq!(
+            card_addresses(&jana).as_deref(),
+            Some("jana@work.example, jana@home.example")
+        );
+        jana.addresses.truncate(1);
+        assert_eq!(card_addresses(&jana), None);
     }
 
     #[test]

@@ -374,8 +374,8 @@ pub enum ContactStatus {
 }
 
 impl Contact {
-    /// The first of their addresses: the one their card on the index shows, their language's,
-    /// and mine, the one mail is sent from.
+    /// The first of their addresses: their name without one, their language's, and mine, the one
+    /// mail is sent from.
     pub fn first_address(&self) -> &str {
         self.addresses.first().map_or("", String::as_str)
     }
