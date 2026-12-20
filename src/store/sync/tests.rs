@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, EmailSummary, RemoteContent, ThreadState, Unsent};
+use crate::store::{Draft, EmailSummary, Purge, RemoteContent, ThreadState, Unsent};
 
 fn at(minutes: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
@@ -881,6 +881,121 @@ fn a_read_only_token_holds_what_waits_to_be_sent_saying_why() {
 }
 
 #[test]
+fn mine_not_sent_is_held_in_the_trash_and_deleted_for_good_with_it() {
+    let (store, _) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Testing".into(),
+        body: "Yes.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(0)).unwrap();
+    store.send_draft(id, "", at(1)).unwrap();
+    let thread = store.thread_of(id).unwrap().unwrap();
+    let sends = |store: &Store, now| -> Vec<Pending> {
+        (store.due_changes(now, 10).unwrap().into_iter())
+            .filter(|pending| pending.email == id && pending.change == Change::Send)
+            .collect()
+    };
+    // Refused: made on the server as a draft, tried again in a while.
+    let send = sends(&store, at(2)).pop().expect("due");
+    store.tried(send.id).unwrap();
+    let copy: JmapEmailId = "M9".parse().unwrap();
+    store
+        .set_server_copy(id, &copy, &ids(&["D"]), &ids(&["$draft", "$seen"]))
+        .unwrap();
+    store
+        .postpone(&send, "forbiddenFrom: not yours", at(5))
+        .unwrap();
+    assert_eq!(store.next_retry().unwrap(), Some(at(5)));
+    assert_eq!(store.refused_sends().unwrap(), 1);
+    assert_eq!(store.changes_to_send().unwrap(), 1);
+
+    // In the Trash: held, not tried even once it's due, nor waited for, nor counted as to send.
+    let before = store.thread_state(thread).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    assert_eq!(sends(&store, at(60)), []);
+    assert_eq!(
+        store.next_retry().unwrap(),
+        None,
+        "nothing to wake the sync for"
+    );
+    assert_eq!(store.refused_sends().unwrap(), 0);
+    assert_eq!(
+        store.changes_to_send().unwrap(),
+        1,
+        "only its move to the Trash"
+    );
+    assert_eq!(store.pending_count().unwrap(), 2, "its sending kept");
+    let trashed = Unsent::Trashed {
+        reason: Some("forbiddenFrom: not yours".into()),
+    };
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(trashed.clone())
+    );
+    let trash = store.emails_after(Mailbox::Trash, None, 10).unwrap();
+    assert_eq!(trash[0].unsent, Some(trashed));
+
+    // Out of it (⌘Z, as here, or `s`): tried again, as it was.
+    store.set_thread_state(thread, before).unwrap();
+    assert_eq!(sends(&store, at(60)).len(), 1);
+    assert_eq!(store.next_retry().unwrap(), Some(at(5)));
+    assert_eq!(store.refused_sends().unwrap(), 1);
+    assert!(matches!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Refused { .. })
+    ));
+
+    // In the Trash again, it's deleted for good with the rest: its sending goes, and the copy
+    // the server made is destroyed there.
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    assert_eq!(store.to_destroy(Purge::Thread(thread)).unwrap(), 1);
+    assert_eq!(store.destroy_trash(Purge::Thread(thread)).unwrap(), [id]);
+    assert!(store.email(id).unwrap().is_none());
+    assert_eq!(store.pending_changes(id).unwrap(), ["destroy=M9"]);
+    assert_eq!(store.thread_state(thread).unwrap(), None);
+}
+
+#[test]
+fn mine_waiting_to_be_sent_says_so_in_the_trash_and_goes_with_it() {
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://jmap.example.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    // A reply, not tried yet: never on the server, nothing to tell it once it's gone.
+    let (id, jana) = reply_sent(&store, &map, 5);
+    let thread = store.thread_of(id).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Trashed { reason: None })
+    );
+    assert_eq!(store.email(jana).unwrap().unwrap().unsent, None);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [jana, id]);
+    assert_eq!(store.pending_changes(id).unwrap(), Vec::<String>::new());
+}
+
+#[test]
 fn what_a_message_not_sent_says_of_itself() {
     let now = at(0);
     assert_eq!(Unsent::Waiting.short(), "Waiting to be sent");
@@ -906,6 +1021,17 @@ fn what_a_message_not_sent_says_of_itself() {
     assert_eq!(
         refused("the token is read-only", None).describe(now),
         "Not sent: the token is read-only."
+    );
+    // In the Trash: not sent, quietly, nor tried again from there; why, if it was refused.
+    let trashed = |reason: Option<&str>| Unsent::Trashed {
+        reason: reason.map(String::from),
+    };
+    assert_eq!(trashed(None).short(), "Not sent");
+    assert!(!trashed(Some("x")).warns(), "nothing to do about it there");
+    assert_eq!(trashed(None).describe(now), "Not sent: it's in the Trash.");
+    assert_eq!(
+        trashed(Some("forbiddenFrom: not yours.")).describe(now),
+        "Not sent: forbiddenFrom: not yours. Not tried again in the Trash."
     );
 }
 

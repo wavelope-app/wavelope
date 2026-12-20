@@ -342,6 +342,73 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.shot("sent");
     ui.key_logs("escape", "Escape: back to Sent", "showed list")?;
+
+    ui.step(
+        "Another, put in the Trash before it's sent: held there, not sent, saying so quietly, and deleted for good with its thread",
+    );
+    ui.key_logs("cmd-n", "⌘N starts a new message", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("friend@example.com");
+    ui.key("tab");
+    ui.type_text("Second thoughts");
+    ui.key("tab");
+    ui.type_text("Never mind.");
+    ui.key_logs("cmd-enter", "⌘Return sends it", "sent email")?;
+    let second = ui.id_of("Second thoughts");
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
+    let selected = ui.selected();
+    ui.equals("it's the first in Sent", selected, Some(second))?;
+    ui.key_logs(
+        "backspace",
+        "⌫ puts it in the Trash",
+        &format!("moved email {second} to trash"),
+    )?;
+    let held = ui.cx.update(|cx| {
+        let store = cx.global::<Store>();
+        let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
+        !due.iter()
+            .any(|pending| pending.email.0 == second && pending.change == Change::Send)
+    });
+    ui.check("its sending isn't due from there", held)?;
+    let queued = ui.sql(&format!(
+        "select count(*) from pending_changes where email_id = {second} and change = 'send'"
+    ));
+    ui.equals("but kept, should it come out", queued.as_str(), "1")?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.log_mark();
+    ui.key_logs("shift-t", "⇧T shows the Trash", "showed tab trash")?;
+    let row = ui.log_since(&format!("email {second} in the list: not sent"));
+    ui.check("its row: not sent", row)?;
+    let selected = ui.selected();
+    ui.equals("it's the first in the Trash", selected, Some(second))?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("date of email {second}: Not sent: it's in the Trash."),
+    )?;
+    let button = format!("delete thread button of email {second}");
+    ui.wait(ms(600));
+    ui.shot("not-sent-trash");
+    let position = ui.at(&button).expect("the button's place");
+    ui.log_mark();
+    ui.click(position);
+    let asked = ui.log_since(&format!(
+        "asked about deleting the thread of email {second}"
+    ));
+    ui.check("Permanently delete this thread asks first", asked)?;
+    ui.key_logs(
+        "enter",
+        "Return: deleted for good",
+        &format!("deleted the thread of email {second} for good: 1 emails"),
+    )?;
+    let count = ui.sql(&format!("select count(*) from emails where id = {second}"));
+    ui.equals("gone from the database", count.as_str(), "0")?;
+    let queued = ui.sql(&format!(
+        "select count(*) from pending_changes where email_id = {second}"
+    ));
+    ui.equals("its sending with it", queued.as_str(), "0")?;
+    ui.key_logs("@", "⇧2: back to Sent", "showed tab sent")?;
     ui.key_logs("cmd-,", "⌘, shows Settings", "settings: Connecting…")?;
 
     ui.step("As the server's mail comes in, Settings says how far it has got");

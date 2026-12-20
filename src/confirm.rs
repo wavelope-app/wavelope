@@ -291,9 +291,9 @@ pub fn ask<T: Asks>(
 }
 
 /// "Permanently delete this thread", under the thread of message `id` in the Trash: asks first,
-/// saying how many of its messages go for good (and which stay: waiting to be sent), and logs
-/// `asked about deleting the thread of email N`; yes calls `yes`, which deletes it
-/// (`Mail::delete_thread`) and goes on from it. With nothing in it to delete, it doesn't ask.
+/// saying how many of its messages go for good, and logs `asked about deleting the thread of
+/// email N`; yes calls `yes`, which deletes it (`Mail::delete_thread`) and goes on from it. With
+/// nothing in it to delete (not in the Trash), it doesn't ask.
 pub fn delete_thread<T: Asks>(
     this: &mut T,
     id: EmailId,
@@ -302,18 +302,17 @@ pub fn delete_thread<T: Asks>(
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
     let store = cx.global::<Store>();
-    let counts = (|| {
+    let count = (|| {
         let thread = store.thread_of(id)?.context("the message is gone")?;
-        let count = store.to_destroy(Purge::Thread(thread))?;
-        Ok::<_, anyhow::Error>((count, store.thread_emails(thread)?.len()))
+        store.to_destroy(Purge::Thread(thread))
     })();
-    let Some((count, all)) = counts.log_err("count the thread's messages") else {
+    let Some(count) = count.log_err("count the thread's messages") else {
         return;
     };
     if count == 0 {
         return;
     }
-    let question = Words::delete_thread(count, all.saturating_sub(count));
+    let question = Words::delete_thread(count);
     let what = format!("deleting the thread of email {id}");
     ask(this, question, what, window, cx, yes);
 }
@@ -453,50 +452,31 @@ impl Words {
     }
 
     /// Whether to empty the Trash ("Permanently delete all", under its mail), `count` messages
-    /// deleted for good; `staying` are waiting to be sent, and stay until they've gone.
-    pub fn empty_trash(count: usize, staying: usize) -> Self {
-        let messages = match (count, staying) {
-            (1, 0) => "the message".to_string(),
-            (1, _) => "one message".to_string(),
-            (count, 0) => format!("all {count} messages"),
-            (count, _) => format!("{count} messages"),
+    /// deleted for good.
+    pub fn empty_trash(count: usize) -> Self {
+        let messages = match count {
+            1 => "the message".to_string(),
+            count => format!("all {count} messages"),
         };
-        let mut detail =
-            format!("This permanently deletes {messages} in the Trash. It can't be undone.");
-        match staying {
-            0 => {}
-            1 => detail.push_str(" The one waiting to be sent stays until it's gone."),
-            staying => detail.push_str(&format!(
-                " The {staying} waiting to be sent stay until they've gone."
-            )),
-        }
         Words {
             title: "Permanently delete all?".into(),
-            detail,
+            detail: format!(
+                "This permanently deletes {messages} in the Trash. It can't be undone."
+            ),
             yes: "Delete all",
         }
     }
 
     /// Whether to delete a thread in the Trash for good ("Permanently delete this thread"),
-    /// `count` of its messages; `staying` are waiting to be sent, and stay until they've gone.
-    pub fn delete_thread(count: usize, staying: usize) -> Self {
-        let messages = match (count, staying) {
-            (1, 0) => "its message".to_string(),
-            (1, _) => "one of its messages".to_string(),
-            (count, 0) => format!("all {count} of its messages"),
-            (count, _) => format!("{count} of its messages"),
+    /// `count` messages.
+    pub fn delete_thread(count: usize) -> Self {
+        let messages = match count {
+            1 => "its message".to_string(),
+            count => format!("all {count} of its messages"),
         };
-        let mut detail = format!("This permanently deletes {messages}. It can't be undone.");
-        match staying {
-            0 => {}
-            1 => detail.push_str(" The one waiting to be sent stays until it's gone."),
-            staying => detail.push_str(&format!(
-                " The {staying} waiting to be sent stay until they've gone."
-            )),
-        }
         Words {
             title: "Permanently delete this thread?".into(),
-            detail,
+            detail: format!("This permanently deletes {messages}. It can't be undone."),
             yes: "Delete thread",
         }
     }
@@ -536,45 +516,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emptying_the_trash_says_how_many_go_and_which_stay() {
-        let detail = |count, staying| Words::empty_trash(count, staying).detail;
+    fn emptying_the_trash_says_how_many_go() {
+        let detail = |count| Words::empty_trash(count).detail;
         assert_eq!(
-            detail(1, 0),
+            detail(1),
             "This permanently deletes the message in the Trash. It can't be undone."
         );
         assert_eq!(
-            detail(3, 0),
+            detail(3),
             "This permanently deletes all 3 messages in the Trash. It can't be undone."
-        );
-        assert_eq!(
-            detail(1, 1),
-            "This permanently deletes one message in the Trash. It can't be undone. The one \
-             waiting to be sent stays until it's gone."
-        );
-        assert_eq!(
-            detail(3, 2),
-            "This permanently deletes 3 messages in the Trash. It can't be undone. The 2 \
-             waiting to be sent stay until they've gone."
         );
     }
 
     #[test]
-    fn deleting_a_thread_says_how_many_of_its_messages_go_and_which_stay() {
-        let detail = |count, staying| Words::delete_thread(count, staying).detail;
+    fn deleting_a_thread_says_how_many_of_its_messages_go() {
+        let detail = |count| Words::delete_thread(count).detail;
         assert_eq!(
-            detail(1, 0),
+            detail(1),
             "This permanently deletes its message. It can't be undone."
         );
         assert_eq!(
-            detail(3, 0),
+            detail(3),
             "This permanently deletes all 3 of its messages. It can't be undone."
         );
-        assert_eq!(
-            detail(2, 1),
-            "This permanently deletes 2 of its messages. It can't be undone. The one waiting to \
-             be sent stays until it's gone."
-        );
-        let words = Words::delete_thread(1, 0);
+        let words = Words::delete_thread(1);
         assert_eq!(words.title, "Permanently delete this thread?");
         assert_eq!(words.yes, "Delete thread");
     }

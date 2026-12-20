@@ -78,16 +78,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let title = ui.log_has("title trash at ");
     ui.check("its name over it", title)?;
     let trashed: usize = ui.sql(&in_trash).parse().unwrap();
-    // What's waiting to be sent (a send still queued for the server) stays until it's gone.
-    let waiting: usize = ui
-        .sql(&format!(
-            "select count(*) from {MAIL} e where mailbox = 'trash' and exists
-               (select 1 from pending_changes p where p.email_id = e.id and p.change = 'send')"
-        ))
-        .parse()
-        .unwrap();
-    let doomed = trashed - waiting;
-    ui.check("with mail in it", doomed > 0)?;
+    ui.check("with mail in it", trashed > 0)?;
     ui.key("shift-g");
     let last = ui.selected().expect("a message selected");
     let shown = ui.log_has("empty trash button at ");
@@ -112,15 +103,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("it asks again", asked)?;
     ui.key_logs(
         "enter",
-        "Return: everything in it deleted for good (but what's waiting to be sent)",
-        &format!("emptied the trash: {doomed} emails"),
+        "Return: everything in it deleted for good",
+        &format!("emptied the trash: {trashed} emails"),
     )?;
     let count: usize = ui.sql(&in_trash).parse().unwrap();
-    ui.equals("nothing else left in it", count, waiting)?;
-    if waiting == 0 {
-        let drawn = ui.log_since("drawing of empty trash at ");
-        ui.check("its list says so, with its drawing", drawn)?;
-    }
+    ui.equals("nothing left in it", count, 0)?;
+    let drawn = ui.log_since("drawing of empty trash at ");
+    ui.check("its list says so, with its drawing", drawn)?;
     ui.wait(Duration::from_millis(800));
     ui.shot("trash-emptied");
     ui.key_logs(

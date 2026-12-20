@@ -243,6 +243,9 @@ pub enum Unsent {
         reason: String,
         retry_at: Option<DateTime<Utc>>,
     },
+    /// Not sent, and not tried while its thread is in the Trash, where it can be deleted for
+    /// good; out of it, it's tried again. Why the server refused it, if it did.
+    Trashed { reason: Option<String> },
 }
 
 impl Unsent {
@@ -250,21 +253,30 @@ impl Unsent {
     pub fn short(&self) -> &'static str {
         match self {
             Unsent::Waiting => "Waiting to be sent",
-            Unsent::Refused { .. } => "Not sent",
+            Unsent::Refused { .. } | Unsent::Trashed { .. } => "Not sent",
         }
     }
 
     /// Whether it warns: refused, which wants something done about it. One that only waits (a
-    /// moment, as a rule: every message sent is, till the sync has sent it) says so quietly.
+    /// moment, as a rule: every message sent is, till the sync has sent it) says so quietly, as
+    /// one in the Trash does, which isn't to be sent.
     pub fn warns(&self) -> bool {
         matches!(self, Unsent::Refused { .. })
     }
 
     /// What its sheet says of it where the time it was written is, at `now`: waiting, or not
-    /// sent, why, and when it's tried again (the time here).
+    /// sent, why, and when it's tried again (the time here), or that it isn't, in the Trash.
     pub fn describe(&self, now: DateTime<Utc>) -> String {
-        let Unsent::Refused { reason, retry_at } = self else {
-            return self.short().to_string();
+        let (reason, retry_at) = match self {
+            Unsent::Waiting => return self.short().to_string(),
+            Unsent::Trashed { reason: None } => return "Not sent: it's in the Trash.".into(),
+            Unsent::Trashed {
+                reason: Some(reason),
+            } => {
+                let reason = reason.trim().trim_end_matches('.');
+                return format!("Not sent: {reason}. Not tried again in the Trash.");
+            }
+            Unsent::Refused { reason, retry_at } => (reason, retry_at),
         };
         let reason = reason.trim().trim_end_matches('.');
         match retry_at {

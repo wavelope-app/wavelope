@@ -1882,15 +1882,20 @@ impl Engine {
     }
 
     /// Sends a message: made on the server in Drafts, then submitted, the submission moving it to
-    /// Sent (or the Trash, where its thread is) and clearing `$draft`; the draft's last revision
-    /// destroyed. Tried again after a try whose answer was lost, it looks for it first by its
-    /// Message-ID: sent already, it's adopted; made and not sent, it's submitted.
+    /// Sent and clearing `$draft`; the draft's last revision destroyed. Tried again after a try
+    /// whose answer was lost, it looks for it first by its Message-ID: sent already, it's adopted;
+    /// made and not sent, it's submitted. One moved to the Trash before it's submitted isn't:
+    /// its sending is held there (`Store::due_changes`).
     fn send_mail(&mut self, client: &Client, pending: &Pending) -> Result<()> {
         let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
             return self.store().acknowledge(pending.id);
         };
         if outgoing.role != Role::Sent {
             return self.store().acknowledge(pending.id);
+        }
+        if outgoing.mailbox == Mailbox::Trash {
+            log::info!("sync: held email {}: it's in the trash", pending.email);
+            return Ok(());
         }
         if !client.can_submit() {
             let error = "the token can't send mail";
@@ -1981,6 +1986,12 @@ impl Engine {
                     Utc::now() + retry_after(pending.attempts),
                 );
             }
+        }
+        // Moved to the Trash while its files went up (or deleted for good): not sent.
+        let copy = self.store().server_copy(pending.email)?;
+        if copy.is_none_or(|copy| copy.mailbox == Mailbox::Trash) {
+            log::info!("sync: held email {}: it's in the trash", pending.email);
+            return Ok(());
         }
         let email_ref = match &existing {
             Some((id, true)) => id.clone(),
@@ -2084,6 +2095,10 @@ impl Engine {
             Err(error) => {
                 // Made, not sent: it's there as a draft, which the next try submits.
                 self.store().in_transaction(|store| {
+                    if store.server_copy(pending.email)?.is_none() {
+                        // Deleted for good meanwhile: what was made goes too.
+                        return store.retire_draft(pending.email, &jmap_id);
+                    }
                     store.set_server_copy(
                         pending.email,
                         &jmap_id,

@@ -210,9 +210,9 @@ impl Store {
     }
 
     /// What `destroy_trash(purge)` deletes: the messages of the threads in the Trash that `purge`
-    /// names (all of them, those there since before a time, or one), but what's waiting to be sent
-    /// (its `Change::Send` still queued: the server needs it to send it). Each with its id on the
-    /// server, if it has one.
+    /// names (all of them, those there since before a time, or one), mine not sent yet too (its
+    /// sending is held there: `store/sync.rs`'s `HELD`). Each with its id on the server, if it
+    /// has one.
     pub(super) fn doomed(&self, purge: Purge) -> Result<Vec<(EmailId, Option<JmapEmailId>)>> {
         let (before, thread) = match purge {
             Purge::All => (None, None),
@@ -222,29 +222,27 @@ impl Store {
         let mut statement = self.connection.prepare_cached(
             "SELECT e.id, e.jmap_id FROM emails e JOIN threads t ON t.id = e.thread_id
              WHERE t.mailbox = 'trash' AND (?1 IS NULL OR t.trashed_at < ?1)
-               AND (?3 IS NULL OR t.id = ?3)
-               AND NOT EXISTS (SELECT 1 FROM pending_changes p
-                               WHERE p.email_id = e.id AND p.change = ?2)
+               AND (?2 IS NULL OR t.id = ?2)
              ORDER BY e.id",
         )?;
-        let rows = statement.query_map(params![before, Change::Send.code(), thread], |row| {
+        let rows = statement.query_map(params![before, thread], |row| {
             Ok((row.get("id")?, row.get("jmap_id")?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many messages `destroy_trash(purge)` deletes: what's there of it but what's waiting to
-    /// be sent.
+    /// How many messages `destroy_trash(purge)` deletes.
     pub fn to_destroy(&self, purge: Purge) -> Result<usize> {
         Ok(self.doomed(purge)?.len())
     }
 
     /// Deletes threads in the Trash for good: all of them (`Purge::All`: emptying it), those that
     /// went there before a time (`TRASH_DAYS` ago, as the Trash keeps them), or one (a thread not
-    /// in the Trash isn't touched); but what's waiting to be sent (`doomed`). The server is told
-    /// to destroy what it has of them, in place of anything else noted about them; attachments
-    /// downloaded go too, and a reply to one answers none. A thread emptied goes with its last
-    /// message. Returns the message ids deleted, which no message gets again (AUTOINCREMENT).
+    /// in the Trash isn't touched), mine not sent yet too, never to be (`doomed`). The server is
+    /// told to destroy what it has of them, in place of anything else noted about them, their
+    /// sending too; attachments downloaded go too, and a reply to one answers none. A thread
+    /// emptied goes with its last message. Returns the message ids deleted, which no message gets
+    /// again (AUTOINCREMENT).
     pub fn destroy_trash(&self, purge: Purge) -> Result<Vec<EmailId>> {
         let destroyed = self.in_transaction(|store| {
             let doomed = store.doomed(purge)?;

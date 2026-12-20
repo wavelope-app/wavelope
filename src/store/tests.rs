@@ -2402,7 +2402,7 @@ fn a_version_9_database_has_each_thread_in_one_place() {
 }
 
 #[test]
-fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
+fn a_message_waiting_to_be_sent_is_deleted_for_good_from_the_trash_with_its_sending() {
     let store = Store::open_in_memory().unwrap();
     let draft = Draft {
         to: "jana@example.com".into(),
@@ -2421,20 +2421,15 @@ fn a_message_waiting_to_be_sent_stays_in_the_trash_until_its_gone() {
         .unwrap();
     move_thread(&store, sent, Mailbox::Trash);
     move_thread(&store, other, Mailbox::Trash);
-    assert_eq!(store.to_destroy(Purge::All).unwrap(), 1);
-    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
-    assert_eq!(store.count(Mailbox::Trash).unwrap(), 1);
-    assert_eq!(store.pending_changes(sent).unwrap()[0], "send");
-    // Sent (the sync clears its changes), it goes too.
-    store
-        .connection
-        .execute("DELETE FROM pending_changes WHERE email_id = ?1", [sent])
-        .unwrap();
-    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [sent]);
+    // Its sending is held in the Trash (`store/sync.rs`'s `HELD`): it goes with the rest.
+    assert_eq!(store.to_destroy(Purge::All).unwrap(), 2);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [sent, other]);
+    assert_eq!(store.count(Mailbox::Trash).unwrap(), 0);
+    assert_eq!(store.pending_changes(sent).unwrap(), Vec::<String>::new());
 }
 
 #[test]
-fn a_thread_in_the_trash_is_deleted_for_good_on_its_own_but_what_waits_to_be_sent() {
+fn a_thread_in_the_trash_is_deleted_for_good_on_its_own() {
     let store = Store::open_in_memory().unwrap();
     let first = store
         .insert_incoming(&incoming("a@x.com", "A", "Hi", 0))
@@ -2469,23 +2464,16 @@ fn a_thread_in_the_trash_is_deleted_for_good_on_its_own_but_what_waits_to_be_sen
     assert_eq!(store.to_destroy(elsewhere).unwrap(), 0);
     assert!(store.destroy_trash(elsewhere).unwrap().is_empty());
     assert!(store.email(kept).unwrap().is_some());
-    // One in the Trash goes, but my reply waiting to be sent, which keeps the thread there; the
+    // One in the Trash goes, my reply waiting to be sent too, and the thread with them; the
     // rest of the Trash stays.
     let purge = Purge::Thread(thread);
-    assert_eq!(store.to_destroy(purge).unwrap(), 2);
-    assert_eq!(store.destroy_trash(purge).unwrap(), [first, answer]);
+    assert_eq!(store.to_destroy(purge).unwrap(), 3);
+    assert_eq!(store.destroy_trash(purge).unwrap(), [first, reply, answer]);
     assert!(store.email(first).unwrap().is_none());
-    assert_eq!(thread_of(&store, reply), thread);
-    assert_eq!(store.email(reply).unwrap().unwrap().mailbox, Mailbox::Trash);
-    assert_eq!(store.to_destroy(Purge::All).unwrap(), 1);
-    assert_eq!(store.to_destroy(purge).unwrap(), 0);
-    // Sent (the sync clears its changes), it goes too, and the thread with it.
-    store
-        .connection
-        .execute("DELETE FROM pending_changes WHERE email_id = ?1", [reply])
-        .unwrap();
-    assert_eq!(store.destroy_trash(purge).unwrap(), [reply]);
+    assert!(store.email(reply).unwrap().is_none());
     assert_eq!(store.thread_state(thread).unwrap(), None);
+    assert_eq!(store.to_destroy(purge).unwrap(), 0);
+    assert_eq!(store.to_destroy(Purge::All).unwrap(), 1);
     assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
 }
 

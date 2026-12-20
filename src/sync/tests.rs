@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::backfill::{Backfill, Pass};
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, RemoteContent, ThreadState, Unsent};
+use crate::store::{Draft, Purge, RemoteContent, ThreadState, Unsent};
 
 struct Live {
     _dir: tempfile::TempDir,
@@ -1090,6 +1090,72 @@ fn a_message_the_server_refuses_says_why_till_its_sent() {
     assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
 }
 
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn a_message_refused_and_put_in_the_trash_isnt_tried_again_and_goes_for_good() {
+    let Some(mut live) = live() else { return };
+    // Sent as an identity the account hasn't: refused, made on the server as a draft.
+    live.store.set_sync_value("identity", "nobody").unwrap();
+    let subject = "Second thoughts";
+    let id = live
+        .store
+        .save_draft(
+            None,
+            &draft("friend@example.com", subject, "Never mind.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    live.cycle();
+    let unsent = |live: &Live| live.store.email(id).unwrap().unwrap().unsent;
+    assert!(
+        matches!(unsent(&live), Some(Unsent::Refused { .. })),
+        "{:?}",
+        unsent(&live)
+    );
+    let made = live.only_on_server(subject);
+    let attempts = |live: &Live| -> u32 {
+        live.db()
+            .query_row(
+                "SELECT attempts FROM pending_changes WHERE email_id = ?1 AND change = 'send'",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(attempts(&live), 1);
+
+    // In the Trash: there on the server too, and not tried again, even once it's due.
+    let thread = live.store.thread_of(id).unwrap().unwrap();
+    live.store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    live.store.retry_now().unwrap();
+    live.cycle();
+    assert_eq!(attempts(&live), 1, "not tried from the Trash");
+    let there = live.only_on_server(subject);
+    assert!(has(&there, "mailboxIds", &live.mailbox("trash")), "{there}");
+    assert!(matches!(
+        unsent(&live),
+        Some(Unsent::Trashed { reason: Some(_) })
+    ));
+    assert_eq!(
+        live.store.changes_to_send().unwrap(),
+        0,
+        "nothing more to send"
+    );
+
+    // Deleted for good: gone from the server too, never sent.
+    assert_eq!(
+        live.store.destroy_trash(Purge::Thread(thread)).unwrap(),
+        [id]
+    );
+    live.cycle();
+    assert_eq!(live.on_server(subject), Vec::<Value>::new());
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    assert_eq!(delivered_to_friend(&made["messageId"]), 0, "never sent");
+}
+
 /// Waterway archiving the database as it runs (`recovery`), till it's dropped, as the app quits.
 fn archiving(path: &std::path::Path) -> Archiving {
     crate::recovery::start(crate::recovery::prepare(path).expect("archiving it"));
@@ -1634,6 +1700,37 @@ fn a_read_only_account_tries_none_of_the_changes_made_here() {
     assert!(told_changed(&heard));
     engine.send_changes().unwrap();
     assert!(!told_changed(&heard), "nothing new to say");
+}
+
+#[test]
+fn mine_in_the_trash_isnt_sent_from_there() {
+    let (dir, store, mut engine, _) = offline(jmap::test_session(
+        &[jmap::CORE, jmap::MAIL, jmap::SUBMISSION],
+        false,
+    ));
+    let id = sent_here(&store);
+    let send = (store.due_changes(Utc::now(), 10).unwrap().into_iter())
+        .find(|pending| pending.change == Change::Send)
+        .expect("due");
+    let thread = store.thread_of(id).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    // The Trash's dates, a record, written already.
+    store.records_on_the_server_already();
+    // Taken as it was due, before it went there, and with the rest of the queue: not sent (a
+    // request would fail: nothing's on loopback's port 9), nor tried.
+    let client = engine.client.clone().unwrap();
+    engine.send_mail(&client, &send).unwrap();
+    engine.send_changes().unwrap();
+    // Its move to the Trash is done (not on the server: nothing to tell it); its sending waits.
+    let path = dir.path().join("mail.sqlite");
+    assert_eq!(queue(&path), [("send".to_string(), 0, None, false)]);
+    assert_eq!(store.next_retry().unwrap(), None, "nothing to wake it");
+    assert_eq!(
+        store.email(id).unwrap().unwrap().unsent,
+        Some(Unsent::Trashed { reason: None })
+    );
 }
 
 #[test]

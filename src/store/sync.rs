@@ -24,6 +24,12 @@ use super::{
 use crate::address::{self, Address};
 use crate::rich::TextFormat;
 
+/// Whether the change `p` (a row of `pending_changes`) is a message's sending held while its
+/// thread is in the Trash: not tried from there, nor waited for, and it can be deleted for good
+/// (`Store::destroy_trash`). Out of the Trash (⌘Z, `s`, a reply), it's tried again.
+const HELD: &str = "(p.change = 'send' AND EXISTS (SELECT 1 FROM emails e
+     JOIN threads t ON t.id = e.thread_id WHERE e.id = p.email_id AND t.mailbox IS 'trash'))";
+
 /// The account a database syncs with: one, for good (another needs another database).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncAccount {
@@ -704,6 +710,10 @@ impl Store {
     /// whose reply came in first, to a thread of its own, joins the reply's.
     pub fn set_server_thread(&self, id: EmailId, thread: &str) -> Result<()> {
         self.in_transaction(|store| {
+            // Deleted for good as it was sent: what the server sent comes in as its own.
+            if store.thread_of(id)?.is_none() {
+                return Ok(());
+            }
             store.adopt_thread(id, thread)?;
             store
                 .connection
@@ -1036,12 +1046,14 @@ impl Store {
 
     // MARK: Changes for the server
 
-    /// The changes to send now, oldest first, up to `limit`: not those waiting to be tried again.
+    /// The changes to send now, oldest first, up to `limit`: not those waiting to be tried again,
+    /// nor a message's sending while it's in the Trash (`HELD`).
     pub fn due_changes(&self, now: DateTime<Utc>, limit: usize) -> Result<Vec<Pending>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT id, email_id, change, attempts FROM pending_changes
-             WHERE retry_at IS NULL OR retry_at <= ?1 ORDER BY id LIMIT ?2",
-        )?;
+        let mut statement = self.connection.prepare_cached(&format!(
+            "SELECT p.id, p.email_id, p.change, p.attempts FROM pending_changes p
+             WHERE (p.retry_at IS NULL OR p.retry_at <= ?1) AND NOT {HELD}
+             ORDER BY p.id LIMIT ?2"
+        ))?;
         let rows = statement.query_map(params![timestamp(now), limit as i64], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -1063,10 +1075,13 @@ impl Store {
         Ok(due)
     }
 
-    /// When the next change waiting to be tried again is due, if one is.
+    /// When the next change waiting to be tried again is due, if one is (not one held: `HELD`).
     pub fn next_retry(&self) -> Result<Option<DateTime<Utc>>> {
         let next: Option<String> = self.connection.query_row(
-            "SELECT min(retry_at) FROM pending_changes WHERE retry_at IS NOT NULL",
+            &format!(
+                "SELECT min(p.retry_at) FROM pending_changes p
+                 WHERE p.retry_at IS NOT NULL AND NOT {HELD}"
+            ),
             [],
             |row| row.get(0),
         )?;
@@ -1080,6 +1095,15 @@ impl Store {
             .query_row("SELECT count(*) FROM pending_changes", [], |row| {
                 row.get::<_, i64>(0)
             })? as usize)
+    }
+
+    /// How many of them are to be sent (Settings says so): not one held (`HELD`).
+    pub fn changes_to_send(&self) -> Result<usize> {
+        Ok(self.connection.query_row(
+            &format!("SELECT count(*) FROM pending_changes p WHERE NOT {HELD}"),
+            [],
+            |row| row.get::<_, i64>(0),
+        )? as usize)
     }
 
     /// The server has change `id`: it goes. (One replaced meanwhile by a newer change of its kind
@@ -1118,11 +1142,14 @@ impl Store {
     }
 
     /// How many messages of mine weren't sent: their `send` refused (`postpone`), or held
-    /// (`hold_sends`), and waiting to be tried again (Settings says so).
+    /// (`hold_sends`), and waiting to be tried again (Settings says so); not one in the Trash,
+    /// which isn't (`HELD`).
     pub fn refused_sends(&self) -> Result<usize> {
         Ok(self.connection.query_row(
-            "SELECT count(*) FROM pending_changes
-             WHERE change = 'send' AND last_error IS NOT NULL",
+            &format!(
+                "SELECT count(*) FROM pending_changes p
+                 WHERE p.change = 'send' AND p.last_error IS NOT NULL AND NOT {HELD}"
+            ),
             [],
             |row| row.get::<_, i64>(0),
         )? as usize)

@@ -997,20 +997,17 @@ impl Root {
         }
     }
 
-    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good (but what's
-    /// waiting to be sent: `Store::destroy_trash`).
+    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good
+    /// (`Store::destroy_trash`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
-        let counts = (|| {
-            Ok::<_, anyhow::Error>((store.to_destroy(Purge::All)?, store.count(Mailbox::Trash)?))
-        })();
-        let Some((count, all)) = counts.log_err("count the trash") else {
+        let count = cx.global::<Store>().to_destroy(Purge::All);
+        let Some(count) = count.log_err("count the trash") else {
             return;
         };
         if count == 0 {
             return;
         }
-        let question = Words::empty_trash(count, all.saturating_sub(count));
+        let question = Words::empty_trash(count);
         let what = "emptying the trash".to_string();
         confirm::ask(self, question, what, window, cx, |_, _, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
@@ -1095,9 +1092,8 @@ impl Root {
     }
 
     /// "Permanently delete this thread", under the thread open in the Trash: after asking, it's
-    /// deleted for good (but what's waiting to be sent), and the page goes back to the list it was
-    /// opened from, the Trash's, the row that took its place selected (or the last). ⌘Z has
-    /// nothing to put back.
+    /// deleted for good, and the page goes back to the list it was opened from, the Trash's, the
+    /// row that took its place selected (or the last). ⌘Z has nothing to put back.
     fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Email(view) = &self.page else {
             return;

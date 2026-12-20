@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::Row;
 
-use super::{Attachment, Email, EmailSummary, PREVIEW_SOURCE_CHARS, Unsent, preview};
+use super::{Attachment, Email, EmailSummary, Mailbox, PREVIEW_SOURCE_CHARS, Unsent, preview};
 use crate::address::Address;
 
 /// The mailbox the message `e` is in, in its thread `t`, as `Role::mailbox_in` has it: mail that
@@ -46,11 +46,16 @@ fn unsent_columns() -> String {
     )
 }
 
-/// What `unsent_columns` say of a message's sending: none once it's sent (or never to be).
+/// What `unsent_columns` say of a message's sending: none once it's sent (or never to be), and
+/// held while its thread is in the Trash (`thread_mailbox`, of `place_columns`).
 fn unsent(row: &Row) -> rusqlite::Result<Option<Unsent>> {
     let Some(error) = row.get::<_, Option<String>>("unsent_error")? else {
         return Ok(None);
     };
+    if row.get::<_, Option<Mailbox>>("thread_mailbox")? == Some(Mailbox::Trash) {
+        let reason = (!error.is_empty()).then_some(error);
+        return Ok(Some(Unsent::Trashed { reason }));
+    }
     if error.is_empty() {
         return Ok(Some(Unsent::Waiting));
     }

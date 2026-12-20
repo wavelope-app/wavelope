@@ -467,8 +467,8 @@ impl Mail {
     }
 
     /// "Permanently delete this thread", under a thread in the Trash, after asking (`confirm.rs`):
-    /// the thread of message `id` deleted for good, but what's waiting to be sent. Returns how
-    /// many messages went (none for a thread that isn't in the Trash).
+    /// the thread of message `id` deleted for good, mine not sent yet too. Returns how many
+    /// messages went (none for a thread that isn't in the Trash).
     pub fn delete_thread(&mut self, id: EmailId, cx: &mut Context<Self>) -> Result<usize> {
         let Some(thread) = cx.global::<Store>().thread_of(id)? else {
             return Ok(0);

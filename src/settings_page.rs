@@ -349,7 +349,7 @@ impl SettingsPage {
         if let Some((_, status)) = crate::sync::status(cx) {
             let mut line = status.describe();
             let store = cx.global::<Store>();
-            let waiting = store.pending_count().unwrap_or_default();
+            let waiting = store.changes_to_send().unwrap_or_default();
             if waiting > 0 {
                 let changes = if waiting == 1 { "change" } else { "changes" };
                 line.push_str(&format!(" · {waiting} {changes} to send"));
