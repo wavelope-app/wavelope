@@ -228,7 +228,7 @@ impl EmailView {
         }
         self.mark_found(cx);
         if let Some(index) = found.message {
-            self.select_part(index, found.part, false, cx);
+            self.select(index, false, cx);
         }
         let Some(finding) = self.finding.as_mut() else {
             return;

@@ -473,9 +473,9 @@ scenario_thread() {
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
 
-  step "What Maria forwards is in a box under her note, on her sheet; j stops on it"
-  # Tested off screen too, with the mouse, m and a forward of a forward (src/ui_tests/forward.rs).
-  # Here, the column gliding to it in a real window.
+  step "What Maria forwards is in a box under her note, on her sheet"
+  # Tested off screen too, with j, k, G and the mouse passing it by, m and a forward of a forward
+  # (src/ui_tests/forward.rs). Here, drawn in a real window.
   moodboard=$(id_of "Moodboard for the new site")
   check "g, then j down to Maria's moodboard" select_down "$moodboard"
   log_mark
@@ -489,14 +489,6 @@ scenario_thread() {
     drawn_below "text of forward 1 of email $moodboard" "part of forward 1 of email $moodboard"
   sleep 0.5
   shot 05c-forward
-  log_mark
-  key $KEY_J
-  check "j: Tom's notes" wait_for 3 log_since "showed forward 1 of email $moodboard"
-  sleep 0.6
-  shot 05d-forward-current
-  log_mark
-  key $KEY_K
-  check "k: her note again" wait_for 3 log_since "showed email $moodboard in its thread"
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"

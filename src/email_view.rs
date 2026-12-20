@@ -36,9 +36,9 @@
 //! line, its header a memo (From, Sent, To, Cc, and its subject where it isn't the thread's:
 //! `memo::render_forward`); who wrote it is its From, not in the margin
 //! (`references/forwarded-outline.html`, Bead). A forward in it is in a box under that in turn.
-//! It isn't a message of its own: j and k stop on it (the gold dot on its box's line, level with
-//! its first line), but the keys act on the message it came in. With nothing written over it,
-//! the message's part is its memo alone.
+//! It isn't a message of its own: j, k and the mouse pass it by, the gold dot staying beside the
+//! message it came in, which the keys act on. With nothing written over it, the message's part
+//! is its memo alone.
 //!
 //! A reply is written at the bottom of the thread (`reply`), on a sheet under the others, with its
 //! buttons along the bottom of its sheet, the column gliding to it as to a message (`ToReply`).
@@ -149,8 +149,6 @@ const BOX_TOP: f32 = 26.;
 /// "Forwarded" on the box's top line, parting it, its icon over the text's edge.
 const LABEL_HEIGHT: f32 = 20.;
 const LABEL_PADDING: f32 = 8.;
-/// On a forward, the gold dot is on its box's line, the sheet round it parting the line.
-const BEAD_RING: f32 = 3.;
 
 pub const BODY_SIZE: f32 = 20.;
 pub const BODY_LINE_HEIGHT: f32 = 31.;
@@ -318,9 +316,6 @@ pub struct EmailView {
     /// The message the keys act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
-    /// Where on the current message's sheet j and k stopped: 0, its own part; 1 on, a forward in
-    /// it (folded under it), the first being 1.
-    part: usize,
     scroll: ScrollHandle,
     /// In the main window: the message an undone action is flying back to. While it's one of
     /// these, its sheet stays hidden until the envelope lands.
@@ -401,8 +396,6 @@ struct ForwardText {
     memo: Option<ForwardMemo>,
     /// Its text, to select and copy.
     body: Entity<TextField>,
-    /// Where its part of the sheet was drawn last, in the window: j and k glide to it.
-    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     _links: Subscription,
 }
 
@@ -419,7 +412,6 @@ impl ForwardText {
             forward: Forward::default(),
             memo: None,
             body,
-            bounds: Rc::default(),
             _links,
         }
     }
@@ -822,7 +814,6 @@ impl EmailView {
                 messages,
                 subject,
                 current,
-                part: 0,
                 scroll: ScrollHandle::new(),
                 landing: None,
                 reading: None,
@@ -968,11 +959,6 @@ impl EmailView {
             .position(current_id)
             .or_else(|| self.position(self.opened))
             .unwrap_or(after);
-        // On a forward that's still there, or the message's own part.
-        if self.id() != current_id {
-            self.part = 0;
-        }
-        self.part = self.part.min(self.parts(self.current));
         self.show_subject(cx);
         // Marked read meanwhile (M, another window): nothing left to mark.
         let current = self.current();
@@ -1126,7 +1112,6 @@ impl EmailView {
             Destination::End => -end,
             Destination::Offset(offset) => offset,
             Destination::Found => self.found_target?,
-            Destination::Current if self.part > 0 => self.offset_of_part()?,
             Destination::Current if self.current == 0 => px(0.),
             Destination::Current | Destination::Reply => {
                 // The reply is the column's child after the messages.
@@ -1140,27 +1125,6 @@ impl EmailView {
             }
         };
         Some(target.clamp(-end, px(0.)))
-    }
-
-    /// The column's offset with the current forward's part of its sheet a little above the middle
-    /// of the page, or at its top if it's taller than the page, as a message is put. None before
-    /// it's been drawn.
-    fn offset_of_part(&self) -> Option<Pixels> {
-        let message = self.messages.get(self.current)?;
-        let sheet = message.sheet_bounds.get()?;
-        let part = message.texts.forwards.get(self.part - 1)?.bounds.get()?;
-        // The sheet is at the bottom of its message's item, the part where it was on it (the
-        // bounds drawn last were where the column was then: only their difference counts).
-        let item = self.scroll.bounds_for_item(self.current)?;
-        let top = item.bottom() - sheet.size.height + (part.top() - sheet.top());
-        let page = self.scroll.bounds();
-        let height = part.size.height + px(GAP);
-        Some(offset_to_show(
-            page.top(),
-            page.size.height,
-            top - px(GAP),
-            height,
-        ))
     }
 
     /// The thread shown once the column's been laid out and its sheets measured (hidden
@@ -1220,59 +1184,13 @@ impl EmailView {
     /// the middle of the page (or at its top: `offset_of`) with `scroll`, otherwise stopping where
     /// it is, and marks it read in a while if it's unread.
     fn select(&mut self, index: usize, scroll: bool, cx: &mut Context<Self>) {
-        self.select_part(index, 0, scroll, cx);
-    }
-
-    /// How many parts the sheet of the message at `index` is folded into past its own: one for
-    /// each forward in it.
-    fn parts(&self, index: usize) -> usize {
-        self.messages
-            .get(index)
-            .map_or(0, |message| message.texts.forwards.len())
-    }
-
-    /// j, k, g and G stop on a message, and on each forward in it: there's somewhere to go from
-    /// one to the next (and the gold dot says where).
-    fn has_stops(&self) -> bool {
-        self.messages.len() > 1 || self.parts(0) > 0
-    }
-
-    /// The part of the sheet of the message at `index` that `position` (in the window) is on, as
-    /// it was drawn last: a forward's (1 on), or its own (0).
-    fn part_at(&self, index: usize, position: Point<Pixels>) -> usize {
-        let Some(message) = self.messages.get(index) else {
-            return 0;
-        };
-        (message.texts.forwards.iter().enumerate())
-            .rev()
-            .find(|(_, text)| {
-                text.bounds
-                    .get()
-                    .is_some_and(|bounds| position.y >= bounds.top())
-            })
-            .map_or(0, |(index, _)| index + 1)
-    }
-
-    /// `select`, and on the message's sheet, its `part` (0: its own; 1 on, a forward in it).
-    fn select_part(&mut self, index: usize, part: usize, scroll: bool, cx: &mut Context<Self>) {
         if index >= self.messages.len() {
             return;
         }
-        let part = part.min(self.parts(index));
         if index != self.current {
             self.current = index;
-            self.part = part;
             debug_log(format_args!("showed email {} in its thread", self.id()));
-            if part > 0 {
-                debug_log(format_args!("showed forward {part} of email {}", self.id()));
-            }
             self.start_reading();
-        } else if part != self.part {
-            self.part = part;
-            match part {
-                0 => debug_log(format_args!("showed email {} in its thread", self.id())),
-                _ => debug_log(format_args!("showed forward {part} of email {}", self.id())),
-            }
         }
         if scroll {
             self.glide_to(Destination::Current, cx);
@@ -1280,6 +1198,12 @@ impl EmailView {
             self.glide = None;
         }
         cx.notify();
+    }
+
+    /// j, k, g and G have somewhere to go from one message to the next (and the gold dot says
+    /// where): forwards aren't stops, only the messages they came in.
+    fn has_stops(&self) -> bool {
+        self.messages.len() > 1
     }
 
     /// The column glides to the current message (or the end), from where it is now, on the way
@@ -1303,8 +1227,6 @@ impl EmailView {
                         Destination::Offset(_) | Destination::Reply | Destination::Found,
                         Some(target),
                     ) => Some(target),
-                    // A forward: where it is on its sheet (its message's top wouldn't show it).
-                    (Destination::Current, Some(target)) if self.part > 0 => Some(target),
                     _ => None,
                 };
                 match at {
@@ -1343,13 +1265,12 @@ impl EmailView {
     /// one, as in a list (and the column stops where it is). Not while a reply's being written:
     /// the mouse goes over the thread on its way; nor if it's only been nudged since ⌃D or ⌃U.
     fn hover(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let part = self.part_at(index, position);
         if !self.left
-            && (index, part) != (self.current, self.part)
+            && index != self.current
             && !self.reply_focused
             && self.still_mouse.moved(position)
         {
-            self.select_part(index, part, false, cx);
+            self.select(index, false, cx);
         }
     }
 
@@ -1386,23 +1307,17 @@ impl EmailView {
         cx.notify();
     }
 
-    /// j: the next forward on the current message's sheet, or the next message.
+    /// j: the next message.
     fn next_email(&mut self, _: &NextEmail, _: &mut Window, cx: &mut Context<Self>) {
-        if self.part < self.parts(self.current) {
-            self.select_part(self.current, self.part + 1, true, cx);
-        } else if self.current + 1 < self.messages.len() {
+        if self.current + 1 < self.messages.len() {
             self.select(self.current + 1, true, cx);
         }
     }
 
-    /// k: the forward over this one, the message's own part, or the message before, at its last
-    /// forward if it has any.
+    /// k: the message before.
     fn previous_email(&mut self, _: &PreviousEmail, _: &mut Window, cx: &mut Context<Self>) {
-        if self.part > 0 {
-            self.select_part(self.current, self.part - 1, true, cx);
-        } else if self.current > 0 {
-            let before = self.current - 1;
-            self.select_part(before, self.parts(before), true, cx);
+        if self.current > 0 {
+            self.select(self.current - 1, true, cx);
         }
     }
 
@@ -1411,15 +1326,14 @@ impl EmailView {
         self.select(0, true, cx);
     }
 
-    /// G: the last message (its last forward, if it has any); there already, its end.
+    /// G: the last message; there already, its end.
     fn last_email(&mut self, _: &LastEmail, _: &mut Window, cx: &mut Context<Self>) {
         let last = self.messages.len() - 1;
-        let part = self.parts(last);
-        if (self.current, self.part) == (last, part) {
+        if self.current == last {
             self.glide_to(Destination::End, cx);
             cx.notify();
         } else {
-            self.select_part(last, part, true, cx);
+            self.select(last, true, cx);
         }
     }
 
@@ -2053,9 +1967,8 @@ impl EmailView {
             std::iter::once(top)
                 .chain(forwards.iter().enumerate().map(|(at, text)| {
                     let number = at + 1;
-                    let dot = dot && self.part == number;
                     let attachments = attachments.take().filter(|_| number == last);
-                    self.render_forward(index, number, text, dot, attachments, theme)
+                    self.render_forward(index, number, text, attachments, theme)
                 }))
                 .collect()
         } else {
@@ -2071,11 +1984,26 @@ impl EmailView {
             ),
             false => (SHEET_PADDING_TOP, BODY_LINE_HEIGHT),
         };
-        let dot = (dot && self.part == 0).then(|| {
+        let dot = dot.then(|| {
             ui::selection_dot(theme)
                 .absolute()
                 .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
                 .top(px(first_line.0 + (first_line.1 - ui::SELECTION_DOT) / 2.))
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            log_position(
+                                format!("gold dot on the sheet of email {id}"),
+                                bounds.center(),
+                            )
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
         });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
@@ -2107,12 +2035,11 @@ impl EmailView {
                 this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                     this.hover(index, event.position, cx)
                 }))
-                .capture_any_mouse_down(cx.listener(
-                    move |this, event: &MouseDownEvent, _, cx| {
-                        let part = this.part_at(index, event.position);
-                        this.select_part(index, part, false, cx)
-                    },
-                ))
+                .capture_any_mouse_down(
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.select(index, false, cx)
+                    }),
+                )
             })
             .child(
                 canvas(
@@ -2149,22 +2076,19 @@ impl EmailView {
     /// The forward `number` (from 1) on the sheet of the message at `index`, its `text`, in a
     /// hairline box let out into the sheet's padding, its text where the message's is
     /// (`references/forwarded-outline.html`, Bead): "Forwarded" on its top line, over the text's
-    /// edge; its memo and its text, and in the last, the message's `attachments`; with the `dot`
-    /// (j and k stopped on it), the gold dot on its left line, level with its first line. Who
-    /// wrote it is its memo's From: no one is in the margin beside it.
+    /// edge; its memo and its text, and in the last, the message's `attachments`. It's no stop for
+    /// j and k: the gold dot stays beside the message's own. Who wrote it is its memo's From: no
+    /// one is in the margin beside it.
     fn render_forward(
         &self,
         index: usize,
         number: usize,
         text: &ForwardText,
-        dot: bool,
         attachments: Option<AnyElement>,
         theme: &Theme,
     ) -> AnyElement {
         let id = self.messages[index].email.id;
-        let bounds = text.bounds.clone();
         let memo = (text.memo.as_ref()).map(|memo| memo::render_forward(memo, id, number, theme));
-        let first_line = forward_first_line(memo.is_some());
         // Over its first line: the memo is pulled up, as a message's is.
         let top = BOX_LINE + BOX_TOP + if memo.is_some() { memo::PULL_UP } else { 0. };
         let body = render_text(
@@ -2183,33 +2107,6 @@ impl EmailView {
             .border(px(BOX_LINE))
             .border_color(theme.forward_line)
             .rounded(px(BOX_RADIUS));
-        let ring = ui::SELECTION_DOT + 2. * BEAD_RING;
-        let dot = dot.then(|| {
-            div()
-                .absolute()
-                .left(px(BOX_LINE / 2. - ring / 2.))
-                .top(px(first_line - ring / 2.))
-                .size(px(ring))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(theme.sheet)
-                .child(ui::selection_dot(theme))
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            let what = format!("gold dot on forward {number} of email {id}");
-                            log_position(what, bounds.center());
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-        });
         let label = div()
             .absolute()
             .top(px((BOX_LINE - LABEL_HEIGHT) / 2.))
@@ -2235,7 +2132,6 @@ impl EmailView {
             .child(
                 canvas(
                     move |part, _, _| {
-                        bounds.set(Some(part));
                         // Under its label, for the tests to click.
                         let under = point(part.center().x, part.top() + px(BOX_TOP / 2.));
                         log_position(format!("part of forward {number} of email {id}"), under);
@@ -2252,7 +2148,6 @@ impl EmailView {
             .children(memo)
             .child(body)
             .children(attachments)
-            .children(dot)
             .into_any_element()
     }
 
@@ -2507,7 +2402,7 @@ fn render_quote_button(
     let button = quote_button::button(("quote", id.0 as u64), message.quote_shown, turn, theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if this.has_stops() {
-                this.select_part(index, 0, false, cx);
+                this.select(index, false, cx);
             }
             this.flip_quote(index, cx)
         }))
@@ -2657,8 +2552,8 @@ impl Render for EmailView {
                 (folding, shake::offset(email.id, window, cx))
             })
             .collect();
-        // In a thread (or on a sheet with a forward), the current message has the dot, while a
-        // reply's written too: it stays the one answered.
+        // In a thread, the current message has the dot (never a forward in it), while a reply's
+        // written too: it stays the one answered.
         let stops = self.has_stops();
         let messages: Vec<AnyElement> = foldings
             .into_iter()
@@ -2777,17 +2672,6 @@ struct SheetStyle {
     folding: Option<Folding>,
     /// How far to the side a move it refused shakes it now (`shake.rs`).
     shake: Pixels,
-}
-
-/// The middle of the first line in a forward's box, from its top: its memo's (with one), or its
-/// text's. The gold dot is level with it.
-fn forward_first_line(memo: bool) -> f32 {
-    BOX_LINE
-        + BOX_TOP
-        + match memo {
-            true => memo::LINE_HEIGHT * UI_SCALE / 2.,
-            false => BODY_LINE_HEIGHT / 2.,
-        }
 }
 
 /// How much of the room a message leaves on the page goes above it: a little less than half, so

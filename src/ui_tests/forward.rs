@@ -1,10 +1,10 @@
 //! A message forwarded in another, in a box on its sheet (`email_view.rs`,
 //! `references/forwarded-outline.html`, Bead): Maria's note over Tom's notes, his in a hairline
 //! box let out into the sheet's padding, his text where hers is, "Forwarded" on its line, its
-//! header a memo (From, Sent, To), no one beside it in the margin. j and k stop on it, the gold
-//! dot on its line, the mouse over it too, and the keys act on Maria's message. A forward of a
-//! forward with nothing written over it: the message's memo alone, then one forward's box under
-//! the other's, each with its subject where it isn't the thread's.
+//! header a memo (From, Sent, To), no one beside it in the margin. It's no stop: j, k, G and the
+//! mouse over it go from message to message, the gold dot beside Maria's, and the keys act on
+//! hers. A forward of a forward with nothing written over it: the message's memo alone, then one
+//! forward's box under the other's, each with its subject where it isn't the thread's.
 
 use std::time::Duration;
 
@@ -29,27 +29,6 @@ fn below(ui: &Ui, what: &str, other: &str) -> bool {
         (Some(what), Some(other)) => what.1 > other.1,
         _ => false,
     }
-}
-
-/// The sum of a color's channels: the lower, the darker.
-fn darkness(color: [u8; 3]) -> i32 {
-    -color.iter().map(|&channel| channel as i32).sum::<i32>()
-}
-
-/// Whether the gold dot at `dot` is on its box's line: gold; the line going on above and below
-/// it, darker than the sheet beside it; the sheet round the dot, parting the line.
-fn on_the_line(ui: &mut Ui, dot: (i32, i32)) -> bool {
-    let gold = ui.color_at(dot);
-    let line = (-1..=1)
-        .map(|dx| darkness(ui.color_at((dot.0 + dx, dot.1 + 24))))
-        .max()
-        .unwrap_or(i32::MIN);
-    let sheet = ui.color_at((dot.0 + 12, dot.1 + 24));
-    let ring = ui.color_at((dot.0, dot.1 - 6));
-    let beside = ui.color_at((dot.0 + 12, dot.1 - 6));
-    gold[0] as i32 > gold[2] as i32 + 40
-        && line > darkness(sheet) + 30
-        && (0..3).all(|i| ring[i].abs_diff(beside[i]) <= 6)
 }
 
 /// Tom forwarding Lukas's quote to Maria, who forwards it on with nothing written over it.
@@ -120,73 +99,103 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.shot("folded");
 
-    ui.step("j and k stop on the forward; the keys act on her message");
-    ui.key_logs("j", "j: Tom's forward", &format!("showed {forward}"))?;
-    ui.wait(ms(600));
-    let dot = ui.at(&format!("gold dot on {forward}"));
-    let from = ui.at(&format!("memo's From names of {forward}"));
-    let on_it = dot.is_some_and(|dot| on_the_line(ui, dot));
-    ui.check("the gold dot on his box's line", on_it)?;
-    ui.check(
-        "level with his memo's first row",
-        // The names logged where they start: their row's middle half its line further down.
-        dot.zip(from).is_some_and(|(dot, from)| {
-            let middle = from.1 + (crate::memo::LINE_HEIGHT * crate::theme::UI_SCALE / 2.) as i32;
-            dot.1.abs_diff(middle) <= 2
-        }),
-    )?;
-    ui.shot("on-the-forward");
+    ui.step("Her message alone: j passes his forward by, with nowhere else to go");
     ui.log_mark();
     ui.key("j");
+    ui.wait(ms(300));
+    ui.check("j: no stop on his forward", !ui.log_since("showed"))?;
     ui.check(
-        "j again: nowhere further (it's the last stop)",
-        !ui.log_since("showed"),
+        "no gold dot: one message, nothing to go to",
+        ui.at(&format!("gold dot on the sheet of email {moodboard}"))
+            .is_none(),
     )?;
+    let his = ui.at(&part).expect("his part");
+    ui.mouse_to((his.0, his.1 + 60));
     ui.key_logs(
         "m",
-        "m marks her message unread, from his part",
+        "m marks her message unread, the mouse over his part",
         &format!("marked email {moodboard} unread"),
     )?;
     ui.wait(ms(600));
-    ui.shot("unread-corner-on-his-part");
+    ui.shot("unread-corner");
     ui.key_logs(
         "m",
         "m again: read",
         &format!("marked email {moodboard} read"),
     )?;
+
+    ui.step("Sarah answers in the thread: j, k and G go from message to message, past his forward");
+    ui.log_mark();
+    let answer = ui.deliver_reply(
+        moodboard,
+        "sarah@millerlabs.io",
+        "Re: Moodboard for the new site",
+        "All three, yes. The wave as a divider is lovely.",
+    );
+    ui.wait(ms(300));
+    ui.check(
+        "her answer under it, in the thread",
+        ui.log_since(&format!("showed thread of email {moodboard}: 2 messages")),
+    )?;
+    let dot = ui.at(&format!("gold dot on the sheet of email {moodboard}"));
+    let from = ui.at(&format!("memo's From names of {forward}"));
+    ui.check(
+        "the gold dot beside Maria's message, above his box",
+        dot.zip(from).is_some_and(|(dot, from)| dot.1 < from.1),
+    )?;
+    ui.shot("dot-on-hers");
+    ui.key_logs(
+        "j",
+        "j: past his forward, to Sarah's",
+        &format!("showed email {answer} in its thread"),
+    )?;
+    let skipped = ui.log_since(&format!("showed {forward}"));
+    ui.check("never his forward", !skipped)?;
     ui.key_logs(
         "k",
-        "k: back to her note",
+        "k: Maria's again, not his forward",
         &format!("showed email {moodboard} in its thread"),
     )?;
     ui.key_logs(
         "shift-g",
-        "G: the last stop, his",
-        &format!("showed {forward}"),
+        "G: the last, Sarah's",
+        &format!("showed email {answer} in its thread"),
     )?;
     ui.key_logs(
         "g",
-        "g: the first, hers",
+        "g: the first, Maria's",
         &format!("showed email {moodboard} in its thread"),
     )?;
     ui.wait(ms(600));
 
-    ui.step("The mouse over his part makes it the current stop, over hers, hers");
-    let his = ui.at(&part).expect("his part");
-    ui.log_mark();
-    ui.mouse_to((his.0, his.1 + 60));
-    ui.check(
-        "over his part: his",
-        ui.log_since(&format!("showed {forward}")),
+    ui.step("The mouse over his part makes her message the current one: his part is hers");
+    ui.key_logs(
+        "j",
+        "j: Sarah's, the bottom of Maria's sheet above it",
+        &format!("showed email {answer} in its thread"),
     )?;
-    let hers = ui
-        .at(&format!("text of email {moodboard}"))
-        .expect("her text");
+    ui.wait(ms(600));
+    // Inside his box, which ends short of the bottom of Maria's sheet, in from its side.
+    let corner = ui
+        .at(&format!("bottom left corner of email {moodboard}"))
+        .expect("the bottom of Maria's sheet");
+    let his = (corner.0 + 60, corner.1 - 60);
     ui.log_mark();
-    ui.mouse_to(hers);
+    ui.mouse_to(his);
     ui.check(
-        "over her text: hers",
+        "over his part: Maria's",
         ui.log_since(&format!("showed email {moodboard} in its thread")),
+    )?;
+    ui.check("not his", !ui.log_since(&format!("showed {forward}")))?;
+    ui.shot("mouse-on-his-part");
+    let answer_text = ui
+        .at(&format!("text of email {answer}"))
+        .expect("Sarah's text");
+    ui.log_mark();
+    ui.mouse_to(answer_text);
+    ui.check(
+        "over Sarah's text: hers",
+        ui.log_since(&format!("showed email {answer} in its thread")),
     )?;
     ui.mouse_to((his.0, his.1 + 2000));
     ui.key_logs("escape", "Escape: the list", "showed list")?;
@@ -231,26 +240,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         ),
     )?;
     ui.shot("nothing-written");
-    ui.key_logs(
-        "j",
-        "j: Tom's",
-        &format!("showed forward 1 of email {quote}"),
-    )?;
-    ui.key_logs(
-        "j",
-        "j: the printer's",
-        &format!("showed forward 2 of email {quote}"),
-    )?;
-    ui.wait(ms(600));
-    let dot = ui.at(&format!("gold dot on forward 2 of email {quote}"));
-    let on_it = dot.is_some_and(|dot| on_the_line(ui, dot));
-    ui.check("the gold dot on the printer's box's line", on_it)?;
-    ui.shot("the-printers");
-    ui.key_logs(
-        "k",
-        "k: Tom's again",
-        &format!("showed forward 1 of email {quote}"),
-    )?;
+    ui.log_mark();
+    ui.key("j j");
+    ui.wait(ms(300));
+    ui.check("j: neither forward a stop", !ui.log_since("showed"))?;
 
     ui.step("f forwards it on: what's written, the signature, then the message under it");
     ui.key_logs("f", "f forwards Maria's message", "opened compose (Forward")?;

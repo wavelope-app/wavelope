@@ -1067,12 +1067,35 @@ impl Ui {
         subject: &str,
         text: &str,
     ) -> i64 {
+        self.deliver_in(None, mailbox, from, subject, text)
+    }
+
+    /// A reply from `from` saying `text` comes in to the inbox, in message `to`'s thread.
+    pub fn deliver_reply(&mut self, to: i64, from: &str, subject: &str, text: &str) -> i64 {
+        let thread = self.cx.update(|cx| {
+            let store = cx.global::<Store>();
+            store
+                .thread_of(crate::store::EmailId(to))
+                .expect("its thread")
+        });
+        self.deliver_in(thread, crate::store::Mailbox::Inbox, from, subject, text)
+    }
+
+    /// A message comes in, in `thread` (none: one of its own).
+    fn deliver_in(
+        &mut self,
+        thread: Option<crate::store::ThreadId>,
+        mailbox: crate::store::Mailbox,
+        from: &str,
+        subject: &str,
+        text: &str,
+    ) -> i64 {
         let id = self.cx.update(|cx| {
             let id = cx
                 .global::<Store>()
                 .insert_incoming(&crate::store::Incoming {
                     mailbox,
-                    thread: None,
+                    thread,
                     seen: false,
                     from: crate::address::Address::new("", from),
                     reply_to: "",
