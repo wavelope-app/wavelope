@@ -124,7 +124,8 @@ unread_to_sort() {
     and not e.seen and not exists (select 1 from contact_addresses a
       join contacts c on c.id = a.contact_id where a.id = e.from_address_id and not c.approved)"
 }
-log_since_matching() { tail -n "+$log_start" "$log" | grep -qE -- "$1"; } # an extended regex
+# An extended regex, read to the end as `log_since` is (grep -q's SIGPIPE fails under pipefail).
+log_since_matching() { tail -n "+$log_start" "$log" | grep -E -- "$1" >/dev/null; }
 # glided <id>: since the mark, a message of the thread was drawn on its way up the page (in two
 # frames or more well below where it ended up), not where it ended up at once.
 glided() {

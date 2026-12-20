@@ -73,7 +73,9 @@ log_has() { grep -qF -- "$1" "$log"; }
 log_count() { grep -cF -- "$1" "$log"; }
 log_count_is() { [[ "$(log_count "$1")" -eq "$2" ]]; } # log_count_is <text> <times>
 log_mark() { log_start=$(($(wc -l <"$log") + 1)); }   # log_since looks only at lines after this
-log_since() { tail -n "+$log_start" "$log" | grep -qF -- "$1"; }
+# log_since reads to the end (no -q): grep stopping at the match left tail writing into a closed
+# pipe, and its SIGPIPE failed the check under pipefail, with 16 KB or more after the match.
+log_since() { tail -n "+$log_start" "$log" | grep -F -- "$1" >/dev/null; }
 sql() { sqlite3 "$db" "$1"; }
 windows_are() { [[ "$("$helper" count "$app_pid")" == "$1" ]]; } # windows_are <count>
 keyboard_is() { [[ "$("$helper" keyboard | cut -d' ' -f2)" == "$1" ]]; } # keyboard_is en|sk
