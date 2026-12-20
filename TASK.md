@@ -362,6 +362,8 @@ Import email from HEY archive. It should properly create the Waterway entities, 
 
 First analyze the content in `references/mail`, create the import script and launch a preview with all the email imported in that preview, ensuring the preview doesn't connect to the real servers like the installed app does.
 
+Also compare this solution for migrating from HEY to Fastmail vs importing the HEY archive at Fastmail itself. Would it categorize the stuff as we need it to? In which case the import script here isn't necessary.
+
 ## Misc ideas
 
 ### Sync all content remotely
