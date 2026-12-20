@@ -1946,7 +1946,6 @@ impl EmailView {
             .text_color(theme.text)
             .underline()
             .cursor_pointer()
-            .hover(|style| style.text_color(theme.accent))
             .on_click(move |_, _, cx| {
                 cx.defer(move |cx| root::show_in_main_window(open, cx));
             })
@@ -2423,7 +2422,6 @@ impl EmailView {
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(theme.accent)
             .cursor_pointer()
-            .hover(|style| style.underline())
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 if event.click_count() == 1 {
                     this.save_all_attachments(index, cx);
