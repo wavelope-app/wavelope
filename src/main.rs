@@ -74,6 +74,7 @@ mod ui;
 #[cfg(feature = "ui-tests")]
 mod ui_tests;
 mod underline;
+mod uploads;
 mod vacuuming;
 mod wheel;
 mod window_state;
@@ -645,7 +646,8 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
 }
 
 /// What runs on once the database is the app's: the account my file names taken up (or the
-/// database's written there, `config::on_start`), the sync, and the Trash's purge.
+/// database's written there, `config::on_start`), what's left in `Attachments/` that no message
+/// names cleared, the sync, and the Trash's purge.
 pub fn started(cx: &mut App) {
     if let Some(file) = cx.try_global::<config::ConfigFile>() {
         let done = config::on_start(file, cx.global::<Store>());
@@ -657,6 +659,8 @@ pub fn started(cx: &mut App) {
         }
         config::reload(cx);
     }
+    // Before the sync downloads anything, or anything's attached.
+    (cx.global::<Store>().sweep_attachments()).log_err("clear the attachments no message names");
     if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
         sync::start(path, cx);
     }

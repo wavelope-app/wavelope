@@ -328,6 +328,10 @@ pub enum TextFieldEvent {
     SpellingResolved { range: Range<usize>, new_len: usize },
     /// A link (or an image) in read-only rich text was clicked: its URL.
     OpenLink(String),
+    /// An image drawn in read-only rich text was double-clicked: its source.
+    OpenPicture(String),
+    /// An image of read-only rich text couldn't be decoded (it's a chip): its source.
+    PictureFailed(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -415,6 +419,8 @@ pub struct TextField {
     drawn: HashSet<String>,
     /// The tiny ones not drawn (`pictures::is_tiny`), logged once too (`skipped image …`).
     skipped: HashSet<String>,
+    /// Those that couldn't be decoded, each said once (`TextFieldEvent::PictureFailed`).
+    failed: HashSet<String>,
     language: Language,
 
     selected_range: Range<usize>,
@@ -559,6 +565,7 @@ impl TextField {
             .retain(|source, _| kept.contains_key(source));
         self.drawn.retain(|source| kept.contains_key(source));
         self.skipped.retain(|source| kept.contains_key(source));
+        self.failed.retain(|source| kept.contains_key(source));
         cx.notify();
     }
 
@@ -681,6 +688,20 @@ impl TextField {
         rich::link_at(&self.spans, offset).map(str::to_string)
     }
 
+    /// The source of the image drawn at `offset` in read-only text (loaded, not a chip): what a
+    /// double-click there opens.
+    fn drawn_picture_at(&self, offset: usize) -> Option<String> {
+        if !self.read_only || self.pictures.is_empty() {
+            return None;
+        }
+        let at = |range: &Range<usize>| range.start <= offset && offset < range.end;
+        (self.shown_images().into_iter())
+            .find(|(range, _, shown)| {
+                at(range) && matches!(shown, pictures::Shown::Drawn { image: Some(_), .. })
+            })
+            .map(|(_, picture, _)| picture.source.clone())
+    }
+
     fn blank(focus_handle: FocusHandle, placeholder: SharedString) -> Self {
         Self {
             focus_handle,
@@ -696,6 +717,7 @@ impl TextField {
             picture_states: HashMap::new(),
             drawn: HashSet::new(),
             skipped: HashSet::new(),
+            failed: HashSet::new(),
             muted: Vec::new(),
             paragraphs: Vec::new(),
             spans: Vec::new(),
@@ -1982,6 +2004,9 @@ impl TextField {
         let place = self.place_for_mouse_position(event.position);
         let offset = place.0;
         match event.click_count {
+            2 if let Some(source) = self.drawn_picture_at(offset) => {
+                cx.emit(TextFieldEvent::OpenPicture(source));
+            }
             2 => {
                 let word = self.word_range_at(offset);
                 self.move_to(word.start, window, cx);
@@ -4361,7 +4386,12 @@ impl Render for TextField {
                         }
                         PictureState::Loaded(image)
                     }
-                    Some(Err(_)) => PictureState::Failed,
+                    Some(Err(_)) => {
+                        if self.failed.insert(source.clone()) {
+                            cx.emit(TextFieldEvent::PictureFailed(source.clone()));
+                        }
+                        PictureState::Failed
+                    }
                 };
                 self.picture_states.insert(source.clone(), state);
             }

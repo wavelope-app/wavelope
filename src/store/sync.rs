@@ -11,7 +11,7 @@
 //! does. A message changed here and not yet told to the server keeps what was done here: the
 //! server's read state or mailbox for it waits until the change has been sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, Utc};
@@ -161,6 +161,10 @@ pub struct Outgoing {
     pub jmap_id: Option<JmapEmailId>,
     /// The server's copy of what it answers: answered (`$answered`) once it's sent.
     pub answers: Option<JmapEmailId>,
+    /// Its attachments: its files, and the inline images its text shows.
+    pub attachments: Vec<super::Attachment>,
+    /// The content ids its HTML refers to (`cid:`): those of its attachments are inline parts.
+    pub inline: HashSet<String>,
 }
 
 /// Our mailboxes in the order a message in several of them is placed: where it is from the
@@ -311,6 +315,13 @@ impl Store {
             .prepare_cached("SELECT value FROM sync_state WHERE key = ?1")?
             .query_row([key], |row| row.get(0))
             .optional()?)
+    }
+
+    pub fn delete_sync_value(&self, key: &str) -> Result<()> {
+        self.connection
+            .prepare_cached("DELETE FROM sync_state WHERE key = ?1")?
+            .execute([key])?;
+        Ok(())
     }
 
     pub fn set_sync_value(&self, key: &str, value: &str) -> Result<()> {
@@ -1198,11 +1209,16 @@ impl Store {
                     .unwrap_or_default(),
                 None => (None, None),
             };
+            let rich = (email.rich.as_deref()).and_then(crate::rich::Rich::from_json);
             let html = match email.role {
-                Role::Draft => (email.rich.as_deref())
-                    .and_then(crate::rich::Rich::from_json)
+                Role::Draft => (rich.as_ref())
+                    .map(|rich| super::drafts::attached_only(rich, &email.attachments))
                     .map(|rich| rich.to_html_document()),
                 _ => store.html(id)?,
+            };
+            let inline = match &rich {
+                Some(rich) if html.is_some() => rich.inline_images().into_keys().collect(),
+                _ => HashSet::new(),
             };
             Ok(Some(Outgoing {
                 role: email.role,
@@ -1220,6 +1236,8 @@ impl Store {
                 references,
                 jmap_id,
                 answers,
+                attachments: email.attachments,
+                inline,
             }))
         })
     }

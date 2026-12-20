@@ -13,6 +13,7 @@ mod forward;
 mod from_html;
 mod from_text;
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
@@ -311,6 +312,60 @@ impl Rich {
                 }
             })
             .collect();
+    }
+
+    /// Its inline images (`cid:`, a message's attachments), by their content ids, with their alt
+    /// text: empty for decoration. Decoration included: which of a message's attachments its
+    /// text shows, whether its images load or not.
+    pub fn inline_images(&self) -> HashMap<String, String> {
+        let mut images: HashMap<String, String> = HashMap::new();
+        for span in &self.spans {
+            let Style::Image(picture) = &span.style else {
+                continue;
+            };
+            let Some(content_id) = content_id(&picture.source) else {
+                continue;
+            };
+            let alt = self.text[span.range.clone()].replace(IMAGE, "");
+            let named = images.entry(content_id.to_string()).or_default();
+            if named.is_empty() {
+                *named = alt.trim().to_string();
+            }
+        }
+        images
+    }
+
+    /// With its inline images (`cid:`) as `name` says, from the content id and alt text of each:
+    /// kept (`None`), or in its place the text it gives. Empty, it's taken out as decoration is
+    /// (`without_decoration`): a paragraph it was alone in goes with it.
+    pub fn with_inline_images(&self, mut name: impl FnMut(&str, &str) -> Option<String>) -> Rich {
+        let images: Vec<(Range<usize>, String, String)> = (self.spans.iter())
+            .filter_map(|span| match &span.style {
+                Style::Image(picture) => {
+                    let content_id = content_id(&picture.source)?;
+                    let alt = self.text[span.range.clone()].replace(IMAGE, "");
+                    Some((span.range.clone(), content_id.to_string(), alt))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut rich = self.clone();
+        let mut taken_out = false;
+        for (range, content_id, alt) in images.into_iter().rev() {
+            match name(&content_id, alt.trim()) {
+                None => {}
+                // Its alt text gone, it's decoration: taken out with the rest below.
+                Some(text) if text.is_empty() => {
+                    rich.replace(range.start + IMAGE.len_utf8()..range.end, "", &[]);
+                    taken_out = true;
+                }
+                Some(text) => rich.replace(range, &text, &[]),
+            }
+        }
+        match taken_out {
+            true => rich.without_decoration(),
+            false => rich,
+        }
     }
 
     /// Has text of its own, not only images' chips.
@@ -1119,6 +1174,12 @@ fn is_blank_line(line: &str) -> bool {
         .all(|c| c.is_whitespace() || c == 'ᐧ' || c == IMAGE)
 }
 
+/// The content id an inline image's source names (`cid:…`), one of its message's attachments.
+pub fn content_id(source: &str) -> Option<&str> {
+    let (scheme, content_id) = source.split_once(':')?;
+    scheme.eq_ignore_ascii_case("cid").then_some(content_id)
+}
+
 /// A file's name in angle brackets, as HEY writes an attachment it leaves out: `<photo.jpg>`
 /// (not an address).
 fn is_file_name(line: &str) -> bool {
@@ -1667,6 +1728,40 @@ mod tests {
             "On March 20, 2026, \"Jana\" <jana@example.sk> wrote:"
         );
         assert_eq!(hidden("See you.\n\nShe wrote:\n"), None);
+    }
+
+    #[test]
+    fn inline_images_by_content_id_named_or_taken_out() {
+        let html = r#"<p>Look:</p><p><img src="cid:a@hey" alt="IMG_1.jpg"></p>
+            <p>And <a href="https://example.com"><img src="CID:b" alt="Map"></a> here</p>
+            <p><img src="cid:c" alt=""></p><p><img src="https://example.com/x.png" alt="Web"></p>"#;
+        let rich = from_html(html);
+        let images = rich.inline_images();
+        assert_eq!(images.get("a@hey").map(String::as_str), Some("IMG_1.jpg"));
+        assert_eq!(images.get("b").map(String::as_str), Some("Map"));
+        // Decoration: shown, its alt text empty.
+        assert_eq!(images.get("c").map(String::as_str), Some(""));
+        assert_eq!(images.len(), 3);
+
+        let named = rich
+            .without_decoration()
+            .with_inline_images(|content_id, alt| {
+                Some(match content_id {
+                    "a@hey" => format!("<{alt}>"),
+                    _ => String::new(),
+                })
+            });
+        assert_eq!(
+            named.text,
+            "Look:\n\n<IMG_1.jpg>\n\nAnd here\n\n\u{FFFC}Web"
+        );
+        assert!(named.inline_images().is_empty());
+        assert!(
+            (named.spans.iter()).all(|span| !matches!(span.style, Style::Link(_))),
+            "the link was the image's alone"
+        );
+        // Kept: as it was.
+        assert_eq!(rich.with_inline_images(|_, _| None), rich);
     }
 
     #[test]

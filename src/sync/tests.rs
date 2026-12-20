@@ -1152,6 +1152,207 @@ fn delivered_to_friend(message_id: &Value) -> usize {
     0
 }
 
+fn file(
+    id: i64,
+    name: &str,
+    mime_type: &str,
+    content_id: Option<&str>,
+) -> crate::store::Attachment {
+    crate::store::Attachment {
+        id,
+        email_id: EmailId(1),
+        name: name.into(),
+        mime_type: mime_type.into(),
+        size: 10,
+        blob_id: Some(format!("B{id}")),
+        path: None,
+        content_id: content_id.map(String::from),
+    }
+}
+
+#[test]
+fn a_message_with_attachments_is_given_whole() {
+    let none = HashSet::new();
+    // Nothing attached: textBody and htmlBody.
+    assert_eq!(body_structure(true, &[], &none), None);
+    let pdf = file(1, "plan.pdf", "application/pdf", None);
+    let photo = file(2, "photo.png", "image/png", Some("photo@here"));
+    let shown = HashSet::from(["photo@here".to_string()]);
+    // A file: the text and its HTML as alternatives, with it.
+    assert_eq!(
+        body_structure(true, std::slice::from_ref(&pdf), &none),
+        Some(json!({"type": "multipart/mixed", "subParts": [
+            {"type": "multipart/alternative", "subParts": [
+                {"partId": "t", "type": "text/plain"},
+                {"partId": "h", "type": "text/html"}]},
+            {"blobId": "B1", "type": "application/pdf", "name": "plan.pdf",
+             "disposition": "attachment"}]}))
+    );
+    // An inline image the HTML shows: with it, related.
+    assert_eq!(
+        body_structure(true, std::slice::from_ref(&photo), &shown),
+        Some(json!({"type": "multipart/alternative", "subParts": [
+            {"partId": "t", "type": "text/plain"},
+            {"type": "multipart/related", "subParts": [
+                {"partId": "h", "type": "text/html"},
+                {"blobId": "B2", "type": "image/png", "name": "photo.png",
+                 "disposition": "inline", "cid": "photo@here"}]}]}))
+    );
+    // Both.
+    let both = body_structure(true, &[pdf.clone(), photo.clone()], &shown).unwrap();
+    assert_eq!(both["type"], "multipart/mixed");
+    assert_eq!(
+        both["subParts"][0]["subParts"][1]["type"],
+        "multipart/related"
+    );
+    assert_eq!(both["subParts"][1]["name"], "plan.pdf");
+    // An inline image the text doesn't show (taken out of a forward's) doesn't go, nor one
+    // not on the server yet; text alone, no alternatives.
+    assert_eq!(
+        body_structure(true, std::slice::from_ref(&photo), &none),
+        None
+    );
+    let mut waiting = pdf.clone();
+    waiting.blob_id = None;
+    assert_eq!(body_structure(true, &[waiting], &none), None);
+    assert_eq!(
+        body_structure(false, &[pdf], &none),
+        Some(json!({"type": "multipart/mixed", "subParts": [
+            {"partId": "t", "type": "text/plain"},
+            {"blobId": "B1", "type": "application/pdf", "name": "plan.pdf",
+             "disposition": "attachment"}]}))
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn files_attached_here_are_uploaded_once_and_a_forward_refers_to_the_originals() {
+    let Some(mut live) = live() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let to = "Friend <friend@example.com>";
+    let rich = crate::rich::from_html(
+        r#"<p>The plan, and the site:</p><p><img src="cid:site@here" alt="site.png"></p>"#,
+    );
+    let mut written = draft(to, "Site visit", &rich.to_text(), None);
+    written.rich = Some(rich.to_json());
+    let id = live.store.save_draft(None, &written, Utc::now()).unwrap();
+    let source = dir.path().join("plan.pdf");
+    std::fs::write(&source, b"%PDF-1.4 the plan").unwrap();
+    let plan = live.store.attach_file(id, &source).unwrap();
+    let png = include_bytes!("../../assets/sample/weekly-byte-logo.png");
+    let site = live
+        .store
+        .attach_data(id, "site.png", "image/png", png)
+        .unwrap();
+    live.store.set_content_id(site.id, "site@here").unwrap();
+    live.cycle();
+    let blob = |live: &Live, attachment: i64| live.store.attachment(attachment).unwrap().unwrap();
+    let (plan_blob, site_blob) = (blob(&live, plan.id).blob_id, blob(&live, site.id).blob_id);
+    assert!(plan_blob.is_some() && site_blob.is_some(), "uploaded");
+    let parts = |live: &Live, jmap_id: &str| {
+        let got = live.call(
+            "Email/get",
+            json!({"ids": [jmap_id], "properties": ["attachments", "bodyStructure"],
+                   "bodyProperties": ["blobId", "type", "name", "cid", "disposition", "subParts"]}),
+        );
+        got["list"][0].clone()
+    };
+    let first = live.only_on_server("Site visit");
+    let draft_parts = parts(&live, first["id"].as_str().unwrap());
+    assert_eq!(
+        draft_parts["bodyStructure"]["type"], "multipart/mixed",
+        "{draft_parts}"
+    );
+    // A revision refers to the same blobs: nothing's uploaded again.
+    written.body = "The plan, and the site, again.".into();
+    live.store
+        .save_draft(Some(id), &written, Utc::now())
+        .unwrap();
+    live.cycle();
+    assert_eq!(blob(&live, plan.id).blob_id, plan_blob);
+    let second = live.only_on_server("Site visit");
+    assert_ne!(first["id"], second["id"]);
+    assert_eq!(blob(&live, site.id).blob_id, site_blob);
+    // (A server names a stored message's parts' blobs as it likes: Stalwart by the message.)
+    let names = |parts: &Value| -> Vec<String> {
+        let list = parts["attachments"].as_array().unwrap();
+        let mut names: Vec<String> = list
+            .iter()
+            .map(|part| part["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        names(&parts(&live, second["id"].as_str().unwrap())),
+        ["plan.pdf", "site.png"]
+    );
+
+    // Sent: the file and the photo with it, the photo inline in the HTML.
+    live.store.send_draft(id, "", Utc::now()).unwrap();
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let sent = parts(&live, &live.jmap_id(id));
+    let structure = &sent["bodyStructure"];
+    assert_eq!(structure["type"], "multipart/mixed", "{sent}");
+    let related = &structure["subParts"][0]["subParts"][1];
+    assert_eq!(related["type"], "multipart/related", "{sent}");
+    assert_eq!(related["subParts"][1]["cid"], "site@here", "{sent}");
+    assert_eq!(structure["subParts"][1]["name"], "plan.pdf", "{sent}");
+    let message_id = live.only_on_server("Site visit")["messageId"].clone();
+    assert_eq!(delivered_to_friend(&message_id), 1);
+
+    // A forward of the plan's message: its files are the original's blobs, none uploaded.
+    let original = live
+        .store
+        .email(live.email("The plan, attached", "received"))
+        .unwrap()
+        .unwrap();
+    let forward = live
+        .store
+        .save_draft(
+            None,
+            &draft(to, "Fwd: The plan, attached", "See below.", None),
+            Utc::now(),
+        )
+        .unwrap();
+    let carried = live
+        .store
+        .carry_attachments(forward, &original.attachments)
+        .unwrap();
+    live.store.send_draft(forward, "", Utc::now()).unwrap();
+    live.cycle();
+    assert_eq!(live.store.pending_count().unwrap(), 0);
+    let forwarded = parts(&live, &live.jmap_id(forward));
+    let theirs: Vec<String> = (carried.iter())
+        .filter(|row| row.content_id.is_none())
+        .map(|row| row.name.clone())
+        .collect();
+    assert!(!theirs.is_empty());
+    assert!(
+        theirs.iter().all(|name| names(&forwarded).contains(name)),
+        "{forwarded}"
+    );
+
+    // A blob the server hasn't got, and nothing here: it says which, and isn't sent.
+    let lost = live
+        .store
+        .save_draft(None, &draft(to, "Lost", "Gone.", None), Utc::now())
+        .unwrap();
+    let mut gone = file(0, "gone.pdf", "application/pdf", None);
+    gone.blob_id = Some("Gnothere".into());
+    live.store.carry_attachments(lost, &[gone]).unwrap();
+    live.store.send_draft(lost, "", Utc::now()).unwrap();
+    live.cycle();
+    let errors: Vec<Option<String>> = (queue(&live.path).into_iter())
+        .filter(|(change, ..)| change == "send")
+        .map(|(_, _, error, _)| error)
+        .collect();
+    assert_eq!(errors.len(), 1, "still to send");
+    let error = errors[0].clone().unwrap_or_default();
+    assert!(error.contains("gone.pdf"), "{error}");
+}
+
 #[test]
 #[ignore = "needs the local JMAP server: script/stalwart test"]
 fn attachments_download_from_the_server_and_are_kept() {

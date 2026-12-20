@@ -28,7 +28,7 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread find history attachment reply sent-thread later compose
-  news window dark search toolbar relaunch recovery vacuum installed settings contacts jmap)
+  attach news window dark search toolbar relaunch recovery vacuum installed settings contacts jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread history reply later compose news dark relaunch)
@@ -1188,6 +1188,84 @@ scenario_contacts() {
   shot 19e-hover-card
   move_to 40 "$((WH - 160))"
   check "moved away: it goes" wait_for 3 log_since "hid the card of contact "
+}
+
+scenario_attach() {
+  # The box while writing, a drop, an image pasted, its keys and a forward's files are tested off
+  # screen (src/ui_tests/attachments.rs). Here, what only macOS has: its open panel, and a file
+  # copied as Finder copies one (its URL on the pasteboard), pasted with ⌘V.
+  step "⇧⌘A opens macOS's panel; the file chosen there is attached, copied beside the database"
+  "$helper" keyboard com.apple.keylayout.US >/dev/null 2>&1
+  log_mark
+  key $KEY_N cmd
+  check "⌘N starts a new message" wait_for 3 log_since "opened compose (New)"
+  sleep 0.5
+  type_text "maria@acme-design.com"
+  key $KEY_TAB
+  type_text "Site photos"
+  key $KEY_TAB
+  type_text "Hi Maria, the photos."
+  log_mark
+  key $KEY_A cmd shift
+  check "the open panel, a window of the app's" wait_for 5 windows_are 2
+  sleep 0.5
+  shot_screen 21-attach-panel
+  # The panel's keys are posted once: none of them reach the app's window, and the driver would
+  # post one again, there, once the panel's gone. Go to the file: ⇧⌘G, its path, Return; Return
+  # again chooses it.
+  drive session key $KEY_G cmd shift
+  sleep 1
+  drive session type "$PWD/assets/sample/weekly-byte-hero.png"
+  sleep 0.5
+  drive session key $KEY_RETURN
+  sleep 1
+  drive session key $KEY_RETURN
+  check "the panel closes" wait_for 5 windows_are 1
+  check "the file attached" wait_for 5 log_since "compose: attached attachment"
+  draft=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Site photos'")
+  check "to the draft, saved for it" test -n "$draft"
+  check "by its name" equals "$(sql "select name from attachments where email_id = $draft")" \
+    weekly-byte-hero.png
+  copy=$(sql "select path from attachments where email_id = $draft")
+  check "a copy, in the Attachments folder" equals "$(dirname "$(dirname "$copy")")" \
+    "$(cd "$dir" && pwd -P)/Attachments"
+  check "the file's" cmp -s "$copy" "$PWD/assets/sample/weekly-byte-hero.png"
+  sleep 0.3
+  shot 21b-attached
+
+  step "A file copied in Finder, ⌘V in the text: attached, the text as it was"
+  # As Finder's ⌘C puts it there: the file's URL (and its name, as text), in osascript itself.
+  osascript -l JavaScript -e "ObjC.import('AppKit');
+    const board = \$.NSPasteboard.generalPasteboard; board.clearContents;
+    board.writeObjects(\$([\$.NSURL.fileURLWithPath('$PWD/assets/sample/weekly-byte-logo.png')]))" \
+    >/dev/null
+  log_mark
+  key $KEY_V cmd
+  check "⌘V attaches it" wait_for 3 log_since "compose: pasted 1 files"
+  check "both, in order" equals \
+    "$(sql "select group_concat(name, ', ') from attachments where email_id = $draft")" \
+    "weekly-byte-hero.png, weekly-byte-logo.png"
+  sleep 0.8
+  check "the text as it was" equals "$(sql "select body from $MAIL where id = $draft")" \
+    "Hi Maria, the photos."
+  shot 21c-pasted
+
+  step "↓ into the box, ⌫ removes the second; Escape back to the text; ⌘W keeps the draft"
+  log_mark
+  key $KEY_DOWN
+  check "↓ from the last line: the keys on the files" \
+    wait_for 3 log_since "compose: keys on the attachments"
+  key $KEY_DOWN
+  check "↓ along them" wait_for 3 log_since "compose: attachment row 1"
+  key $KEY_BACKSPACE
+  check "⌫ removes it" wait_for 3 log_since "compose: removed attachment"
+  check "one left" equals "$(sql "select count(*) from attachments where email_id = $draft")" 1
+  key $KEY_ESCAPE
+  check "Escape: back in the text" wait_for 3 log_since "compose: keys back in the text"
+  key $KEY_W cmd
+  check "⌘W closes it" wait_for 3 log_since "closed compose"
+  check "the draft keeps its file" \
+    equals "$(sql "select count(*) from attachments where email_id = $draft")" 1
 }
 
 scenario_news() {

@@ -34,11 +34,27 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Records in Fastmail's web and phone search weren't tried (`Email/query`'s `text` doesn't find a name in the JSON).
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com", and `/tmp/Waterway-checks.txt`) is kept for the next phase, at the operator's word. Revoke it and delete both when that's done.
 
+### After Phase 7.7
+
+- [ ] A forward's inline images are chips in its text while it's written, not drawn: an editable field would have to treat a drawn image as one character (the cursor stepping over it, ⌫ taking it whole, a click beside it). doc/attachments.md, Decided.
+- [ ] A drop from Finder isn't in the VM's run: where Finder draws a file's icon isn't known to the test. Drops are tested off screen with gpui's own events (`FileDropEvent`), and the operator can try one in the preview.
+- [ ] Uploads read the whole file into memory (`Client::upload_counting`): stream it from the file for very large ones.
+- [ ] Attaching against Fastmail itself, and its limits as it states them, weren't tried: only Stalwart.
+
 ### Attachments in Downloads
 
 - [ ] A file saved to Downloads, or opened, has no `com.apple.quarantine` attribute, so Gatekeeper doesn't ask before an app or script from mail first runs. Safari and Mail set it (`LSQuarantine`). Not done: the operator's decision.
 
 ## Done
+
+### 2026-12-20 — Phase 7.7: attachments read, quoted, forwarded and attached while writing (branch `phase-7.7`)
+
+- [x] The mockup (01412d7), `references/compose-attachments.html`: four ways, seven cases, light and dark. The operator picked Rows, a remove on each; a pasted image in the box; a file too large refused; a forward's files carried. Asked after it: ⌘Z doesn't bring a removed file back (attach it again), and nothing's refused while the server's limits aren't known. Written in doc/attachments.md, Decided.
+- [x] Reading (6171505): what's listed goes by the message alone (`attachments::listed`): its files, an inline image its text doesn't show, a photo whose alt text is its file's name, and one that couldn't be downloaded or decoded. A double-click on a drawn photo opens it. A drawn photo's row says Downloaded.
+- [x] Replies (6171505): in a reply's quote, an inline image is its name, `<IMG_1234.jpg>`; web and `data:` images stay.
+- [x] The store, the sync and writing (cc11365): files copied into `Attachments/` as they're attached (`store/attaching.rs`), removed for good, kept through a discard for ⌘Z, cleared as the app starts when no message names them. The sync reads `maxSizeUpload` and `maxSizeAttachmentsPerEmail`, uploads each file before the draft's next revision (`uploads.rs`: progress for the box), gives the message as a `bodyStructure` (mixed, alternative, related as Thunderbird nests them) with only the inline images the HTML shows, and uploads a lost blob again from here or says which file is gone. The box while writing (`compose/files.rs`), ⇧⌘A and the band's paperclip, drops (the box showing where), ⌘V of files and of an image (`Image.png`), the keys, the limits (red rows, Send refused). Reading's `j`, `k` and arrows don't act on a thread from a reply's box (`!Compose`).
+- [x] Forwards (cc11365): the message's files and the inline images its text shows are carried as rows referring to the original's blobs, kept as the forward's first saved; decoration stays behind, and an image the text no longer shows isn't sent.
+- [x] Checks: formatting and both Clippy runs clean. 502 Rust tests (store: a draft's files copied, removed, through discard and ⌘Z, sent; a file's type by its name; the `bodyStructure` for text alone, with a file, with an inline image, both, an image the text doesn't show, a file not uploaded yet). Against Stalwart, 17 live tests (new: files attached here uploaded once, a revision referring to the same blobs, sent as `multipart/mixed` with the photo in `multipart/related` and delivered once; a forward referring to the original's blobs; a blob the server hasn't got said by its file's name). 1,914 off-screen checks, 0 failed (attachments: reading, then writing: the panel's files and a folder refused, a drop and the slot while dragging, a pasted image, the keys, a limit, a forward's files and one left out). VM: attach (the real panel, ⌘V of a file copied as Finder copies one, the keys) 18 passed; core 222 passed; full 541 passed, 1 failed: toolbar's "a click on ⋮ then opens its menu", the click landing on a macOS notification in the VM (an update offering to install, over the window's top right corner), not on the app. To run again once it's dismissed in the VM's window.
 
 ### 2026-12-20 — Phase 7.6: "you" in a memo shows my card; ⇧V unmarks (branch `phase-7.6`, merged)
 

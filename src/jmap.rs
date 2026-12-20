@@ -89,6 +89,9 @@ pub struct SetError {
     #[serde(rename = "type")]
     pub kind: String,
     pub description: Option<String>,
+    /// `blobNotFound`'s: the blobs it doesn't have (RFC 8621 §4.6).
+    #[serde(default, rename = "notFound")]
+    pub not_found: Vec<String>,
 }
 
 impl fmt::Display for SetError {
@@ -201,6 +204,22 @@ impl Session {
             read_only: self.read_only(account),
             can_contacts: self.contacts_account().is_some(),
         }
+    }
+
+    /// The most one upload may be, in bytes (`maxSizeUpload`, RFC 8620 §2), if it says.
+    pub fn max_size_upload(&self) -> Option<u64> {
+        (self.capabilities.get(CORE))
+            .and_then(|core| core.get("maxSizeUpload"))
+            .and_then(Value::as_u64)
+    }
+
+    /// The most a message's attachments may be together, unencoded, in bytes, in `account`
+    /// (`maxSizeAttachmentsPerEmail`, RFC 8621 §1.3.1), if it says.
+    pub fn max_size_attachments(&self, account: &str) -> Option<u64> {
+        (self.accounts.get(account))
+            .and_then(|account| account.account_capabilities.get(MAIL))
+            .and_then(|mail| mail.get("maxSizeAttachmentsPerEmail"))
+            .and_then(Value::as_u64)
     }
 
     /// The core capability's limit, `name`, or `default` if it doesn't say.
@@ -536,6 +555,58 @@ impl Client {
     /// (`sync/records.rs`), and the mail the tests deliver.
     pub fn upload(&self, data: &[u8], kind: &str) -> Result<String> {
         self.upload_to(&self.account, data, kind)
+    }
+
+    /// Uploads `data` of `kind` (a file attached to a message), counting the bytes sent in
+    /// `progress` as they go. Gives its blob's id.
+    pub fn upload_counting(
+        &self,
+        data: &[u8],
+        kind: &str,
+        progress: &std::sync::atomic::AtomicU64,
+    ) -> Result<String> {
+        /// `data`, read out in pieces, each counted.
+        struct Counting<'a> {
+            data: &'a [u8],
+            sent: usize,
+            progress: &'a std::sync::atomic::AtomicU64,
+        }
+        impl Read for Counting<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let rest = &self.data[self.sent..];
+                let count = rest.len().min(buffer.len()).min(64 * 1024);
+                buffer[..count].copy_from_slice(&rest[..count]);
+                self.sent += count;
+                (self.progress).store(self.sent as u64, std::sync::atomic::Ordering::Relaxed);
+                Ok(count)
+            }
+        }
+        let url = fill(&self.session.upload_url, &[("accountId", &self.account)]);
+        let mut reader = Counting {
+            data,
+            sent: 0,
+            progress,
+        };
+        let mut response = self
+            .agent
+            .post(&url)
+            .header("Authorization", &self.authorization)
+            .header("Content-Type", kind)
+            // Its length known, it isn't sent in chunks.
+            .header("Content-Length", data.len().to_string())
+            .send(ureq::SendBody::from_reader(&mut reader))
+            .context("reaching the server")?;
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string()?;
+        if !(200..300).contains(&status) {
+            return Err(status_error(status, &text));
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Uploaded {
+            blob_id: String,
+        }
+        Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
     }
 
     /// Uploads `data` of `kind` to `account`: a card's photo, to the address book's.

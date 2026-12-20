@@ -192,6 +192,8 @@ impl ComposeView {
             .child(self.render_language(theme, cx))
             .child(hairline(theme).mx(px(6.)))
             .child(self.render_formatting(formats, writing, theme, cx))
+            .child(hairline(theme).mx(px(6.)))
+            .child(self.render_attach(theme, cx))
             .child(div().flex_1())
             .child(self.render_bin(theme, cx))
             .child(send)
@@ -418,6 +420,18 @@ impl ComposeView {
     }
 
     /// Discard: a bin in the icons' gray, its key in its tooltip.
+    /// The paperclip: macOS's panel, to attach files (`files.rs`), with the cursor anywhere.
+    fn render_attach(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        format_button("attach", false, theme)
+            .tooltip(ui::tooltip_with_key("Attach files", "⇧⌘A"))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.attach_files(&super::files::AttachFiles, window, cx)
+            }))
+            .child(format_icon("attach", "icons/paperclip.svg", false, theme))
+            .child(position("band attach"))
+            .into_any_element()
+    }
+
     fn render_bin(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (hover, text) = (theme.hover, theme.text);
         div()

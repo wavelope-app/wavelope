@@ -42,6 +42,7 @@ use crate::store::{
     Change, EmailId, Imported, JmapEmailId, Mailbox, Origin, Outgoing, Pending, Role,
     ServerAttachment, ServerEmail, Store, SyncAccount,
 };
+use crate::uploads;
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
 const BATCH: usize = 50;
@@ -790,6 +791,20 @@ impl Engine {
             );
         }
         store.set_sync_value("account", &client.account)?;
+        // What the server takes, for what's attached while writing (`compose/files.rs`).
+        let limits = [
+            (MAX_UPLOAD, client.session.max_size_upload()),
+            (
+                MAX_ATTACHMENTS,
+                client.session.max_size_attachments(&client.account),
+            ),
+        ];
+        for (key, limit) in limits {
+            match limit {
+                Some(limit) => store.set_sync_value(key, &limit.to_string())?,
+                None => store.delete_sync_value(key)?,
+            }
+        }
         self.client = Some(client.clone());
         if let Ok(mut shared) = self.shared.lock() {
             *shared = Some(client.clone());
@@ -1562,6 +1577,80 @@ impl Engine {
         })
     }
 
+    /// Uploads `outgoing`'s files that aren't on the server yet (attached here: a `path`, no
+    /// `blob_id`), each as it is, keeping its blob on its row: never again, however many
+    /// revisions refer to it. Returns why any it has couldn't go (missing here, too large for
+    /// the server); a failure to reach it is an `Err`, tried again later.
+    fn upload_attachments(&self, client: &Client, outgoing: &mut Outgoing) -> Result<Vec<String>> {
+        let mut problems = Vec::new();
+        let largest = client.session.max_size_upload();
+        for attachment in &mut outgoing.attachments {
+            if attachment.blob_id.is_some() {
+                continue;
+            }
+            let Some(path) = attachment.path.clone() else {
+                problems.push(format!("{} isn't on the server, nor here", attachment.name));
+                continue;
+            };
+            self.go_on()?;
+            let data = match std::fs::read(&path) {
+                Ok(data) => data,
+                Err(error) => {
+                    log::warn!("sync: attachment {} is missing: {error}", attachment.id);
+                    let missing = format!("{} is missing: attach it again", attachment.name);
+                    uploads::finish(attachment.id, Some(missing.clone()));
+                    problems.push(missing);
+                    continue;
+                }
+            };
+            if largest.is_some_and(|largest| data.len() as u64 > largest) {
+                problems.push(format!("{} is too large for your server", attachment.name));
+                continue;
+            }
+            let sent = uploads::start(attachment.id, data.len() as u64);
+            let uploaded = client.upload_counting(&data, &attachment.mime_type, &sent);
+            uploads::finish(
+                attachment.id,
+                uploaded.as_ref().err().map(|error| format!("{error:#}")),
+            );
+            let blob_id = uploaded.with_context(|| format!("uploading {}", attachment.name))?;
+            self.store().set_uploaded(attachment.id, &path, &blob_id)?;
+            log::info!(
+                "sync: uploaded attachment {} of email {} ({} bytes)",
+                attachment.id,
+                attachment.email_id,
+                data.len()
+            );
+            attachment.blob_id = Some(blob_id);
+        }
+        Ok(problems)
+    }
+
+    /// What became of `outgoing`'s blobs the server says it doesn't have (`blobNotFound` in
+    /// `refused`, its `notFound`): a file that's here (attached, or a forward's downloaded) is
+    /// uploaded on the next try; one that isn't can't go. Returns why, for those.
+    fn lost_blobs(&self, outgoing: &Outgoing, refused: &jmap::SetError) -> Result<Vec<String>> {
+        let mut gone = Vec::new();
+        if refused.kind != "blobNotFound" {
+            return Ok(gone);
+        }
+        let not_found: HashSet<&str> = refused.not_found.iter().map(String::as_str).collect();
+        for attachment in &outgoing.attachments {
+            let lost = (attachment.blob_id.as_deref()).is_some_and(|blob| not_found.contains(blob));
+            if !lost {
+                continue;
+            }
+            match self.store().downloaded(attachment) {
+                Some(_) => self.store().forget_blob(attachment.id)?,
+                None => gone.push(format!(
+                    "{} is gone from the server, and isn't here: take it off",
+                    attachment.name
+                )),
+            }
+        }
+        Ok(gone)
+    }
+
     /// A message to create on the server, as JMAP's `Email/set` takes one.
     fn email_object(&self, outgoing: &Outgoing, mailbox: &str, keywords: &[&str]) -> Value {
         let mut body_values = Map::new();
@@ -1582,6 +1671,14 @@ impl Engine {
         if let Some(html) = &outgoing.html {
             body_values.insert("h".into(), json!({"value": html}));
             email["htmlBody"] = json!([{"partId": "h", "type": "text/html"}]);
+        }
+        // With files, the whole tree: never with textBody and htmlBody (RFC 8621 §4.6).
+        let html = outgoing.html.is_some();
+        if let Some(structure) = body_structure(html, &outgoing.attachments, &outgoing.inline) {
+            let email = email.as_object_mut().expect("an object");
+            email.remove("textBody");
+            email.remove("htmlBody");
+            email.insert("bodyStructure".into(), structure);
         }
         email["bodyValues"] = Value::Object(body_values);
         if let Some(original) = &outgoing.in_reply_to {
@@ -1655,16 +1752,23 @@ impl Engine {
     /// destroyed, which the server's copy can't be changed but replaced. Tried again after it
     /// failed, revisions the server made without telling us (its answer lost) go too.
     fn send_draft(&mut self, client: &Client, pending: &Pending) -> Result<()> {
-        let Some(outgoing) = self.store().outgoing(pending.email)? else {
+        let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
             return self.store().acknowledge(pending.id);
         };
         if outgoing.role != Role::Draft {
             // Sent meanwhile, or in the Trash: what's sent replaces it.
             return self.store().acknowledge(pending.id);
         }
+        // Its files first; one that can't go (missing here) is left out of the revision.
+        for problem in self.upload_attachments(client, &mut outgoing)? {
+            log::warn!(
+                "sync: draft {} goes without a file: {problem}",
+                pending.email
+            );
+        }
         let drafts = self.mailbox_id(client, Mailbox::Drafts)?;
         let email = self.email_object(&outgoing, &drafts, &["$draft", "$seen"]);
-        let mut obsolete: Vec<_> = outgoing.jmap_id.into_iter().collect();
+        let mut obsolete: Vec<_> = outgoing.jmap_id.clone().into_iter().collect();
         if pending.attempts > 0 {
             for (id, draft) in self.find_by_message_id(client, &outgoing.message_id, &[&drafts])? {
                 if draft {
@@ -1680,8 +1784,13 @@ impl Engine {
         )])?;
         let set: jmap::Set = responses.get("0")?;
         let Some(created) = set.created.get("d") else {
-            let error =
-                (set.not_created.get("d")).map_or("not created".into(), ToString::to_string);
+            let refused = set.not_created.get("d");
+            if let Some(refused) = refused {
+                for gone in self.lost_blobs(&outgoing, refused)? {
+                    log::warn!("sync: draft {}: {gone}", pending.email);
+                }
+            }
+            let error = refused.map_or("not created".into(), ToString::to_string);
             log::warn!("sync: the server refused draft {}: {error}", pending.email);
             return self.store().postpone(
                 pending,
@@ -1726,7 +1835,7 @@ impl Engine {
     /// destroyed. Tried again after a try whose answer was lost, it looks for it first by its
     /// Message-ID: sent already, it's adopted; made and not sent, it's submitted.
     fn send_mail(&mut self, client: &Client, pending: &Pending) -> Result<()> {
-        let Some(outgoing) = self.store().outgoing(pending.email)? else {
+        let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
             return self.store().acknowledge(pending.id);
         };
         if outgoing.role != Role::Sent {
@@ -1809,6 +1918,19 @@ impl Engine {
             return Ok(());
         }
         let mut calls = Vec::new();
+        // Its files first: it never goes without one.
+        if !matches!(existing, Some((_, true))) {
+            let problems = self.upload_attachments(client, &mut outgoing)?;
+            if !problems.is_empty() {
+                let error = problems.join("; ");
+                log::warn!("sync: didn't send email {}: {error}", pending.email);
+                return self.store().postpone(
+                    pending,
+                    &error,
+                    Utc::now() + retry_after(pending.attempts),
+                );
+            }
+        }
         let email_ref = match &existing {
             Some((id, true)) => id.clone(),
             _ => {
@@ -1836,13 +1958,21 @@ impl Engine {
             Some((id, true)) => Some(id.clone()),
             _ => {
                 // Refused: the message (`notCreated`), or the method (its error).
-                let created = refusal(responses.get::<jmap::Set>("e"))?.and_then(|set| {
-                    match set.created.get("m") {
-                        Some(created) => Ok(created["id"].as_str().map(String::from)),
-                        None => Err((set.not_created.get("m"))
-                            .map_or("not created".into(), ToString::to_string)),
-                    }
-                });
+                let created = match refusal(responses.get::<jmap::Set>("e"))? {
+                    Err(error) => Err(error),
+                    Ok(set) => match (set.created.get("m"), set.not_created.get("m")) {
+                        (Some(created), _) => Ok(created["id"].as_str().map(String::from)),
+                        // A blob it doesn't have: uploaded again next time if it's here.
+                        (None, Some(refused)) => {
+                            let gone = self.lost_blobs(&outgoing, refused)?;
+                            Err(match gone.is_empty() {
+                                true => refused.to_string(),
+                                false => gone.join("; "),
+                            })
+                        }
+                        (None, None) => Err("not created".to_string()),
+                    },
+                };
                 match created {
                     Ok(id) => id,
                     Err(error) => {
@@ -1914,6 +2044,67 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// The `sync_state` keys of what the server takes: one upload's most, and a message's
+/// attachments' together, in bytes, as the sync last connected.
+pub const MAX_UPLOAD: &str = "max_size_upload";
+pub const MAX_ATTACHMENTS: &str = "max_size_attachments";
+
+/// The parts of a message with attachments (`bodyStructure`), as Thunderbird structures one:
+/// the text and its HTML as alternatives, the HTML in `multipart/related` with the inline images
+/// it refers to (`inline`: their content ids), all that in `multipart/mixed` with the files.
+/// `None` with no attachment to send: `textBody` and `htmlBody` then. Only those on the server
+/// go (a `blob_id`); an inline image the HTML doesn't refer to (taken out of a forward's text)
+/// doesn't.
+fn body_structure(
+    html: bool,
+    attachments: &[crate::store::Attachment],
+    inline: &HashSet<String>,
+) -> Option<Value> {
+    let part = |attachment: &crate::store::Attachment, disposition: &str| {
+        let mut part = json!({
+            "blobId": attachment.blob_id,
+            "type": attachment.mime_type,
+            "name": attachment.name,
+            "disposition": disposition,
+        });
+        if let Some(content_id) = &attachment.content_id {
+            part["cid"] = json!(content_id);
+        }
+        part
+    };
+    let on_server = attachments.iter().filter(|a| a.blob_id.is_some());
+    let (images, files): (Vec<_>, Vec<_>) = on_server.partition(|a| a.content_id.is_some());
+    let images: Vec<Value> = (images.into_iter())
+        .filter(|image| html && (image.content_id.as_ref()).is_some_and(|id| inline.contains(id)))
+        .map(|image| part(image, "inline"))
+        .collect();
+    let files: Vec<Value> = files
+        .into_iter()
+        .map(|file| part(file, "attachment"))
+        .collect();
+    if images.is_empty() && files.is_empty() {
+        return None;
+    }
+    let text = json!({"partId": "t", "type": "text/plain"});
+    let mut body = match html {
+        true => {
+            let html = json!({"partId": "h", "type": "text/html"});
+            let html = match images.is_empty() {
+                true => html,
+                false => json!({"type": "multipart/related",
+                                "subParts": std::iter::once(html).chain(images).collect::<Vec<_>>()}),
+            };
+            json!({"type": "multipart/alternative", "subParts": [text, html]})
+        }
+        false => text,
+    };
+    if !files.is_empty() {
+        body = json!({"type": "multipart/mixed",
+                      "subParts": std::iter::once(body).chain(files).collect::<Vec<_>>()});
+    }
+    Some(body)
 }
 
 /// Whether the sync is still bringing in the account's mail (`backfill.rs`): a database that

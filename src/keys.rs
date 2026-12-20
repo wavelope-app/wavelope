@@ -219,7 +219,8 @@ pub fn bind_keys(cx: &mut App) {
     // writing a message there, or while a question is open.
     let plain = Some("Mail && !TextField && !Compose && !Modal");
     let any = Some("Mail && !Compose && !Modal");
-    let reading = Some("EmailView && !TextField");
+    // Not in a reply's box of files either (`compose/files.rs`): it has its own ↑ and ↓.
+    let reading = Some("EmailView && !TextField && !Compose");
     let tabs = Some("MainWindow && !TextField && !Modal");
     let menu = Some("MoreMenu");
     // The tabs are ⇧ and their digits, read by position (`Root::number_row`), not bound: a

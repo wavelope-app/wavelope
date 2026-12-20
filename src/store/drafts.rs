@@ -284,7 +284,8 @@ impl Store {
             let rich = email.rich.as_deref().and_then(Rich::from_json);
             let (body, html, rich) = match rich {
                 Some(rich) => {
-                    let rich = rich.with_signature_above(signature, email.in_reply_to.is_some());
+                    let rich = attached_only(&rich, &email.attachments)
+                        .with_signature_above(signature, email.in_reply_to.is_some());
                     (
                         rich.to_text(),
                         Some(rich.to_html_document()),
@@ -370,6 +371,16 @@ impl Store {
 
 /// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
 /// here and a random number, at the sender's domain.
+/// `rich` without the inline images (`cid:`) none of `attachments` is: a forward's whose file
+/// was taken off it. Their parts aren't sent, so neither are they.
+pub(super) fn attached_only(rich: &Rich, attachments: &[super::Attachment]) -> Rich {
+    rich.with_inline_images(|content_id, _| {
+        let attached = (attachments.iter())
+            .any(|attachment| attachment.content_id.as_deref() == Some(content_id));
+        (!attached).then(String::new)
+    })
+}
+
 pub(super) fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
     use std::hash::{BuildHasher, RandomState};
     let random = RandomState::new().hash_one((id, at));

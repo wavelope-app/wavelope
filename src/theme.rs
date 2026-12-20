@@ -769,6 +769,7 @@ icons!(
     "moon",
     "option",
     "paperclip",
+    "plus",
     "remove-formatting",
     "reply",
     "search",

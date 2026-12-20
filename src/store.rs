@@ -18,6 +18,7 @@ use crate::dmarc::{self, Dmarc};
 use crate::query::{self, Query};
 use crate::rich;
 
+mod attaching;
 mod cache;
 pub(crate) use cache::file_name;
 pub mod cards;
