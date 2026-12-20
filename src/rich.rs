@@ -390,6 +390,11 @@ impl Rich {
     /// The quote at the end, with text above it (`text_above`) or not.
     fn quote_at_end(&self, text_above: bool) -> Option<Range<usize>> {
         let lines: Vec<Range<usize>> = self.lines().collect();
+        // Empty (`Rich::default()`, what's above a forward with nothing written): its one line
+        // has no paragraph.
+        if lines.len() != self.paragraphs.len() {
+            return None;
+        }
         let line = |index: usize| &self.text[lines[index].clone()];
         let blank = |index: usize| is_blank_line(line(index));
         let quoted = |index: usize| self.paragraphs[index].quote > 0;
@@ -423,9 +428,14 @@ impl Rich {
                 start -= 1;
             }
             // Parts of the quote with only blank lines between them are one (a mark a tracker
-            // leaves between two blockquotes, say); a line of text between them is an answer.
+            // leaves between two blockquotes, say), or the quoted message's attachments by name
+            // (HEY ends a quote before them and starts another after them, around its photos);
+            // a line of text between them is an answer.
             let mut above = start;
-            while above > 0 && blank(above - 1) && !quoted(above - 1) {
+            while above > 0
+                && !quoted(above - 1)
+                && (blank(above - 1) || is_file_name(line(above - 1)))
+            {
                 above -= 1;
             }
             if above < start && above > 0 && quoted(above - 1) {
@@ -593,9 +603,12 @@ impl Rich {
     }
 
     /// The line a list shows for it, up to `limit` characters: its text, without quotes (and the
-    /// line before one that says who wrote it), the signature, images and a table's tabs.
+    /// line before one that says who wrote it), the signature, images and a table's tabs. The
+    /// quote at the end goes as it folds away (`end_quote`), with the quoted message's
+    /// attachments by name (HEY's `<photo.jpg>`).
     pub fn preview(&self, limit: usize) -> String {
         let lines: Vec<Range<usize>> = self.lines().collect();
+        let end_quote = self.end_quote().unwrap_or_default();
         let mut kept: Vec<String> = Vec::new();
         // The next line with text after `index`.
         let next = |index: usize| {
@@ -616,7 +629,7 @@ impl Rich {
             let first_half = index + 1 < lines.len()
                 && says_who(index + 1)
                 && wraps_into(&text, &self.text[lines[index + 1].clone()]);
-            if paragraph.quote > 0 || says_who(index) || first_half {
+            if paragraph.quote > 0 || says_who(index) || first_half || end_quote.contains(&index) {
                 continue;
             }
             kept.push(text);
@@ -1634,6 +1647,19 @@ mod tests {
             .without_end_quote()
             .unwrap();
         assert_eq!(shown.text, "Fajn.");
+        // Or between two parts of it, where the quoted message had them (HEY, its text over
+        // its photos and its signature under them): one quote.
+        let between = "Another one\n\n—Me\n\n\
+                       On December 20, 2026, \"Me\" <me@example.com> wrote:\n\n> Some files\n\n\
+                       <photo 1.jpg>\n<photo 2.jpg>\n\n> —Me\n";
+        assert!(hidden(between).unwrap().starts_with("On December 20"));
+        let shown = from_text(between, TextFormat::default())
+            .without_end_quote()
+            .unwrap();
+        assert_eq!(shown.text, "Another one\n\n—Me");
+        // A line written between them is still an answer.
+        let answered = "> Some files\n\nNice.\n<photo 1.jpg>\n\n> —Me\n";
+        assert_eq!(hidden(answered).unwrap(), "—Me");
         // Who wrote a message with nothing in it, at the end, is hidden as its quote would be.
         let empty = "+421 900 000 000\n\nOn March 20, 2026, \"Jana\" <jana@example.sk> wrote:\n";
         assert_eq!(
@@ -1853,6 +1879,14 @@ mod tests {
             TextFormat::default(),
         );
         assert_eq!(wrapped.preview(300), "Platí.");
+        // HEY's names of the quoted message's attachments, after its quote or between two parts
+        // of it: left out with it.
+        let named = from_text(
+            "Another one\n\n—Me\n\nOn December 20, 2026, Me <me@example.com> wrote:\n\
+             > Some files\n\n<photo 1.jpg>\n<photo 2.jpg>\n\n> —Me\n\n<scan.pdf>\n",
+            TextFormat::default(),
+        );
+        assert_eq!(named.preview(300), "Another one —Me");
     }
 
     #[test]

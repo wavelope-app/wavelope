@@ -975,6 +975,23 @@ mod tests {
     }
 
     #[test]
+    fn heys_quote_around_the_quoted_messages_photos_is_one() {
+        // HEY's reply to a message with photos between its text and its signature: the quote
+        // ends before the photos (placeholders with their names) and starts again after them.
+        let reply = from_html(
+            "<div class=\"trix-content\"><div>Another one<br><br></div><div>—Me</div>\
+             <div><br><br></div><div>On December 20, 2026, &quot;Me&quot; \
+             &lt;me@example.com&gt; wrote:</div><blockquote>Some files </blockquote>\
+             <div class=\"attachment-gallery attachment-gallery--2\">\
+             <figure class=\"attachment attachment--placeholder\">&lt;photo 1.jpg&gt;</figure>\
+             <figure class=\"attachment attachment--placeholder\">&lt;photo 2.jpg&gt;</figure>\
+             </div><blockquote><br>—Me</blockquote></div>",
+        );
+        let shown = reply.without_end_quote().unwrap();
+        assert_eq!(shown.text, "Another one\n\n—Me");
+    }
+
+    #[test]
     fn outlooks_original_is_a_quote_but_not_its_forward() {
         let reply = "<div>Platí.</div><div id=\"appendonsend\"></div><hr>\
                      <div id=\"divRplyFwdMsg\"><b>Od:</b> Jana<br><b>Predmet:</b> Stretnutie</div>\
