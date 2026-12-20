@@ -69,8 +69,8 @@ use std::{
 
 use gpui::{
     Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, MouseButton,
-    NavigationDirection, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext,
-    WindowBounds, point, px, size,
+    MouseDownEvent, MouseUpEvent, NavigationDirection, ScrollDelta, ScrollEvent, ScrollSource,
+    TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
 };
 
 use crate::{keys, sample, store::Store, theme, window_state};
@@ -641,6 +641,37 @@ impl Ui {
         self.settle();
     }
 
+    /// Double-clicks at `x`,`y`, as a file is opened in Finder: the second click's count is 2.
+    pub fn double_click(&mut self, (x, y): (i32, i32)) {
+        let position = point(px(x as f32), px(y as f32));
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_move(self.window, position, None, modifiers);
+        for click_count in 1..=2 {
+            let button = MouseButton::Left;
+            self.cx.simulate_event(
+                self.window,
+                MouseDownEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count,
+                    first_mouse: false,
+                },
+            );
+            self.cx.simulate_event(
+                self.window,
+                MouseUpEvent {
+                    position,
+                    modifiers,
+                    button,
+                    click_count,
+                },
+            );
+        }
+        self.settle();
+    }
+
     /// The mouse's back button (`forward`: its forward button), pressed and let go over the
     /// middle of the page, as a mouse's buttons 4 and 5 come (gpui's `MouseButton::Navigate`).
     /// The mouse isn't moved there: it would pick the row under it.
@@ -1019,6 +1050,13 @@ impl Ui {
         LOG.lock().unwrap()[self.mark..]
             .iter()
             .any(|line| line.contains(text))
+    }
+
+    /// Runs `statement` on the database, behind the app's back: for a state the sample lacks,
+    /// set up before what shows it is opened.
+    pub fn execute(&self, statement: &str) {
+        let connection = rusqlite::Connection::open(&self.db).expect("open the database");
+        connection.execute_batch(statement).expect("a statement");
     }
 
     /// What `query` gives from the database, as `sqlite3` prints it: a row a line, its columns

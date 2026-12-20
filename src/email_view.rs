@@ -49,7 +49,7 @@
 //! The original's window loads them for the same mail.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::rc::Rc;
@@ -61,7 +61,7 @@ use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
     Focusable, Global, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels,
     Point, ScrollEvent, ScrollHandle, SharedString, Subscription, Task, Window, canvas, div, point,
-    prelude::*, px,
+    prelude::*, px, relative,
 };
 
 use crate::LogErr;
@@ -149,6 +149,17 @@ const BOX_TOP: f32 = 26.;
 /// "Forwarded" on the box's top line, parting it, its icon over the text's edge.
 const LABEL_HEIGHT: f32 = 20.;
 const LABEL_PADDING: f32 = 8.;
+/// A box in a forward's (its attachments'): its line this far in from the forward's, and from
+/// its bottom.
+const NESTED_INSET: f32 = 12.;
+/// An attachment's row: over and under its text; the download at its right, square, its glyph,
+/// and how far out it goes so the glyph's edge is the text's.
+const ROW_PADDING: f32 = 9.;
+const ROW_BUTTON: f32 = 32.;
+const ROW_GLYPH: f32 = 18.;
+const ROW_BUTTON_OUT: f32 = (ROW_BUTTON - ROW_GLYPH) / 2.;
+/// An attachment's row, for its download to come up under the mouse (`group_hover`).
+const ATTACHMENT_ROW: &str = "attachment row";
 
 pub const BODY_SIZE: f32 = 20.;
 pub const BODY_LINE_HEIGHT: f32 = 31.;
@@ -222,8 +233,11 @@ struct Message {
     has_quote: bool,
     /// When its quote was last shown or hidden: the button's chevrons turn (`quote_button`).
     quote_turned: Option<Instant>,
-    /// Something went wrong opening one of its attachments.
+    /// Something went wrong opening one of its attachments, or saving them.
     notice: Option<SharedString>,
+    /// Its attachments saved to Downloads while it's shown (`EmailView::save_attachment`): their
+    /// rows say so.
+    saved: HashSet<i64>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -244,6 +258,7 @@ impl Message {
             has_quote,
             quote_turned: None,
             notice: None,
+            saved: HashSet::new(),
             sheet_bounds: Rc::default(),
         }
     }
@@ -1522,6 +1537,121 @@ impl EmailView {
         updated.ok();
     }
 
+    /// Saves a copy of `attachment` of the message at `index` to Downloads, downloading it
+    /// first if it isn't, under a name that isn't taken there (`attachments::save_copy`).
+    fn save_attachment(&mut self, index: usize, attachment: Attachment, cx: &mut Context<Self>) {
+        let Some(message) = self.messages.get_mut(index) else {
+            return;
+        };
+        message.notice = None;
+        let email_id = message.email.id;
+        let view = cx.entity().downgrade();
+        let dir = attachments::downloads_dir(cx);
+        crate::downloads::fetch(&attachment.clone(), cx, move |result, cx| {
+            let saved = (result.clone())
+                .map_err(anyhow::Error::msg)
+                .and_then(|path| attachments::save_copy(&path, &dir, &attachment.name));
+            if let Ok(path) = &saved {
+                log::info!("saved attachment {} to Downloads", attachment.id);
+                debug_log(format_args!(
+                    "saved attachment {} as {}",
+                    attachment.id,
+                    path.display()
+                ));
+            }
+            let outcome = vec![(attachment, saved.map(|_| ()))];
+            cx.defer(move |cx| Self::saved_attachments(view, email_id, outcome, cx));
+        });
+        cx.notify();
+    }
+
+    /// Saves all the attachments of the message at `index` (as listed: `listed_attachments`) to
+    /// a new folder in Downloads named after its subject (`attachments::make_folder`),
+    /// downloading those that aren't first. The folder is made once they've come, if any has.
+    fn save_all_attachments(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(message) = self.messages.get_mut(index) else {
+            return;
+        };
+        message.notice = None;
+        let email_id = message.email.id;
+        let subject = message.email.subject.clone();
+        let listed: Vec<Attachment> = listed_attachments(message).into_iter().cloned().collect();
+        let view = cx.entity().downgrade();
+        let dir = attachments::downloads_dir(cx);
+        crate::downloads::fetch_each(listed, cx, move |fetched, cx| {
+            let any = fetched.iter().any(|(_, result)| result.is_ok());
+            let folder = match any {
+                true => {
+                    attachments::make_folder(&dir, &subject).map_err(|error| format!("{error:#}"))
+                }
+                false => Err(String::new()),
+            };
+            let outcome: Vec<(Attachment, Result<()>)> = fetched
+                .into_iter()
+                .map(|(attachment, result)| {
+                    let saved = result
+                        .and_then(|path| folder.clone().map(|folder| (path, folder)))
+                        .map_err(anyhow::Error::msg)
+                        .and_then(|(path, folder)| {
+                            attachments::save_copy(&path, &folder, &attachment.name)
+                        });
+                    (attachment, saved.map(|_| ()))
+                })
+                .collect();
+            if let Ok(folder) = &folder {
+                let count = match outcome.iter().filter(|(_, saved)| saved.is_ok()).count() {
+                    1 => "1 attachment".to_string(),
+                    count => format!("{count} attachments"),
+                };
+                log::info!("saved {count} of email {email_id} to a folder in Downloads");
+                debug_log(format_args!(
+                    "saved the attachments of email {email_id} in {}",
+                    folder.display()
+                ));
+            }
+            cx.defer(move |cx| Self::saved_attachments(view, email_id, outcome, cx));
+        });
+        cx.notify();
+    }
+
+    /// What became of saving attachments of message `email_id` to Downloads: each row saved
+    /// says so, and those that weren't, why, under them.
+    fn saved_attachments(
+        view: gpui::WeakEntity<Self>,
+        email_id: EmailId,
+        outcome: Vec<(Attachment, Result<()>)>,
+        cx: &mut App,
+    ) {
+        let updated = view.update(cx, |this, cx| {
+            let Some(message) =
+                (this.messages.iter_mut()).find(|message| message.email.id == email_id)
+            else {
+                return;
+            };
+            let mut failed = Vec::new();
+            for (attachment, saved) in outcome {
+                match saved {
+                    Ok(()) => {
+                        message.saved.insert(attachment.id);
+                    }
+                    Err(error) => {
+                        log::error!("failed to save {}: {error:#}", attachment.name);
+                        failed.push(format!("Couldn't save {}: {error:#}.", attachment.name));
+                    }
+                }
+            }
+            if !failed.is_empty() {
+                message.notice = Some(failed.join(" ").into());
+            }
+            if let Ok(list) = cx.global::<Store>().attachments(email_id) {
+                message.email.attachments = list;
+            }
+            cx.notify();
+        });
+        // Closed meanwhile: nothing to show it on.
+        updated.ok();
+    }
+
     // MARK: Rendering
 
     /// Who wrote the message at `index`, for the margin beside its sheet: theirs on the left,
@@ -1955,11 +2085,11 @@ impl EmailView {
         // there. The original has no button: `⇧O` opens it.
         let button = (message.has_quote).then(|| render_quote_button(index, message, theme, cx));
         let body = (!only_forwards).then(|| render_body(message, button));
-        let mut attachments = self.render_attachments(index, theme, cx);
-        let has_memo = memo.is_some();
-        let own: Vec<AnyElement> = memo.into_iter().chain(body).collect();
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
+        let mut attachments = self.render_attachments(index, folded, theme, cx);
+        let has_memo = memo.is_some();
+        let own: Vec<AnyElement> = memo.into_iter().chain(body).collect();
         let content: Vec<AnyElement> = if folded {
             // Its own text in the sheet's padding; the boxes under it, out in the padding.
             let top = div().px(px(SHEET_PADDING)).children(own).into_any_element();
@@ -2098,30 +2228,8 @@ impl EmailView {
         );
         // Its sides, the line's included: the text where the message's is.
         let inside = SHEET_PADDING - BOX_INSET;
-        // The line, drawn before what's on it: a div's own border is drawn over its children.
-        let line = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .border(px(BOX_LINE))
-            .border_color(theme.forward_line)
-            .rounded(px(BOX_RADIUS));
-        let label = div()
-            .absolute()
-            .top(px((BOX_LINE - LABEL_HEIGHT) / 2.))
-            .left(px(inside - LABEL_PADDING))
-            .h(px(LABEL_HEIGHT))
-            .px(px(LABEL_PADDING))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .bg(theme.sheet)
-            .text_size(ui_px(13.))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(theme.forward_ink)
-            .child(icon("icons/forward.svg", 15., theme.forward_ink))
-            .child("Forwarded");
+        let line = box_line(theme);
+        let label = box_label("icons/forward.svg", "Forwarded", inside, theme);
         div()
             .relative()
             .mx(px(BOX_INSET))
@@ -2261,130 +2369,274 @@ impl EmailView {
             .into_any_element()
     }
 
+    /// The attachments of the message at `index` (not the inline images its text draws), in a
+    /// hairline box as a forward's (`references/attachments-outline.html`, Rows): how many on its
+    /// top line at the left, "Save all to Downloads" at its right (into a folder named after its
+    /// subject); a row each, hairlines between them, its kind's icon, name, size and state, and
+    /// what went wrong under them. A row is no button: a double-click downloads and opens it, as
+    /// a file in Finder, and the mouse over it brings up the download at its right (a copy to
+    /// Downloads). Let out into the sheet's padding as a forward's box is; `nested` in the last
+    /// forward's (they came with it), its line `NESTED_INSET` in from that one's.
     fn render_attachments(
         &self,
         index: usize,
+        nested: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let message = &self.messages[index];
-        // Not the inline images its text draws.
-        let listed: Vec<&Attachment> = (message.email.attachments.iter())
-            .filter(|attachment| {
-                (attachment.content_id.as_ref())
-                    .is_none_or(|content_id| !message.texts.drawn_inline.contains(content_id))
-            })
-            .collect();
+        let listed = listed_attachments(message);
         if listed.is_empty() {
             return None;
         }
+        let id = message.email.id;
         let count = listed.len();
-        let rows = listed.into_iter().map(|attachment| {
-            let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists());
-            let state: SharedString = match crate::downloads::progress(attachment.id, cx) {
-                _ if downloaded => "Downloaded".into(),
-                Some(bytes) if attachment.size > 0 => {
-                    format!("Downloading… {}%", (bytes * 100 / attachment.size).min(99)).into()
+        let words = match count {
+            1 => "1 attachment".to_string(),
+            count => format!("{count} attachments"),
+        };
+        let mut rows = Vec::new();
+        for (at, attachment) in listed.into_iter().enumerate() {
+            if at > 0 {
+                rows.push(memo::hairline(theme));
+            }
+            let saved = message.saved.contains(&attachment.id);
+            rows.push(self.render_attachment_row(index, attachment, saved, theme, cx));
+        }
+        // Its sides, the line's included: the files where the text is (nested, in from it).
+        let inside = SHEET_PADDING - BOX_INSET;
+        let out = match nested {
+            true => inside - NESTED_INSET,
+            false => inside,
+        };
+        let save_all = div()
+            .id(("save all attachments", id.0 as u64))
+            .absolute()
+            .top(px((BOX_LINE - LABEL_HEIGHT) / 2.))
+            .right(px(inside - LABEL_PADDING))
+            .h(px(LABEL_HEIGHT))
+            .px(px(LABEL_PADDING))
+            .flex()
+            .items_center()
+            .bg(theme.sheet)
+            .text_size(ui_px(13.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(theme.accent)
+            .cursor_pointer()
+            .hover(|style| style.underline())
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                if event.click_count() == 1 {
+                    this.save_all_attachments(index, cx);
                 }
-                Some(_) => "Downloading…".into(),
-                None => "Not downloaded".into(),
-            };
-            let attachment_for_click = attachment.clone();
-            let attachment_id = attachment.id;
+            }))
+            .child("Save all to Downloads")
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let what = format!("save all attachments of email {id}");
+                        log_position(what, bounds.center())
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        let notice = message.notice.clone().map(|notice| {
             div()
-                .id(("attachment", attachment.id as u64))
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .px(px(12.))
-                .py(px(9.))
-                .rounded(px(9.))
-                .border_1()
-                .border_color(theme.separator)
-                .bg(theme.sheet)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.hover))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.open_attachment(index, attachment_for_click.clone(), cx)
-                }))
-                // Where it is, for the e2e test to click (logged once per position).
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            log_position(format!("attachment {attachment_id}"), bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .child(icon("icons/file.svg", 20., theme.icon))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(ui_px(14.))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .truncate()
-                                .child(attachment.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(ui_px(12.))
-                                .text_color(theme.secondary_text)
-                                .child(format!("{} · {state}", format::size(attachment.size))),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(ui_px(13.))
-                        .text_color(theme.accent)
-                        .child(if downloaded {
-                            "Open"
-                        } else {
-                            "Download and open"
-                        }),
-                )
+                .mt(px(12.))
+                .text_size(ui_px(13.))
+                .text_color(theme.danger)
+                .child(notice)
         });
         Some(
             div()
-                .mt(px(28.))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(ui_px(13.))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.secondary_text)
-                        .child(icon("icons/paperclip.svg", 14., theme.icon))
-                        .child(if count == 1 {
-                            "1 attachment".to_string()
-                        } else {
-                            format!("{count} attachments")
-                        }),
-                )
-                .children(rows)
-                .children(message.notice.clone().map(|notice| {
-                    div()
-                        .text_size(ui_px(13.))
-                        .text_color(theme.danger)
-                        .child(notice)
-                }))
+                .relative()
+                .mt(px(BOX_ABOVE))
+                .mx(px(-out))
+                .when(nested, |this| this.mb(px(-out)))
+                .px(px(inside))
+                .pt(px(BOX_LINE + BOX_TOP))
+                .pb(px(inside))
+                .child(box_line(theme))
+                .child(box_label("icons/paperclip.svg", words, inside, theme))
+                .child(save_all)
+                .child(div().flex().flex_col().children(rows))
+                .children(notice)
                 .into_any_element(),
         )
     }
+
+    /// `attachment`'s row: its kind's icon, its name over its size and state (`saved`: to
+    /// Downloads), and along its foot, while it downloads, how far it's come. A double-click
+    /// downloads and opens it; the mouse over it brings up the download at its right.
+    fn render_attachment_row(
+        &self,
+        index: usize,
+        attachment: &Attachment,
+        saved: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists());
+        let progress = crate::downloads::progress(attachment.id, cx);
+        let state: SharedString = match progress {
+            Some(bytes) if attachment.size > 0 => {
+                format!("Downloading… {}%", (bytes * 100 / attachment.size).min(99)).into()
+            }
+            Some(_) => "Downloading…".into(),
+            None if saved => "Saved to Downloads".into(),
+            None if downloaded => "Downloaded".into(),
+            None => "Not downloaded".into(),
+        };
+        let come = progress
+            .filter(|_| attachment.size > 0)
+            .map(|bytes| (bytes as f32 / attachment.size as f32).clamp(0., 1.));
+        let id = attachment.id;
+        let (opened, saving) = (attachment.clone(), attachment.clone());
+        let hover = theme.hover;
+        let save = div()
+            .id(("save attachment", id as u64))
+            .flex_none()
+            .size(px(ROW_BUTTON))
+            .mr(px(-ROW_BUTTON_OUT))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .invisible()
+            .group_hover(ATTACHMENT_ROW, |style| style.visible())
+            .tooltip(ui::tooltip_text("Save to Downloads"))
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // Not the row's: a second click there would open it.
+                cx.stop_propagation();
+                if event.click_count() == 1 {
+                    this.save_attachment(index, saving.clone(), cx);
+                }
+            }))
+            .child(icon("icons/download.svg", ROW_GLYPH, theme.accent))
+            .child(
+                // Never "… attachment {id} at": the tests find a row by that, in any line.
+                canvas(
+                    move |bounds, _, _| {
+                        log_position(format!("attachment {id}'s download"), bounds.center())
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        div()
+            .id(("attachment", id as u64))
+            .group(ATTACHMENT_ROW)
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .py(px(ROW_PADDING))
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                if event.click_count() == 2 {
+                    this.open_attachment(index, opened.clone(), cx);
+                }
+            }))
+            // Where it is, for the tests to double-click (logged once per position).
+            .child(
+                canvas(
+                    move |bounds, _, _| log_position(format!("attachment {id}"), bounds.center()),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(icon(attachments::kind_icon(attachment), 20., theme.icon))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .truncate()
+                            .child(attachment.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(ui_px(12.))
+                            .text_color(theme.secondary_text)
+                            .child(format!("{} · {state}", format::size(attachment.size))),
+                    ),
+            )
+            .child(save)
+            .children(come.map(|come| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .bottom_0()
+                    .h(px(2.))
+                    .w(relative(come))
+                    .rounded(px(1.))
+                    .bg(theme.accent)
+            }))
+            .into_any_element()
+    }
+}
+
+/// A box's hairline, round what's in it (`references/forwarded-outline.html`, Bead): drawn
+/// before what's on it, as a div's own border is drawn over its children.
+fn box_line(theme: &Theme) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .border(px(BOX_LINE))
+        .border_color(theme.forward_line)
+        .rounded(px(BOX_RADIUS))
+}
+
+/// What a box is, on its top line at the left, parting it: its icon and `words`, in the
+/// forward's ink, the icon over the text's edge (`inside` in from the box's).
+fn box_label(
+    path: &'static str,
+    words: impl Into<SharedString>,
+    inside: f32,
+    theme: &Theme,
+) -> gpui::Div {
+    div()
+        .absolute()
+        .top(px((BOX_LINE - LABEL_HEIGHT) / 2.))
+        .left(px(inside - LABEL_PADDING))
+        .h(px(LABEL_HEIGHT))
+        .px(px(LABEL_PADDING))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .bg(theme.sheet)
+        .text_size(ui_px(13.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(theme.forward_ink)
+        .child(icon(path, 15., theme.forward_ink))
+        .child(words.into())
+}
+
+/// A message's attachments as listed under it: not the inline images its text draws.
+fn listed_attachments(message: &Message) -> Vec<&Attachment> {
+    (message.email.attachments.iter())
+        .filter(|attachment| {
+            (attachment.content_id.as_ref())
+                .is_none_or(|content_id| !message.texts.drawn_inline.contains(content_id))
+        })
+        .collect()
 }
 
 /// Where the quote at the end of a reply folds, the round button that shows it, hidden until

@@ -129,7 +129,7 @@ impl Store {
 }
 
 /// A name that stays inside its folder: no path separators, not empty, not hidden.
-fn file_name(name: &str) -> String {
+pub(crate) fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| {

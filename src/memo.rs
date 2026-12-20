@@ -678,7 +678,7 @@ fn writer(person: &Person, email: EmailId, within: &str, theme: &Theme) -> AnyEl
 
 /// The line under the memo: the separator's color in the middle, fading into the sheet towards
 /// its ends (each half a gradient: gpui's go between two colors).
-fn hairline(theme: &Theme) -> AnyElement {
+pub fn hairline(theme: &Theme) -> AnyElement {
     let (line, clear) = (theme.separator, theme.separator.opacity(0.));
     let half = |from, to, start, end| {
         div().flex_1().h_full().bg(linear_gradient(

@@ -611,9 +611,10 @@ scenario_history() {
 }
 
 scenario_attachment() {
-  # Downloaded as it's clicked is tested off screen too (src/ui_tests/thread.rs). Here, opened in
-  # Preview, which stays behind the app.
-  step "An attachment downloads when it's opened, and opens in the background"
+  # Downloaded as it's double-clicked, a single click doing nothing, and saved to Downloads, are
+  # tested off screen too (src/ui_tests/thread.rs). Here, opened in Preview, which stays behind
+  # the app, and a copy in the VM's own Downloads folder.
+  step "An attachment downloads when it's double-clicked, and opens in the background"
   key $KEY_G
   for _ in 1 2 3 4; do key $KEY_J; done
   check "g and j four times: the invoice" wait_for 3 selected_is "$invoice"
@@ -625,8 +626,8 @@ scenario_attachment() {
   check "its row is on screen" wait_for 3 log_has "attachment $attachment at "
   position=$(at "attachment $attachment")
   shot 06-attachment
-  click "${position%,*}" "${position#*,}"
-  check "a click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
+  click "${position%,*}" "${position#*,}" 2
+  check "a double-click downloads it" wait_for 5 log_has "downloaded attachment $attachment"
   check "and opens it" wait_for 3 log_has "opened attachment $attachment"
   downloaded=$(sql "select path from attachments where id = $attachment")
   check "a nonempty download" test -s "$downloaded"
@@ -636,6 +637,19 @@ scenario_attachment() {
   # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
   # sure: next to the traffic lights is the back button.)
   check "Waterway is still in front" app_in_front
+
+  step "The mouse over its row brings up the download, which saves a copy to Downloads"
+  move_to "${position%,*}" "${position#*,}"
+  save=$(at "attachment $attachment's download")
+  check "the download is beside it" test -n "$save"
+  shot 06b-attachment-hover
+  log_mark
+  click "${save%,*}" "${save#*,}"
+  check "a click saves it" wait_for 3 log_since "saved attachment $attachment to Downloads"
+  saved=$(grep -o "saved attachment $attachment as .*" "$log" | tail -1 | sed 's/^.* as //')
+  check "a copy, in Downloads" equals "$(dirname "$saved")" "$HOME/Downloads"
+  check "the file's" cmp -s "$saved" "$downloaded"
+  check "still in front" app_in_front
 }
 
 scenario_reply() {

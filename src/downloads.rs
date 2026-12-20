@@ -6,8 +6,10 @@
 //! While one comes, `progress` says how much of it has, and the windows are drawn again a few
 //! times a second to show it.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -119,6 +121,38 @@ pub fn fetch(
         }
     })
     .detach();
+}
+
+/// Gets each of `attachments` into a file (`fetch`), then gives `done` what came of each, in
+/// their order.
+pub fn fetch_each(
+    attachments: Vec<Attachment>,
+    cx: &mut App,
+    done: impl FnOnce(Vec<(Attachment, Fetched)>, &mut App) + 'static,
+) {
+    if attachments.is_empty() {
+        return done(Vec::new(), cx);
+    }
+    type Results = Vec<Option<(Attachment, Fetched)>>;
+    let results: Rc<RefCell<Results>> = Rc::new(RefCell::new(vec![None; attachments.len()]));
+    let done = Rc::new(RefCell::new(Some(done)));
+    for (at, attachment) in attachments.into_iter().enumerate() {
+        let (results, done) = (results.clone(), done.clone());
+        let fetched = attachment.clone();
+        fetch(&fetched, cx, move |result, cx| {
+            let all_came = {
+                let mut results = results.borrow_mut();
+                results[at] = Some((attachment, result.clone()));
+                results.iter().all(Option::is_some)
+            };
+            // The last to come (each borrow let go of first: `done` may fetch again).
+            let Some(done) = all_came.then(|| done.borrow_mut().take()).flatten() else {
+                return;
+            };
+            let all = results.take().into_iter().flatten().collect();
+            done(all, cx);
+        });
+    }
 }
 
 /// Gets each of `attachments` into a file (`fetch`), then calls `done`, whether they came or

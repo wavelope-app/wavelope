@@ -13,10 +13,11 @@
   are ways to give the attachments the same box, Now first, to compare:
 
   1. Now: as built, no box.
-  2. Rows: the box, "2 attachments" on its line; a row a file, no edge of its own, hairlines
-     between them, as the memo's under it. Nothing on a row is a button but two icons at its
-     right, shown while the mouse is over it: an eye (download and open) and a download (into
-     ~/Downloads).
+  2. Rows (built): the box, "2 attachments" on its line at the left, "Save all to Downloads" at
+     its right (a folder named after the subject); a row a file, no edge of its own, hairlines
+     between them, as the memo's under it. A double-click on a row downloads and opens it, as a
+     file in Finder; a single click does nothing. A download icon at its right, shown while the
+     mouse is over it, saves a copy to ~/Downloads.
   3. Manifest: the box, the files laid out as a memo is, a column of kinds (PDF, ZIP), the names,
      the sizes at the right.
   4. Tiles: the box, a tile a file, three across, a downloaded picture showing itself.
@@ -188,6 +189,10 @@
   .lbl { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--lbl); white-space: nowrap; }
   .lbl svg { flex: none; width: 15px; height: 15px; }
   .lbl.fwd { color: var(--fwd-ink); }
+  /* Rows: "Save all to Downloads", on the top line at the right, always, its edge 13 in. */
+  .legend.right { left: auto; right: 13px; }
+  .save-all { height: 20px; border: 0; padding: 0; background: none; font: inherit; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .save-all:hover { text-decoration: underline; }
 
   /* ---- 1. Now: render_attachments, as built ---- */
   .now { margin-top: 28px; display: flex; flex-direction: column; gap: 8px; }
@@ -220,9 +225,9 @@
     background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
   }
   .rw .prog { width: calc(100% * var(--f)); }
-  /* Its two buttons, at its right while the mouse is over it, in the accent: the eye (download
-     and open, or open) and the download (into ~/Downloads). 32 square, the glyphs 18, the last
-     glyph's edge on the text's; a button's own fill under the mouse. */
+  /* Its download, at its right while the mouse is over it, in the accent (into ~/Downloads).
+     32 square, the glyph 18, its edge on the text's; its own fill under the mouse. A
+     double-click on the row downloads and opens the file. */
   .rw .acts { flex: none; display: flex; gap: 2px; margin-right: -7px; visibility: hidden; }
   .rw:hover .acts { visibility: visible; }
   .ib { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--accent); cursor: pointer; padding: 0; }
@@ -321,7 +326,6 @@ const ICON = {
   file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
   pdf: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   zip: '<path d="M10 12v-1"/><path d="M10 18v-2"/><path d="M10 7V6"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M15.5 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"/><circle cx="10" cy="20" r="2"/>',
-  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
   download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
   image: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><circle cx="10" cy="12" r="2"/><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"/>',
 };
@@ -429,8 +433,8 @@ const WAYS = [
     blurb: 'As built: “1 attachment” in grey, a row a file with an edge of its own, under the text.',
     caption: '<b>Now.</b> As <code>render_attachments</code> draws it: 28 under the text, “N attachments” with a paperclip in grey, 13 semibold, then a row for each file, 8 apart, each with an edge of its own (<code>separator</code>, rounded 9, 9 and 12 inside): its icon, its name (14 medium) over its size and state (12), “Download and open” (or “Open”) in the accent at its right. With a forward, at the end of the last forward’s box. To compare.' },
   { key: 'rows', name: 'Rows', boxed: true,
-    blurb: 'The forward’s box, “2 attachments” on its line; a row a file with no edge, hairlines between them; an eye and a download at its right under the mouse.',
-    caption: '<b>Rows.</b> The forward’s box (Bead, as built): its line 22 in from the sheet’s sides, the label on its top line with its icon over the text’s edge, 36 under the text. Inside, Now’s rows without their edges: the box is the edge, a fading hairline between them, as under a memo. A row does nothing itself: no fill under the mouse, its icon and name no button (a click on them only makes the message the current one, as anywhere on the sheet). With the mouse over a row, two icons come up at its right in the accent, 32 square each, the last glyph’s edge on the text’s: an <b>eye</b>, download and open (downloaded: open), and a <b>download</b>, into ~/Downloads. Each has its tip, and its own fill under the mouse. Downloading, a 2-point line of the accent along its foot, as far as it’s come.' },
+    blurb: 'Built. The forward’s box, “2 attachments” on its line, “Save all to Downloads” at its right; a row a file with no edge, hairlines between them; a double-click opens one; a download at its right under the mouse.',
+    caption: '<b>Rows.</b> The forward’s box (Bead, as built): its line 22 in from the sheet’s sides, the label on its top line with its icon over the text’s edge, 36 under the text. Inside, Now’s rows without their edges: the box is the edge, a fading hairline between them, as under a memo. A row does nothing itself: no fill under the mouse, its icon and name no button (a click on them only makes the message the current one, as anywhere on the sheet). A <b>double-click</b> on a row downloads and opens the file, as in Finder. With the mouse over a row, a <b>download</b> comes up at its right in the accent, 32 square, its glyph’s edge on the text’s: a copy into ~/Downloads (a name that’s taken gets <code>-2</code>, as Safari does), with its tip and its own fill under the mouse. <b>Save all to Downloads</b>, in the accent on the box’s top line at the right, always (one file too): a new folder in Downloads named after the subject, each file in it. Downloading, a 2-point line of the accent along its foot, as far as it’s come.' },
   { key: 'manifest', name: 'Manifest', boxed: true,
     blurb: 'The box, the files set out as a memo is: a column of kinds, the names, the sizes at the right.',
     caption: '<b>Manifest.</b> The box, its files laid out as the forward’s memo is over it: a column of kinds in grey (PDF, ZIP, SVG, JPG, as wide as the widest, 14), the names in the memo’s 16, their sizes at the right in grey, 5 between rows, pulled up 10 as a memo is. Downloaded, a tick before the size; downloading, how far, in the accent. No icons: the kind is the label. The mouse over a name underlines it faintly. The densest: a file a line, 29 a row.' },
@@ -493,7 +497,7 @@ const notice = m => m.notice ? `<div class="notice">${m.notice}</div>` : '';
 const INSIDE = {
   rows: list => `<div class="rws">${list.map(f => `<div class="rw">${svg(f.kind, 1.8)}
       <div class="t"><div class="n">${f.name}</div><div class="s">${f.size} · ${stateWord(f)}</div></div>
-      <span class="acts"><button class="ib" title="${f.state === 'done' ? 'Open' : 'Download and open'}">${svg('eye')}</button><button class="ib" title="Save to Downloads">${svg('download')}</button></span>${prog(f)}</div>`).join('')}</div>`,
+      <span class="acts"><button class="ib" title="Save to Downloads">${svg('download')}</button></span>${prog(f)}</div>`).join('')}</div>`,
   manifest: list => `<div class="mfs">${list.map(f => `<div class="mf">
       <span class="k">${kindLabel(f)}</span>
       <span class="v"><span class="nm">${f.name}</span>${go(f)}</span>
@@ -514,7 +518,8 @@ function attachments(m) {
       ${notice(m)}</div>`;
   }
   const ink = state.label === 'ink' ? 'fwd' : '';
-  return `<div class="box att-box"><span class="legend"><span class="lbl ${ink}">${svg('paperclip', 2.2)}${count(m.files.length)}</span></span>
+  const saveAll = state.way === 'rows' ? '<span class="legend right"><button class="save-all">Save all to Downloads</button></span>' : '';
+  return `<div class="box att-box"><span class="legend"><span class="lbl ${ink}">${svg('paperclip', 2.2)}${count(m.files.length)}</span></span>${saveAll}
     ${INSIDE[state.way](m.files)}${notice(m)}</div>`;
 }
 
@@ -631,7 +636,7 @@ const NOTES = `<ul>
   <li><b>With a forward</b> (case 3): Inside, the attachments’ box at the end of the forward’s, 12 in from its line, as a forward in a forward is: the files came with it. After, a box of its own under the forward’s, at the same width, 28 apart: the files are the message’s, whoever wrote them.</li>
   <li><b>The gold dot</b> (case 2, J and K) is beside the current message’s first row, in the sheet’s padding; the attachments’ box is no stop, as a forward isn’t: the mouse over a file makes its message the current one, and a click opens the file. With one message in a thread there’s no dot.</li>
   <li><b>States</b> (case 2): downloaded (Open), downloading (no action; a line along its foot in the accent, as far as it’s come), not downloaded (Download and open); a name too long for its line ends in an ellipsis (two lines on a tile). A file that couldn’t be opened (case 4) says so under the files, in <code>danger</code>, inside the box.</li>
-  <li><b>Actions</b> (A): Always, as today, or only on the file the mouse is over, the state then saying what a click will do. Not in Rows, whose eye and download are on the file the mouse is over only.</li>
+  <li><b>Actions</b> (A): Always, as today, or only on the file the mouse is over, the state then saying what a click will do. Not in Rows, whose download is on the file the mouse is over only.</li>
 </ul>`;
 
 // MARK: Input

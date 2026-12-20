@@ -4,7 +4,8 @@
 //! header a memo (From, Sent, To), no one beside it in the margin. It's no stop: j, k, G and the
 //! mouse over it go from message to message, the gold dot beside Maria's, and the keys act on
 //! hers. A forward of a forward with nothing written over it: the message's memo alone, then one
-//! forward's box under the other's, each with its subject where it isn't the thread's.
+//! forward's box under the other's, each with its subject where it isn't the thread's. The
+//! message's attachments come with the last forward: their box is in its box, 12 in.
 
 use std::time::Duration;
 
@@ -46,6 +47,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     let moodboard = ui.id_of("Moodboard for the new site");
 
     ui.step("Maria's note, and Tom's notes she forwards in a box under it on the same sheet");
+    // Two files with it, which the sample's hasn't.
+    ui.execute(&format!(
+        "INSERT INTO attachments (email_id, name, mime_type, size) VALUES \
+         ({moodboard}, 'moodboard-v3.pdf', 'application/pdf', 4200000), \
+         ({moodboard}, 'logo-variants.zip', 'application/zip', 12800000)"
+    ));
     let found = select(ui, moodboard);
     ui.check("Maria's moodboard message, in the inbox", found)?;
     ui.log_mark();
@@ -97,7 +104,34 @@ pub fn run(ui: &mut Ui) -> Checked {
             .zip(hers)
             .is_some_and(|(picture, hers)| picture.1 < hers.1),
     )?;
+    let files: Vec<i64> = ui
+        .sql(&format!(
+            "select id from attachments where email_id = {moodboard} order by id"
+        ))
+        .lines()
+        .map(|id| id.parse().unwrap())
+        .collect();
+    let first = ui.at(&format!("attachment {}", files[0]));
+    let second = ui.at(&format!("attachment {}", files[1]));
+    let his_text = ui.at(&format!("text of {forward}"));
+    ui.check(
+        "its attachments under his text, the second under the first",
+        first
+            .zip(second)
+            .zip(his_text)
+            .is_some_and(|((first, second), text)| first.1 > text.1 && second.1 > first.1),
+    )?;
+    ui.check(
+        "in his box, their box 12 in from his: the files 12 in from his text",
+        ui.at(&format!("save all attachments of email {moodboard}"))
+            .zip(ui.at(&format!("part of {forward}")))
+            .is_some_and(|(all, part)| all.1 > part.1),
+    )?;
     ui.shot("folded");
+    ui.mouse_to(first.unwrap());
+    ui.wait(ms(200));
+    ui.shot("folded-attachments");
+    ui.mouse_to((0, 0));
 
     ui.step("Her message alone: j passes his forward by, with nowhere else to go");
     ui.log_mark();
