@@ -304,7 +304,10 @@ fn a_name_changed_on_waterways_card_is_the_contacts() {
 fn the_rule_names_the_group() {
     let rule = news_rule();
     assert!(rule.contains(NEWS_GROUP));
-    assert!(rule.contains("fileinto \"News\";"));
+    assert!(
+        rule.contains("fileinto \"INBOX.News\";"),
+        "Fastmail's folder names"
+    );
     assert!(rule.starts_with("require [\"fileinto\", \"vnd.cyrus.jmapquery\"];"));
 }
 

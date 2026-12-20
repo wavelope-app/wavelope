@@ -1643,6 +1643,20 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
         .expect("back in its mailbox");
     assert_eq!(email["mailboxIds"].as_object().unwrap().len(), 1);
     assert!(not_mail(&a));
+
+    // One deleted by another app is written again, the next revision.
+    let signatures = |live: &Live| {
+        (live.records_on_server().into_iter())
+            .find(|(_, header, _)| header.starts_with("signatures;"))
+    };
+    let (id, header, _) = signatures(&a).unwrap();
+    let set = a.call("Email/set", json!({"destroy": [id]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    a.pass();
+    let (again, written, _) = signatures(&a).expect("written again");
+    assert_ne!(again, id);
+    assert_eq!(header, "signatures; rev=2");
+    assert_eq!(written, "signatures; rev=3");
 }
 
 impl Live {

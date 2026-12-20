@@ -672,3 +672,41 @@ fn a_version_25_database_has_records_for_whats_worth_keeping() {
     store.set_sender_approved(ContactId(11), true).unwrap();
     assert!(store.record_of(ContactId(11)).unwrap().is_some());
 }
+
+#[test]
+fn a_record_destroyed_elsewhere_is_written_again_unless_another_mac_replaced_it() {
+    let store = Store::open_in_memory().unwrap();
+    let mut server = Vec::new();
+    store.set_signature(Language::EnglishUs, "Best").unwrap();
+    write_all(&store, &mut server, at(0));
+    let (file, id) = server
+        .iter()
+        .find(|(file, _)| file.uid == "signatures")
+        .cloned()
+        .unwrap();
+    // Deleted by another app: written again, the next revision, nothing to destroy.
+    assert!(store.record_message_gone(&id).unwrap());
+    assert!(!store.record_message_gone("mail-1").unwrap(), "mail");
+    let database = store.database_id().unwrap();
+    let writes = store.records_to_write(&database, at(1)).unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].row.uid, "signatures");
+    assert_eq!(writes[0].file.revision, 2);
+    assert_eq!(writes[0].row.jmap_id, None);
+    // Replaced by another Mac's revision, that one destroyed with it: theirs is applied.
+    let theirs = RecordFile {
+        revision: 2,
+        database: "other".into(),
+        fields: json!({"signatures": {"en_US": "Theirs"}}),
+        ..file
+    };
+    assert_eq!(
+        store
+            .judge_record(&theirs.header().unwrap(), "m-2")
+            .unwrap(),
+        Verdict::Apply
+    );
+    store.apply_record(&theirs, "m-2", None, None).unwrap();
+    assert_eq!(store.signature(Language::EnglishUs).unwrap(), "Theirs");
+    assert!(store.records_to_write(&database, at(2)).unwrap().is_empty());
+}

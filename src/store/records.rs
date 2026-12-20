@@ -400,6 +400,20 @@ impl Store {
             .optional()?)
     }
 
+    /// The server's message `jmap_id` was destroyed there (by another app, or with the folder):
+    /// if it's a record's, that's written again with the next pass, as it is here. Only its id is
+    /// forgotten, nothing marked changed, so a later revision from another Mac (which destroyed
+    /// it) is applied as ever. Whether it was a record's.
+    pub fn record_message_gone(&self, jmap_id: &str) -> Result<bool> {
+        self.connection
+            .execute("DELETE FROM stale_records WHERE jmap_id = ?1", [jmap_id])?;
+        let forgotten = self.connection.execute(
+            "UPDATE records SET jmap_id = NULL WHERE jmap_id = ?1",
+            [jmap_id],
+        )?;
+        Ok(forgotten > 0)
+    }
+
     /// The uid of the record whose message on the server is `jmap_id`, if one's is.
     pub fn record_by_jmap_id(&self, jmap_id: &str) -> Result<Option<String>> {
         Ok(self

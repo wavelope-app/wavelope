@@ -1219,6 +1219,10 @@ impl Engine {
             let gone: Vec<String> = store.in_transaction(|store| {
                 let mut gone = Vec::new();
                 for id in &changes.destroyed {
+                    if store.record_message_gone(id)? {
+                        log::info!("sync: record message {id} gone from the server: written again");
+                        continue;
+                    }
                     if let Ok(jmap_id) = id.parse::<JmapEmailId>()
                         && store.server_destroyed(&jmap_id)?
                     {

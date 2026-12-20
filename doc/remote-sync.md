@@ -1,6 +1,6 @@
 # Keeping all of Waterway's data on the server
 
-Findings for [TASK.md](../TASK.md)'s "Sync all content remotely" (2026-12-19), decided with the operator in Phase 7.5 (2026-12-20), which builds them: what Waterway kept only on this Mac, and how the server holds it. Waterway's own data goes in a mailbox of its own, as messages carrying gzipped JSON, and Fastmail's contacts are a layer over it for what only they can do. The record format and Fastmail's contacts were first tried against the local Stalwart, then against the operator's own Fastmail account (below).
+Findings for [TASK.md](../TASK.md)'s "Sync all content remotely" (2026-12-19), decided with the operator in Phase 7.5 (2026-12-20), which builds them: what Waterway kept only on this Mac, and how the server holds it. Waterway's own data goes in a mailbox of its own, as messages carrying gzipped JSON, and Fastmail's contacts are a layer over it for what only they can do. The record format and Fastmail's contacts were first tried against the local Stalwart, then against the operator's own Fastmail account (below). [What was built](#built-in-phase-75) differs from this in a few places, said there.
 
 ## In short
 
@@ -45,7 +45,7 @@ The language rules are one record rather than each in its contact's: a rule goes
 
 ### A record as a message
 
-- In the mailbox "Waterway", made by name the first time it's needed (as Get back to is) and unsubscribed (`isSubscribed: false`), so IMAP clients that go by subscriptions leave it out.
+- In the mailbox "Waterway", made by name the first time it's needed (as Get back to is) and unsubscribed (`isSubscribed: false`), so IMAP clients that go by subscriptions leave it out. Fastmail's own web interface and iPhone app show it anyway, with nothing unread in it.
 - From and to me, read (`$seen`). The subject is "Waterway record" and the text a line saying what the message is for. Neither names the contact, so searching the mail for someone doesn't find their record.
 - A header saying what it is: `X-Waterway-Record: contact urn:uuid:…; rev=7` (or `signatures`, `settings` and so on, with their revision).
 - The JSON gzipped, as an attachment, `record.json.gz` (`application/gzip`), so no search finds a name in it, whatever a server indexes: the record's type, `uid`, revision, when it changed, which database wrote it, and its fields. A version number in it lets a later Waterway read an earlier one's. `--records` prints them as JSON, for debugging.
@@ -84,7 +84,7 @@ Before the Trash, Blocked or Spam, it's a fixed set of keywords on the thread's 
 - **Contacts are Fastmail's allow list** ([Improving spam protection](https://www.fastmail.com/help/receive/stopspam.html), [Spam filtering](https://www.fastmail.com/help/articles/360060591413/spam-filtering/)). "Emails that come from senders in your contact list will not get flagged as spam. They avoid greylisting and get a spam score of 0." "Entries in a shared contact group are also included." There's no separate Trusted Senders list.
 - **Its own Block** ([Filters & Rules](https://www.fastmail.com/help/articles/1500000278122)). Actions → Block on a message in the web interface, or an address or a whole domain under Settings → Filters & Rules → Blocked senders. Their mail is moved to the Trash as it comes in, checked first, before spam, address actions and rules, and blocking someone deletes their contact. It isn't in the API: Waterway can neither add someone to it as `e` blocks them nor see who was blocked on the phone, only their mail arriving in the Trash, which looks like mail deleted on the phone before Waterway saw it. And the Trash isn't Waterway's Blocked, which keeps their mail. So Waterway's Blocked isn't built on it; it's still there on the phone for anyone who must go at once, their mail then in Waterway's Trash.
 - **Rules are edited only in Fastmail's web settings.** "Edit custom Sieve code", under Settings → Filters & Rules, leaves editable areas between four blocks Fastmail generates ([Using Sieve scripts](https://www.fastmail.com/help/articles/1500000280481/using-sieve-scripts-in-fastmail/)). There's no API for them: [fastmail-sieve](https://github.com/hugoh/fastmail-sieve) uses the private `SieveBlocks/get` and `SieveBlocks/set` methods with a web session's token and cookie, says API tokens have no Sieve scope, and notes Fastmail's terms forbid unpublished APIs. Waterway can't write a rule, then: the operator pastes it once, and Settings has it ready to copy.
-- **Rules can depend on contacts.** The rule editor has "Sender is not a contact" ([Screening emails](https://www.fastmail.com/help/articles/8661280554511/screening-emails/)). Fastmail's server is Cyrus, and Cyrus's `Email/query` has filters on contacts ([`jmap_mail_query.c`](https://github.com/cyrusimap/cyrus-imapd/blob/master/imap/jmap_mail_query.c)): `fromContactCardUid`, `fromContactGroupId` and `fromAnyContact`, with `to`, `cc` and `bcc` forms. A group is found by its card's `uid`. Its members' addresses are read from every address book the account can reach, each time a filter runs, delivery included (`lmtpd`, through Sieve's `vnd.cyrus.jmapquery`). A rule that names a group follows its members as they change. A sketch; the checks below say what Fastmail took:
+- **Rules can depend on contacts.** The rule editor has "Sender is not a contact" ([Screening emails](https://www.fastmail.com/help/articles/8661280554511/screening-emails/)). Fastmail's server is Cyrus, and Cyrus's `Email/query` has filters on contacts ([`jmap_mail_query.c`](https://github.com/cyrusimap/cyrus-imapd/blob/master/imap/jmap_mail_query.c)): `fromContactCardUid`, `fromContactGroupId` and `fromAnyContact`, with `to`, `cc` and `bcc` forms. A group is found by its card's `uid`. Its members' addresses are read from every address book the account can reach, each time a filter runs, delivery included (`lmtpd`, through Sieve's `vnd.cyrus.jmapquery`). A rule that names a group follows its members as they change. Fastmail's Sieve names a folder after `INBOX.` (["How to use Sieve"](https://www.fastmail.help/hc/en-us/articles/360060591373)), and files mail for one it doesn't find in the Inbox. The rule, as Settings has it:
 
 ```sieve
 require ["fileinto", "vnd.cyrus.jmapquery"];
@@ -92,7 +92,7 @@ if jmapquery text:
 {"fromContactGroupId": "urn:uuid:<the News group card's uid>"}
 .
 {
-  fileinto "News";
+  fileinto "INBOX.News";
 }
 ```
 
@@ -132,16 +132,27 @@ Stalwart 1.2.4 (`script/stalwart`), as test@example.com, with throwaway scripts,
 
 Stalwart's Sieve is a different interface, and `jmapquery` is Cyrus's own, so the rule on a group can only be tested on Fastmail.
 
-## To check on Fastmail
+## Checked on Fastmail (2026-12-20)
 
-On the operator's own account, with a token of its own for the checks (Email and Contacts):
+On the operator's own account, with a token of its own for the checks (Email, Submission and Contacts), by throwaway scripts that destroyed what they made. The operator looked at what they could see on the web and the phone.
 
-1. The unsubscribed Waterway mailbox: shown or not in Fastmail's web interface, its iPhone app, and Apple Mail over IMAP.
-2. A record written with `Email/set`: its header and attachment kept as written, a thread of its own, no notification on the phone, and not run through rules or the spam filter (it isn't delivered, so it shouldn't be).
-3. Fastmail's search, on the web and the phone, doesn't find a record by a name in it.
-4. A new revision reusing the picture's blob by its id, after the revision that had it is destroyed.
-5. Custom keywords (`waterway_trashed_from_archive`) on mail: kept, and not shown in Fastmail's interface.
-6. Cards: a card's name, company, addresses, language and photo kept as written, a group's members; the rule on the News group filing mail from a member added a moment before.
+1. **The Waterway mailbox,** made unsubscribed, read back unsubscribed, and shown all the same in the sidebar of Fastmail's web interface and in its iPhone app. Apple Mail wasn't checked (the operator doesn't use it).
+2. **A record written with `Email/set`:** its header read back as written, both attachments there by name (`record.json.gz`, `picture.png`), the gzipped JSON downloaded byte for byte, read (`$seen`), a thread of its own. No notification on the phone. It isn't delivered, so neither rules nor the spam filter see it.
+3. **Search** (`Email/query`'s `text`): a name only in the JSON found nothing, and the message's own line found it. The web's and the phone's search weren't tried.
+4. **A new revision reusing the picture's blob:** revision 2 written with revision 1's picture blob and revision 1 destroyed in the same `Email/set`, then revision 3 from revision 2 the same way; revision 3's picture downloaded byte for byte.
+5. **A custom keyword** (`waterway_trashed_from_archive`) kept on a message, and nothing shown for it in Fastmail's web interface.
+6. **Cards,** a person and a group in the default address book, as Waterway writes them: the `uid`, `name.full`, the company, both addresses in their `pref` order, the language (`sk`) and the photo kept; the photo read back under a blob of the card's own, byte for byte; the group's `kind` and `members` (by `uid`) kept. A patch of the whole of what Waterway owns, `organizations` and `preferredLanguages` set to null, read back as written. `ContactCard/changes` listed both as created, and `ContactCard/query` answered (`canCalculateChanges` false).
+7. **The rule on the News group: not checked.** `Email/query` refuses `fromContactGroupId` (`invalidArguments`) by the group's `uid` or its id, and asking for Cyrus's capability (`https://cyrusimap.org/ns/jmap/mail`) is refused (400). Only mail delivered with the rule pasted in Fastmail can show it works.
+
+## Built in Phase 7.5
+
+As above, with these choices made in building it:
+
+- **Records** (`store/records.rs`, `sync/records.rs`, migration 26). A trigger on each table a record is made from marks it changed. A record from the server is kept as the server's JSON, so what this Mac doesn't know (the Trash's dates for threads not here yet) goes on being written. A tombstone is applied before the records it merged into. A change here that isn't written when another Mac's revision comes goes after it, unless the two agree. When two contacts have the same address, the one changed later keeps it, the lower `uid` on a tie. A record's message destroyed on the server by another app is written again, as the next revision. `--records` prints them. The backfill and the first sync's count leave the Waterway mailbox out.
+- **Where a thread was** goes in `waterway_trashed_from_<mailbox>`, `waterway_blocked_from_…` and `waterway_spam_from_…`, set with the move and read as mail comes in.
+- **A restore** writes the restored state as the next revision of every record, a contact made since as a tombstone (`reconcile_records`).
+- **Cards** (`store/cards.rs`, `sync/cards.rs`, migration 27): written only after Settings has asked and the operator said yes, and after the address book's first read. A card's addresses as last read decide what approves, so only an address new on a card made elsewhere approves, and taking someone back to New senders here sticks while their card stays. A person made from a card goes by the card's name. Fastmail gives a photo a blob of its own: it's read once, and not taken as a new picture when it's the one Waterway wrote.
+- **The rule** names `INBOX.News`.
 
 ## Decided with the operator (Phase 7.5)
 

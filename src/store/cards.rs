@@ -33,14 +33,15 @@ pub const NEWS_GROUP_NAME: &str = "News";
 const WANTED: &str = "cards";
 
 /// The rule the operator pastes in Fastmail (Settings → Filters & Rules → Edit custom Sieve
-/// code): mail from a member of the News group goes to News while the Mac is off.
+/// code): mail from a member of the News group goes to News while the Mac is off. Fastmail's
+/// Sieve names a folder after `INBOX.`; one it doesn't find files the mail in the Inbox.
 pub fn news_rule() -> String {
     format!(
         "require [\"fileinto\", \"vnd.cyrus.jmapquery\"];\n\
          if jmapquery text:\n\
          {{\"fromContactGroupId\": \"{NEWS_GROUP}\"}}\n\
          .\n\
-         {{\n  fileinto \"News\";\n}}\n"
+         {{\n  fileinto \"INBOX.News\";\n}}\n"
     )
 }
 
