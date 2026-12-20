@@ -40,6 +40,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-20 — Attachment security recommendations (main)
+
+- [x] Recorded [how to open and save attachments safely](doc/attachment-security.md), including direct-launch restrictions, macOS quarantine and scanning before the cache write. ClamAV can still write temporary files. Documentation only.
+- [x] Formatting and both Clippy checks passed. The macOS picture test failed to encode TIFF in the sandbox. The full rerun outside it passed (495 passed, 16 ignored).
+
 ### 2026-12-20 — Interface links with no hover effect, a rule (main)
 
 - [x] Asked: "Save all to Downloads" with no underline under the mouse, and a rule in the agents' instructions: an interface link has no hover effect unless the operator asks for one. In the waterway-ui skill (Drawing and motion): nothing underlined, recolored or filled under the mouse, only the pointing hand. Taken off "Save all to Downloads" (an underline, from the mockup, `references/attachments-outline.html`, whose `.save-all:hover` went too) and "Wrote in" over a message held out of its thread (the accent), which nothing asked for. A message's own links had none already.
