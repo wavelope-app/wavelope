@@ -354,7 +354,7 @@ The contacts popup when writing an email: Every row should be the same, i.e. pic
 
 ## Phase 7.5
 
-Remove any optionals from `doc/remote-sync.md`, confirming all the decision with the operator and implement it.
+Remove any optionals from `doc/remote-sync.md`, confirming all the decision with the operator and implement it. Integrate changes from Phase 7.4 in the doc.
 
 ## Misc ideas
 
