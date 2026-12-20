@@ -47,7 +47,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
-### 2026-12-20 — Phase 7.7: attachments read, quoted, forwarded and attached while writing (branch `phase-7.7`)
+### 2026-12-20 — Phase 7.7: attachments read, quoted, forwarded and attached while writing (branch `phase-7.7`, merged)
 
 - [x] The mockup (01412d7), `references/compose-attachments.html`: four ways, seven cases, light and dark. The operator picked Rows, a remove on each; a pasted image in the box; a file too large refused; a forward's files carried. Asked after it: ⌘Z doesn't bring a removed file back (attach it again), and nothing's refused while the server's limits aren't known. Written in doc/attachments.md, Decided.
 - [x] Reading (6171505): what's listed goes by the message alone (`attachments::listed`): its files, an inline image its text doesn't show, a photo whose alt text is its file's name, and one that couldn't be downloaded or decoded. A double-click on a drawn photo opens it. A drawn photo's row says Downloaded.
