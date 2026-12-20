@@ -358,6 +358,10 @@ Remove any optionals from `doc/remote-sync.md`, confirming all the decision with
 
 ## Phase 7.6
 
+Hover on "you" in the memo section should show my contact card.
+
+## Phase 7.7
+
 Import email from HEY archive. It should properly create the Waterway entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
 
 First analyze the content in `references/mail`, create the import script and launch a preview with all the email imported in that preview, ensuring the preview doesn't connect to the real servers like the installed app does.
