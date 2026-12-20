@@ -121,8 +121,6 @@ pub struct Suggestion {
     pub contact: ContactId,
     pub name: String,
     pub address: String,
-    /// Their first address; the others that match are under it.
-    pub primary: bool,
 }
 
 impl Suggestion {
@@ -136,10 +134,9 @@ pub const SUGGESTIONS: usize = 8;
 
 /// The addresses to suggest for `query`, what's typed where a recipient goes: known contacts'
 /// (not a new sender's, nor a blocked one's) whose name, or this address, has every word of it,
-/// case and diacritics aside. Each contact's first address, and under it the others that
-/// match, in their order; first those whose name has a word, or an address, starting with what's typed, then
-/// in `contacts`' order (alphabetical). An address `taken` (in the field already) isn't
-/// suggested.
+/// case and diacritics aside. Each contact's in their order (as the editor has them); first those
+/// whose name has a word, or an address, starting with what's typed, then in `contacts`' order
+/// (alphabetical). An address `taken` (in the field already) isn't suggested.
 pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Suggestion> {
     let words: Vec<String> = fold(query).split_whitespace().map(String::from).collect();
     let Some(first) = words.first() else {
@@ -148,9 +145,6 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
     let is_taken = |address: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(address));
     let mut found: Vec<(bool, &Contact, Vec<&String>)> = Vec::new();
     for contact in contacts.iter().filter(|c| c.approved && !c.blocked) {
-        let Some((primary, others)) = contact.addresses.split_first() else {
-            continue;
-        };
         let name = fold(&contact.name);
         let hits = |address: &str| {
             let address = fold(address);
@@ -158,18 +152,9 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
                 .iter()
                 .all(|word| name.contains(word.as_str()) || address.contains(word.as_str()))
         };
-        let others: Vec<&String> = others
-            .iter()
+        let addresses: Vec<&String> = (contact.addresses.iter())
             .filter(|address| hits(address) && !is_taken(address))
             .collect();
-        if !hits(primary) && others.is_empty() {
-            continue;
-        }
-        let mut addresses: Vec<&String> = Vec::new();
-        if !is_taken(primary) {
-            addresses.push(primary);
-        }
-        addresses.extend(others);
         if addresses.is_empty() {
             continue;
         }
@@ -190,7 +175,6 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
                 contact: contact.id,
                 name: contact.name.clone(),
                 address: address.clone(),
-                primary: *address == contact.addresses[0],
             })
         })
         .take(SUGGESTIONS)
@@ -386,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn known_contacts_are_suggested_their_primary_first_and_matching_others_under_it() {
+    fn known_contacts_are_suggested_each_address_that_matches_in_their_order() {
         let person = |id, name: &str, addresses: &[&str], approved, blocked| Contact {
             id: crate::store::ContactId(id),
             name: name.into(),
@@ -442,8 +426,13 @@ mod tests {
             addresses("NOVÁK", &[]),
             ["jana@zoznam.sk", "jana@praca.example"]
         );
-        // A secondary address matching: the primary first all the same, the other one not.
-        assert_eq!(addresses("home", &[]), ["maria@x.com", "m@home.example"]);
+        // An address matching alone: that one, not the others before it.
+        assert_eq!(addresses("home", &[]), ["m@home.example"]);
+        // Her name matching: all of hers, in her order.
+        assert_eq!(
+            addresses("maria", &[]),
+            ["maria@x.com", "m@home.example", "m@old.example"]
+        );
         // One in the field already isn't suggested again.
         assert_eq!(
             addresses("praca", &["jana@zoznam.sk"]),
@@ -452,7 +441,6 @@ mod tests {
         assert!(addresses("spam", &[]).is_empty());
         assert!(addresses("  ", &[]).is_empty());
         let jana = &suggest(&contacts, "nov", &[])[0];
-        assert!(jana.primary);
         assert_eq!(jana.recipient().header(), "Jana Nováková <jana@zoznam.sk>");
     }
 }
