@@ -202,9 +202,13 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     let queue = has("main", "pending_changes")? && has("live", "pending_changes")?;
     let sequences = has("main", "sqlite_sequence")? && has("live", "sqlite_sequence")?;
     let records = has("main", "records")? && has("live", "records")?;
+    let cards = has("main", "cards")? && has("live", "cards")?;
     connection.execute_batch("BEGIN")?;
     if records {
         reconcile_records(&connection)?;
+    }
+    if cards {
+        reconcile_cards(&connection)?;
     }
     if queue {
         let withdrawn: BTreeSet<i64> = match has("live", "settings")? {
@@ -308,6 +312,28 @@ fn reconcile_records(connection: &Connection) -> Result<()> {
            FROM live.records
           WHERE uid NOT IN (SELECT uid FROM main.records)",
         [now],
+    )?;
+    Ok(())
+}
+
+/// The address book's cards as the server has them now, and where its read had got to, from
+/// the database replaced: read from the restored one's state, a card Waterway deleted since
+/// would be one deleted elsewhere, its contact sent back to New senders. Each is its contact's
+/// by its uid, the record's, in the database restored: a contact made since has none there, so
+/// its card is deleted, and one approved then and not since gets a card again.
+fn reconcile_cards(connection: &Connection) -> Result<()> {
+    connection.execute_batch(
+        "DELETE FROM main.cards;
+         INSERT INTO main.cards (id, uid, kind, ours, contact_id, emails, written)
+         SELECT l.id, l.uid, l.kind, l.ours,
+                (SELECT r.contact_id FROM main.records r
+                  WHERE r.uid = l.uid AND r.contact_id IN (SELECT id FROM main.contacts)),
+                l.emails, l.written
+           FROM live.cards l;
+         DELETE FROM main.sync_state WHERE key IN ('cards', 'card_state', 'address_book');
+         INSERT INTO main.sync_state (key, value)
+         SELECT key, value FROM live.sync_state
+          WHERE key IN ('cards', 'card_state', 'address_book');",
     )?;
     Ok(())
 }

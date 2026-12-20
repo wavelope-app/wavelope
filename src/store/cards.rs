@@ -229,7 +229,11 @@ impl Store {
                 true => None,
                 false => store.contact_of_card(&card.uid)?,
             };
-            let ours = contact.is_some() || card.uid == NEWS_GROUP;
+            // Once Waterway's, always: the card of a contact gone here (merged, or made after
+            // a restore's point) is Waterway's to delete, not one made elsewhere.
+            let ours = contact.is_some()
+                || card.uid == NEWS_GROUP
+                || before.as_ref().is_some_and(|row| row.ours);
             let mut written = before.as_ref().and_then(|row| row.written.clone());
             let mut changed = false;
             if !card.group {
