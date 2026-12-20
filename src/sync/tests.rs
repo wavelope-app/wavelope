@@ -1273,9 +1273,11 @@ fn delivered_to_friend(message_id: &Value) -> usize {
     let count = || {
         let responses = friend
             .request(vec![
+                // The newest first: friend's mail isn't cleared between runs.
                 call(
                     "Email/query",
-                    json!({"accountId": friend.account, "limit": 200}),
+                    json!({"accountId": friend.account, "limit": 200,
+                           "sort": [{"property": "receivedAt", "isAscending": false}]}),
                     "q",
                 ),
                 call(
