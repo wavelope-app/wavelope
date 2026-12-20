@@ -1,6 +1,6 @@
 //! Who a message went to, at the top of its sheet (`memo.rs`): a group message names everyone,
 //! me first as "you", after a column as wide as "Bcc", a name showing its contact's card as
-//! the mouse rests on it; a Reply-To, its names and the others' lined up after "Reply to",
+//! the mouse rests on it ("you", mine, and a click on it my page); a Reply-To, its names and the others' lined up after "Reply to",
 //! a row over them, at the same domain as the sender or at another (the lookalike's invoice, in
 //! Spam), its tooltip saying to check it; a message to me alone says so, and mine to one person.
 
@@ -28,6 +28,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let lookalike = ui.id_of("Invoice overdue - action required");
     let jana = ui
         .sql("select contact_id from contact_addresses where address = 'jana.novakova@zoznam.sk'");
+    let me = ui.sql("select id from contacts where me");
+    let mine = ui.sql(&format!(
+        "select address from contact_addresses where contact_id = {me} order by position limit 1"
+    ));
 
     ui.step("A message to me alone says so: the memo is always there");
     let found = select(ui, dinner);
@@ -72,6 +76,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     ui.shot("her-card");
     ui.mouse_to((at.0, at.1 + 400));
+    ui.wait(ms(400));
+
+    ui.step("The mouse resting on \"you\" shows my card, for the address it went to");
+    let you = ui
+        .at(&format!("recipient {mine} of email {chata}"))
+        .expect("\"you\" in it");
+    ui.check("before Jana, on her line", you.0 < at.0 && you.1 == at.1)?;
+    ui.log_mark();
+    ui.mouse_to(you);
+    ui.wait(ms(400));
+    let card = ui.log_since(&format!("showed the card of contact {me} for {mine}"));
+    ui.check("my card", card)?;
+    ui.wait(ms(300));
+    ui.shot("my-card");
+    ui.log_mark();
+    ui.click(you);
+    let shown = ui.log_since(&format!("showed contact {me}"));
+    ui.check("a click on it shows my page", shown)?;
+    ui.mouse_to((you.0, you.1 + 400));
+    ui.key_logs(
+        "escape",
+        "Escape: the message",
+        &format!("went back from contact {me}"),
+    )?;
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
     ui.step("A Reply-To at the sender's own domain is a row over the others");

@@ -3,7 +3,8 @@
 //! (`references/recipients.html`, Memo). Me
 //! first, as "you", in bold; the others by name (their contact's, as their mail goes by), the
 //! mouse resting on one showing their card and a click their page (`margin::to_contact`), as
-//! beside a sheet; with no contact, the address in a tooltip; with no name, the address itself.
+//! beside a sheet ("you", my card and my page); with no contact, the address in a tooltip; with
+//! no name, the address itself.
 //! A blocked contact has Blocked's icon before their name (a reply leaves them out).
 //!
 //! A Reply-To that isn't the sender is a row of its own over them, "Reply to", its addresses, as
@@ -171,7 +172,7 @@ impl Memo {
             (false, Some(me)) if to.is_empty() && cc.is_empty() => vec![Person {
                 name: String::new(),
                 address: me.to_string(),
-                contact: None,
+                contact: contact(me).map(|known| known.contact),
                 me: true,
                 blocked: false,
             }],
@@ -442,8 +443,8 @@ fn names(people: &[Person], email: EmailId, of: &str, theme: &Theme) -> AnyEleme
             .when(comma, |name| name.child(div().child(",")));
         let what = format!("recipient {}{of}", person.address);
         let piece = match (person.me, person.contact) {
-            // Their card on a hover, their page on a click.
-            (false, Some(contact)) => {
+            // Their card on a hover, their page on a click; "you", mine and my page.
+            (_, Some(contact)) => {
                 let hover = theme.accent;
                 let of = Of::new(contact, person.address.clone());
                 margin::to_contact(
@@ -641,26 +642,27 @@ pub fn render_forward(
 }
 
 /// Who wrote a forward, in its memo's From: a contact by name (their card on a hover, their page
-/// on a click); anyone else by the name their header gave and, grayer, their address; or the
-/// address alone.
+/// on a click; "you", mine and my page); anyone else by the name their header gave and, grayer,
+/// their address; or the address alone.
 fn writer(person: &Person, email: EmailId, within: &str, theme: &Theme) -> AnyElement {
     let what = format!("writer {}{within}", person.address);
+    let name = match person.me {
+        true => div()
+            .font_weight(FontWeight::BOLD)
+            .child(SharedString::new_static("you")),
+        false => div().child(person.name.clone()),
+    };
     match person.contact {
-        Some(contact) if !person.me => {
+        Some(contact) => {
             let hover = theme.accent;
             let of = Of::new(contact, person.address.clone());
             margin::to_contact(
-                div()
-                    .child(person.name.clone())
-                    .hover(move |style| style.text_color(hover)),
+                name.hover(move |style| style.text_color(hover)),
                 Some(margin::Link { of, email }),
                 &what,
             )
         }
-        _ if person.me => div()
-            .font_weight(FontWeight::BOLD)
-            .child(SharedString::new_static("you"))
-            .into_any_element(),
+        _ if person.me => name.into_any_element(),
         _ if person.name.is_empty() => div().child(person.address.clone()).into_any_element(),
         _ => div()
             .flex()
@@ -732,8 +734,17 @@ mod tests {
 
     const ME: Option<&str> = Some("me@example.com");
 
+    /// My contact, in the tests' store.
+    const MINE: ContactId = ContactId(1);
+
     fn memo(email: &Email) -> Option<Memo> {
         Memo::of(email, ME, |address| match address {
+            me if me.eq_ignore_ascii_case("me@example.com") => Some(Known {
+                contact: MINE,
+                name: "Me".into(),
+                blocked: false,
+                me: true,
+            }),
             "jana.novakova@zoznam.sk" => Some(Known {
                 contact: ContactId(7),
                 name: "Jana N.".into(),
@@ -792,6 +803,8 @@ mod tests {
         // Jana by her contact's name, the others by the header's (or none).
         assert_eq!(memo.cc[0].contact, Some(ContactId(7)));
         assert_eq!(memo.to[1].contact, None);
+        // "you", my contact: my card on a hover.
+        assert_eq!(memo.to[0].contact, Some(MINE));
     }
 
     #[test]
@@ -802,7 +815,9 @@ mod tests {
         assert!(memo.bcc.is_empty());
         // Theirs, naming nobody: I had it in Bcc.
         let bcc = email(Role::Received, "", "", "", "");
-        assert_eq!(self::memo(&bcc).unwrap().describe(), "bcc you");
+        let bcc = self::memo(&bcc).unwrap();
+        assert_eq!(bcc.describe(), "bcc you");
+        assert_eq!(bcc.bcc[0].contact, Some(MINE));
         let mine = email(
             Role::Sent,
             "Peter <peter@horvath.sk>",
