@@ -42,7 +42,7 @@ use crate::mail_list::{
     self, HEADING_BOTTOM, HEADING_GAP, HEADING_LINE_HEIGHT, HEADING_UNDER_TITLE, OpenSelected,
     SHEET_GAP, SHEET_PADDING_X, SelectFirst, SelectLast, SelectNext, SelectNextSection,
     SelectPrevious, SelectPreviousSection, TITLE_BOTTOM, TITLE_LINE_HEIGHT, TITLE_TOP,
-    ToggleMarking, Unmark,
+    ToggleMarking, Unmark, UnmarkSelected,
 };
 use crate::margin;
 use crate::marks::{self, Marks};
@@ -66,6 +66,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenSelected, context),
         KeyBinding::new("space", OpenSelected, context),
         KeyBinding::new("v", ToggleMarking, context),
+        KeyBinding::new("shift-v", UnmarkSelected, context),
         KeyBinding::new("escape", Unmark, context),
         KeyBinding::new("m", Merge, context),
         KeyBinding::new("ctrl-d", HalfPageDown, context),
@@ -327,6 +328,19 @@ impl ContactList {
         match self.marks.marking() {
             true => log(format_args!("marking from contact {cursor}")),
             false => log(format_args!("stopped marking")),
+        }
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// `⇧V`: the card the cursor's on unmarked (marking, it stops there, the others kept).
+    fn unmark_selected(&mut self, _: &UnmarkSelected, _: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.selected();
+        if !self.marks.unmark(cursor.as_ref(), &self.ids()) {
+            return;
+        }
+        if let Some(id) = cursor {
+            log(format_args!("unmarked contact {id}"));
         }
         self.note_marks();
         cx.notify();
@@ -1109,6 +1123,7 @@ impl Render for ContactList {
             .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::toggle_marking))
+            .on_action(cx.listener(Self::unmark_selected))
             .on_action(cx.listener(Self::unmark))
             .on_action(cx.listener(Self::merge))
             .on_action(cx.listener(Self::half_page_down))

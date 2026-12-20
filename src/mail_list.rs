@@ -73,6 +73,7 @@ actions!(
         SelectLast,
         OpenSelected,
         ToggleMarking,
+        UnmarkSelected,
         Unmark
     ]
 );
@@ -96,6 +97,7 @@ pub fn bind_keys(cx: &mut App) {
         // Rows marked, as Vim's visual mode marks lines; Escape unmarks them (and, with none,
         // goes on to the page's Escape).
         KeyBinding::new("v", ToggleMarking, context),
+        KeyBinding::new("shift-v", UnmarkSelected, context),
         KeyBinding::new("escape", Unmark, context),
     ]);
 }
@@ -559,6 +561,19 @@ impl MailList {
         match (self.marks.marking(), self.selected()) {
             (true, Some(id)) => log(format_args!("marking from email {id}")),
             _ => log(format_args!("stopped marking")),
+        }
+        self.note_marks();
+        cx.notify();
+    }
+
+    /// `⇧V`: the row the cursor's on unmarked (marking, it stops there, the others kept).
+    fn unmark_selected(&mut self, _: &UnmarkSelected, _: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.cursor_thread();
+        if !self.marks.unmark(cursor.as_ref(), &self.threads()) {
+            return;
+        }
+        if let Some(id) = self.selected() {
+            log(format_args!("unmarked email {id}"));
         }
         self.note_marks();
         cx.notify();
@@ -2383,6 +2398,7 @@ impl Render for MailList {
             .on_action(cx.listener(Self::half_page_down))
             .on_action(cx.listener(Self::half_page_up))
             .on_action(cx.listener(Self::toggle_marking))
+            .on_action(cx.listener(Self::unmark_selected))
             .on_action(cx.listener(Self::unmark_action))
             // Scrolled by hand, it stops gliding.
             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
