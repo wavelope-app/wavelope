@@ -177,7 +177,7 @@ fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
     store
         .set_language_rule("jana@example.sk", crate::spelling::Language::Slovak)
         .unwrap();
-    // Maria has a card of her own, made on the phone: none is made for her.
+    // Maria has a card of her own, made on the phone: none is made for her, hers kept in step.
     store
         .card_seen(&card("m", "phone-m", "Maria", &["maria@example.com"]), None)
         .unwrap();
@@ -185,7 +185,13 @@ fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
     let me = store.me().unwrap().unwrap().id;
     let written: Vec<ContactId> = plan.write.iter().map(|write| write.contact).collect();
     assert!(written.contains(&jana) && written.contains(&digest) && written.contains(&me));
-    assert!(!written.contains(&maria) && !written.contains(&stranger));
+    assert!(!written.contains(&stranger));
+    let marias = (plan.write.iter())
+        .find(|write| write.contact == maria)
+        .unwrap();
+    assert_eq!(marias.card.as_deref(), Some("m"), "the phone's");
+    assert!(!marias.ours);
+    assert_eq!(marias.uid, "phone-m");
     let janas = plan
         .write
         .iter()
@@ -228,6 +234,7 @@ fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
         .unwrap();
     let plan = write_all(&store);
     assert_eq!(plan.write.len(), 1);
+    assert_eq!(plan.write[0].contact, jana);
     assert_eq!(plan.write[0].picture.as_deref(), Some(&[1u8, 2, 3][..]));
     store
         .save_contact(&ContactEdit {
@@ -312,7 +319,7 @@ fn the_rule_names_the_group() {
 }
 
 #[test]
-fn a_version_26_database_has_no_cards_yet_and_isnt_asked_about_them() {
+fn a_version_26_database_has_no_cards_yet_and_writes_them_without_asking() {
     use super::super::schema::{MIGRATIONS, SCHEMA};
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     connection
@@ -326,13 +333,141 @@ fn a_version_26_database_has_no_cards_yet_and_isnt_asked_about_them() {
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
     assert!(store.card_rows().unwrap().is_empty());
-    assert_eq!(store.cards_wanted().unwrap(), None);
-    // Asked, and allowed: her card's to write.
-    store.set_cards_wanted(true).unwrap();
     let plan = store.cards_to_write().unwrap();
     assert!(
         plan.write
             .iter()
-            .any(|write| write.contact == ContactId(10))
+            .any(|write| write.contact == ContactId(10) && write.ours)
     );
+}
+
+#[test]
+fn a_version_27_database_forgets_the_answer_and_reads_the_address_book_again() {
+    use super::super::schema::{MIGRATIONS, SCHEMA};
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 27;
+             INSERT INTO sync_state (key, value) VALUES ('cards', '0'), ('card_state', '42'),
+                 ('address_book', 'book');",
+            MIGRATIONS[..26].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    assert_eq!(store.sync_value("cards").unwrap(), None);
+    assert_eq!(
+        store.sync_value("card_state").unwrap(),
+        None,
+        "read whole again"
+    );
+    assert_eq!(
+        store.sync_value("address_book").unwrap().as_deref(),
+        Some("book")
+    );
+}
+
+#[test]
+fn a_card_made_elsewhere_thats_one_contacts_is_kept_in_step_and_never_deleted() {
+    let store = Store::open_in_memory().unwrap();
+    let jana = mail_from(&store, "jana@example.sk", "Jana");
+    store.set_sender_approved(jana, true).unwrap();
+    store
+        .save_contact(&ContactEdit {
+            id: Some(jana),
+            name: "Jana".into(),
+            addresses: vec!["jana@example.sk".into(), "jana@work.sk".into()],
+            ..ContactEdit::default()
+        })
+        .unwrap();
+    let contact = |id| store.contact(id).unwrap().unwrap();
+    // Fastmail's Autosaved card for her: one address, and a company she has none of here.
+    let autosaved = ServerCard {
+        company: "Acme".into(),
+        ..card("a", "autosaved-a", "Jana", &["jana@example.sk"])
+    };
+    assert!(store.card_seen(&autosaved, None).unwrap());
+    assert_eq!(
+        contact(jana).company,
+        "Acme",
+        "what she lacked, from the card"
+    );
+    assert_eq!(
+        store.card_contact(&autosaved).unwrap(),
+        Some(jana),
+        "hers from now on"
+    );
+    // Written around what's there: both her addresses, on that card, no second.
+    let plan = write_all(&store);
+    let hers: Vec<&CardWrite> = (plan.write.iter())
+        .filter(|write| write.contact == jana)
+        .collect();
+    assert_eq!(hers.len(), 1);
+    assert_eq!(hers[0].card.as_deref(), Some("a"));
+    assert!(!hers[0].ours);
+    assert_eq!(hers[0].before, None);
+    assert_eq!(
+        hers[0].fields.emails,
+        ["jana@example.sk", "jana@work.sk"],
+        "her merge reaches the card"
+    );
+    assert_eq!(hers[0].fields.company, "Acme");
+    assert!(
+        !store
+            .cards_to_write()
+            .unwrap()
+            .write
+            .iter()
+            .any(|write| write.contact == jana),
+        "written"
+    );
+    // Renamed there: hers here, as on Waterway's own.
+    let renamed = ServerCard {
+        name: "Jana Nová".into(),
+        emails: vec!["jana@example.sk".into(), "jana@work.sk".into()],
+        ..autosaved.clone()
+    };
+    assert!(store.card_seen(&renamed, None).unwrap());
+    assert_eq!(contact(jana).name, "Jana Nová");
+
+    // A card with two contacts' addresses is no one's: left as it is, and none made for them.
+    let otto = mail_from(&store, "otto@example.com", "Otto");
+    let eva = mail_from(&store, "eva@example.com", "Eva");
+    store.set_sender_approved(otto, true).unwrap();
+    store.set_sender_approved(eva, true).unwrap();
+    store
+        .card_seen(
+            &card(
+                "x",
+                "family",
+                "Family",
+                &["otto@example.com", "eva@example.com"],
+            ),
+            None,
+        )
+        .unwrap();
+    let plan = write_all(&store);
+    assert!(
+        !plan
+            .write
+            .iter()
+            .any(|write| write.contact == otto || write.contact == eva),
+        "{:?}",
+        plan.write
+    );
+    // A blocked sender's card isn't theirs to keep in step.
+    let ads = mail_from(&store, "ads@example.com", "Ads");
+    store.set_sender_blocked(ads, true).unwrap();
+    store
+        .card_seen(&card("b", "ads-card", "Ads", &["ads@example.com"]), None)
+        .unwrap();
+    assert_eq!(
+        store.card_contact(&card("b", "ads-card", "", &[])).unwrap(),
+        None
+    );
+
+    // Back to New senders: the card made elsewhere stays.
+    store.set_sender_approved(jana, false).unwrap();
+    let plan = write_all(&store);
+    assert!(!plan.destroy.contains(&"a".to_string()));
+    assert!(store.card_rows().unwrap().iter().any(|row| row.id == "a"));
 }

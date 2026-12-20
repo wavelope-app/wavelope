@@ -850,7 +850,6 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
             store.group_written("news", &group.members).unwrap();
         }
     };
-    store.set_cards_wanted(true).unwrap();
     let ivan = approved("ivan@example.com");
     write_all(&store);
     store.set_sync_value("card_state", "then").unwrap();

@@ -10,7 +10,7 @@
 #   script/stalwart status              whether it runs (and is sealed), and its accounts
 #   script/stalwart key USER            USER's API key (what the app signs in with)
 #   script/stalwart clear USER          delete all of USER's mail and the mailboxes they made
-#   script/stalwart seed USER           clear USER's mail, then add the sample in script/jmap-mail/
+#   script/stalwart seed USER           clear USER's mail and cards, then add the sample in script/jmap-mail/
 #   script/stalwart deliver USER FILE [MAILBOX] [KEYWORD...]
 #                                       add one message (RFC 5322) as if it had just come in:
 #                                       to the Inbox, or MAILBOX (a role, inbox, junk, …, or a
@@ -328,7 +328,18 @@ clear_mail() {
     check "$response" "deleting $(usage_of "$1")'s mailboxes"
   fi
   # A mailbox with a role the app made (Archive) stays, emptied.
-  say "cleared $(usage_of "$1")'s mail"
+  # The address book's cards too: a database new to the account reads those it finds as made
+  # elsewhere, approving whoever is on them.
+  local contacts='"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:contacts"]'
+  while :; do
+    ids=$(jmap_key "$token" '{'"$contacts"',"methodCalls":[["ContactCard/query",
+      {"accountId":"'"$account"'","limit":500},"0"]]}' | jq -c '.methodResponses[0][1].ids // []')
+    [[ "$ids" == "[]" ]] && break
+    response=$(jmap_key "$token" '{'"$contacts"',"methodCalls":[["ContactCard/set",
+      {"accountId":"'"$account"'","destroy":'"$ids"'},"0"]]}')
+    check "$response" "deleting $(usage_of "$1")'s cards"
+  done
+  say "cleared $(usage_of "$1")'s mail and address book"
 }
 
 # The id of USER's mailbox with this role or name, made (with the role, for archive) if there's

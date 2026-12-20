@@ -8,8 +8,8 @@
 //! screen), refused (through the store, as the sync does), and sent, its row in Sent and the time
 //! beside its sheet saying so (light and dark), Settings counting it, a new token making it due
 //! now; how far the server's mail has come in, as the sync would say it; what the environment
-//! gives shown and not typed in. The address book asked about once, kept there, and the rule
-//! for the News group copied. The log file (`app_log.rs`) has what happened, and no token.
+//! gives shown and not typed in. The address book kept there without asking, and the rule for
+//! the News group copied. The log file (`app_log.rs`) has what happened, and no token.
 
 use std::time::Duration;
 
@@ -137,25 +137,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a token that may do it all: no line about it", said)?;
     ui.shot("connected");
 
-    ui.step("The address book: asked once; kept there, the rule to paste in Fastmail");
-    let asks = ui.log_since("settings: the address book asks");
-    ui.check("asks whether to keep approved contacts there", asks)?;
-    let Some(keep) = ui.at("keep cards button") else {
-        return ui.check("Keep them there is drawn", false);
-    };
-    ui.shot("contacts-asked");
-    ui.log_mark();
-    ui.click(keep);
-    ui.wait(ms(300));
-    for line in [
-        "the address book: approved contacts kept there",
-        "settings: the address book kept there",
-    ] {
-        let logged = ui.log_since(line);
-        ui.check(line, logged)?;
-    }
-    let kept = ui.sql("select value from sync_state where key = 'cards'");
-    ui.equals("the answer, kept", kept.as_str(), "1")?;
+    ui.step("The address book: kept there without asking, the rule to paste in Fastmail");
+    let kept = ui.log_since("settings: the address book kept there");
+    ui.check("says approved contacts are kept there", kept)?;
+    ui.check("asks nothing", ui.at("keep cards button").is_none())?;
     let Some(copy) = ui.at("copy rule button") else {
         return ui.check("the rule's Copy is drawn", false);
     };

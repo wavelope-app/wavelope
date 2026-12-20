@@ -73,8 +73,8 @@ pub struct SettingsPage {
     said: Option<&'static str>,
     /// The account's status line, as it was logged last (for the tests).
     status: String,
-    /// What it says of the address book, as it was logged last (for the tests).
-    contacts_said: Option<&'static str>,
+    /// The Contacts section was logged as drawn (for the tests).
+    contacts_said: bool,
     /// The News rule was copied.
     rule_copied: bool,
     /// The check with the server, or connecting.
@@ -162,7 +162,7 @@ impl SettingsPage {
             account_error: None,
             said: None,
             status: String::new(),
-            contacts_said: None,
+            contacts_said: false,
             rule_copied: false,
             _connecting: None,
             rules,
@@ -469,29 +469,6 @@ impl SettingsPage {
 
     // MARK: Contacts
 
-    /// The operator's answer: whether Waterway keeps approved contacts in the address book
-    /// (`store/cards.rs`). The sync looks at once.
-    fn answer_cards(&mut self, wanted: bool, cx: &mut Context<Self>) {
-        if cx
-            .global::<Store>()
-            .set_cards_wanted(wanted)
-            .log_err("keep the answer about the address book")
-            .is_none()
-        {
-            return;
-        }
-        log::info!(
-            "the address book: {}",
-            if wanted {
-                "approved contacts kept there"
-            } else {
-                "not written"
-            }
-        );
-        crate::sync::look(cx);
-        cx.notify();
-    }
-
     fn copy_rule(&mut self, cx: &mut Context<Self>) {
         if !crate::off_screen() {
             cx.write_to_clipboard(ClipboardItem::new_string(news_rule()));
@@ -501,23 +478,17 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The address book, when the account's token reaches it: asked once whether Waterway may
-    /// keep approved contacts there, and once it does, the rule that files the News group's mail
-    /// to paste in Fastmail. None otherwise (the account's box says what the token can't do).
+    /// The address book, when the account's token reaches it (Waterway keeps approved contacts
+    /// there, `store/cards.rs`): the rule that files the News group's mail, to paste in
+    /// Fastmail. None otherwise (the account's box says what the token can't do).
     fn render_contacts(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let access = account::access(cx)?;
         if !access.can_contacts || access.read_only {
             return None;
         }
-        let wanted = cx.global::<Store>().cards_wanted().ok().flatten();
-        let said = match wanted {
-            None => "asks",
-            Some(true) => "kept there",
-            Some(false) => "not written",
-        };
-        if self.contacts_said != Some(said) {
-            self.contacts_said = Some(said);
-            debug_log(format_args!("settings: the address book {said}"));
+        if !self.contacts_said {
+            self.contacts_said = true;
+            debug_log(format_args!("settings: the address book kept there"));
         }
         let text = |text: &'static str| {
             div()
@@ -525,85 +496,50 @@ impl SettingsPage {
                 .line_height(ui_px(20.))
                 .child(text)
         };
-        let keep = ui::text_button("keep cards", "Keep them there", ButtonKind::Primary, theme)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.answer_cards(true, cx)))
-            .child(logged("keep cards button"));
-        let body = match wanted {
-            None => div()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(text(
-                    "Waterway can keep the people you approve, and you, on cards in your \
-                     address book, and those in the news in a group, News. It changes only the \
-                     cards it makes, and deletes one when you stop approving its person.",
-                ))
-                .child(
-                    div().flex().gap(px(8.)).child(keep).child(
-                        ui::text_button("no cards", "Not now", ButtonKind::Plain, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.answer_cards(false, cx)
-                            }))
-                            .child(logged("no cards button")),
-                    ),
-                ),
-            Some(false) => div()
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .child(
-                    text("The people you approve aren't in your address book.")
-                        .flex_1()
-                        .text_color(theme.secondary_text),
-                )
-                .child(keep),
-            Some(true) => div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(text(
-                    "The people you approve, and you, are in your address book, and those in \
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(text(
+                "The people you approve, and you, are in your address book, and those in \
                      the news in its group, News. For their mail to go to News while this Mac \
                      is off, add this rule in Fastmail, under Settings → Filters & Rules → Edit \
                      custom Sieve code:",
-                ))
-                .child(
-                    div()
-                        .px(px(10.))
-                        .py(px(8.))
-                        .rounded(px(7.))
-                        .border_1()
-                        .border_color(theme.separator)
-                        .bg(theme.sheet)
-                        .font_family(theme::MONO)
-                        .text_size(ui_px(12.))
-                        .line_height(ui_px(17.))
-                        .children(news_rule().lines().map(|line| {
-                            div()
-                                .whitespace_nowrap()
-                                .child(SharedString::from(line.to_string()))
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .child(
-                            ui::text_button("copy rule", "Copy the rule", ButtonKind::Plain, theme)
-                                .on_click(
-                                    cx.listener(|this, _: &ClickEvent, _, cx| this.copy_rule(cx)),
-                                )
-                                .child(logged("copy rule button")),
-                        )
-                        .children(self.rule_copied.then(|| {
-                            div()
-                                .text_size(ui_px(13.))
-                                .text_color(theme.secondary_text)
-                                .child("Copied")
-                        })),
-                ),
-        };
+            ))
+            .child(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(theme.separator)
+                    .bg(theme.sheet)
+                    .font_family(theme::MONO)
+                    .text_size(ui_px(12.))
+                    .line_height(ui_px(17.))
+                    .children(news_rule().lines().map(|line| {
+                        div()
+                            .whitespace_nowrap()
+                            .child(SharedString::from(line.to_string()))
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        ui::text_button("copy rule", "Copy the rule", ButtonKind::Plain, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_rule(cx)))
+                            .child(logged("copy rule button")),
+                    )
+                    .children(self.rule_copied.then(|| {
+                        div()
+                            .text_size(ui_px(13.))
+                            .text_color(theme.secondary_text)
+                            .child("Copied")
+                    })),
+            );
         Some(
             div()
                 .px(px(12.))

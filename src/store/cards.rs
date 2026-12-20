@@ -9,9 +9,10 @@
 //! Waterway last wrote of what it owns on it. From that, a card read from the server approves
 //! whoever an address added to it is (made on the phone, in Fastmail's web, by its Autosaved
 //! group); one deleted there makes them a new sender again, unless an address of theirs is on
-//! another card; and what's to write is what differs from what was written. Leaving Approved
-//! here deletes the cards Waterway made, and leaves the ones made elsewhere as they are. Nothing
-//! is written to the address book before the operator says so (`cards_wanted`).
+//! another card; and what's to write is what differs from what was written. A card made
+//! elsewhere whose addresses are all one approved contact's (or mine) is theirs, kept in step
+//! as Waterway's own are, but never deleted: leaving Approved here deletes only the cards
+//! Waterway made. It's done whenever the token reaches the address book.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -28,9 +29,6 @@ use super::{ContactEdit, ContactId, PictureEdit, Store};
 pub const NEWS_GROUP: &str = "urn:uuid:7d0c4a52-1f6b-4c3e-9b8a-5e2f61d4a9c7";
 /// Its name, as the address book shows it.
 pub const NEWS_GROUP_NAME: &str = "News";
-/// `sync_state`'s: whether the operator lets Waterway write to the address book ("1" or "0";
-/// none: not asked yet).
-const WANTED: &str = "cards";
 
 /// The rule the operator pastes in Fastmail (Settings → Filters & Rules → Edit custom Sieve
 /// code): mail from a member of the News group goes to News while the Mac is off. Fastmail's
@@ -54,7 +52,7 @@ pub struct CardRow {
     pub group: bool,
     /// Waterway made it: a record's contact's, or the News group.
     pub ours: bool,
-    /// Whose it is: Waterway's for a contact, or none.
+    /// Whose it is: Waterway's for a contact, or one made elsewhere kept in step with them.
     pub contact_id: Option<ContactId>,
     /// Its addresses then, lowercased.
     pub emails: Vec<String>,
@@ -112,6 +110,12 @@ pub struct ServerCard {
 pub struct CardWrite {
     /// The card on the server (none: to make).
     pub card: Option<String>,
+    /// Waterway made it: what it owns is written whole. One made elsewhere is written around
+    /// what's there (`sync/cards.rs`).
+    pub ours: bool,
+    /// What was last written on it, if anything was: on one made elsewhere, only what Waterway
+    /// had there is ever taken off.
+    pub before: Option<CardFields>,
     pub uid: String,
     pub contact: ContactId,
     pub fields: CardFields,
@@ -144,15 +148,6 @@ impl CardPlan {
 }
 
 impl Store {
-    /// Whether the operator lets Waterway write to the address book: none, not asked yet.
-    pub fn cards_wanted(&self) -> Result<Option<bool>> {
-        Ok(self.sync_value(WANTED)?.map(|value| value == "1"))
-    }
-
-    pub fn set_cards_wanted(&self, wanted: bool) -> Result<()> {
-        self.set_sync_value(WANTED, if wanted { "1" } else { "0" })
-    }
-
     /// The cards as the sync last saw them.
     pub fn card_rows(&self) -> Result<Vec<CardRow>> {
         let mut statement = self.connection.prepare_cached(
@@ -200,6 +195,18 @@ impl Store {
         Ok(())
     }
 
+    /// Whose card `card` is: the contact whose record's uid is its (Waterway's), or the one a
+    /// card made elsewhere is kept in step with.
+    pub fn card_contact(&self, card: &ServerCard) -> Result<Option<ContactId>> {
+        if card.group {
+            return Ok(None);
+        }
+        if let Some(contact) = self.contact_of_card(&card.uid)? {
+            return Ok(Some(contact));
+        }
+        Ok(self.card_row(&card.id)?.and_then(|row| row.contact_id))
+    }
+
     /// The contact whose record's uid `uid` is: the card is Waterway's, theirs.
     pub fn contact_of_card(&self, uid: &str) -> Result<Option<ContactId>> {
         Ok(self
@@ -215,9 +222,11 @@ impl Store {
     /// Card `card` as the server has it now, read (each card the first time the sync reads the
     /// address book, then each made or changed). Whoever an address new on it is, is approved
     /// (made a contact with its name if no one is), unless they're blocked or a spammer. On a
-    /// card of Waterway's, a name or company changed there is the contact's here, and an
-    /// address added that no one has is theirs; a photo changed there (`photo`, as a picture)
-    /// is theirs too. Whether anything here changed.
+    /// card of a contact's (Waterway's, or one made elsewhere kept in step), a name or company
+    /// changed there is the contact's here, and an address added that no one has is theirs; a
+    /// photo changed there (`photo`, as a picture) is theirs too. A card made elsewhere whose
+    /// addresses are all one approved contact's (or mine), and who has no other, is theirs from
+    /// then on, what they lack here taken from it (`link`). Whether anything here changed.
     pub fn card_seen(&self, card: &ServerCard, photo: Option<&[u8]>) -> Result<bool> {
         self.in_transaction(|store| {
             let before = store.card_row(&card.id)?;
@@ -225,15 +234,20 @@ impl Store {
                 .map(|email| email.trim().to_lowercase())
                 .filter(|email| !email.is_empty())
                 .collect();
-            let contact = match card.group {
+            let made_here = match card.group {
                 true => None,
                 false => store.contact_of_card(&card.uid)?,
             };
             // Once Waterway's, always: the card of a contact gone here (merged, or made after
             // a restore's point) is Waterway's to delete, not one made elsewhere.
-            let ours = contact.is_some()
+            let ours = made_here.is_some()
                 || card.uid == NEWS_GROUP
                 || before.as_ref().is_some_and(|row| row.ours);
+            let mut contact = made_here.or_else(|| {
+                (before.as_ref())
+                    .filter(|_| !card.group)
+                    .and_then(|row| row.contact_id)
+            });
             let mut written = before.as_ref().and_then(|row| row.written.clone());
             let mut changed = false;
             if !card.group {
@@ -251,8 +265,16 @@ impl Store {
                     if let Some(written) = &mut written {
                         written.seen_blob = card.photo.clone();
                     }
+                    // An address added to one made elsewhere approves them, as on any.
+                    if !ours {
+                        changed |= store.approve_from_card(&card.name, &added)?;
+                    }
                 } else {
                     changed |= store.approve_from_card(&card.name, &added)?;
+                    if !ours && let Some(linked) = store.link(card, &emails)? {
+                        contact = Some(linked);
+                        changed = true;
+                    }
                 }
             }
             store.save_card_row(&CardRow {
@@ -268,8 +290,62 @@ impl Store {
         })
     }
 
-    /// On contact `contact`'s card, made by Waterway: what was changed there since it was
-    /// written is theirs here (a name, a company; an address added that no one has).
+    /// Card `card`, made elsewhere, with `emails`, kept in step with whoever has them all from
+    /// now on, if that's one contact, approved or me, who has no other card of theirs: what
+    /// they lack here (a name, a company) is the card's first. Who, if anyone.
+    fn link(&self, card: &ServerCard, emails: &[String]) -> Result<Option<ContactId>> {
+        let mut whose = BTreeSet::new();
+        for email in emails {
+            match self.contact_of(email)? {
+                Some(id) => whose.insert(id),
+                None => return Ok(None),
+            };
+        }
+        let [id] = whose.into_iter().collect::<Vec<_>>()[..] else {
+            return Ok(None);
+        };
+        let Some(here) = self.contact(id)? else {
+            return Ok(None);
+        };
+        if !(here.approved || here.me) || here.blocked || here.spam {
+            return Ok(None);
+        }
+        let taken = (self.card_rows()?.iter())
+            .any(|row| row.id != card.id && !row.group && row.contact_id == Some(id));
+        if taken {
+            return Ok(None);
+        }
+        let name = (here.name.trim().is_empty() && !card.name.trim().is_empty())
+            .then(|| card.name.trim().to_string());
+        let company = (here.company.trim().is_empty() && !card.company.trim().is_empty())
+            .then(|| card.company.trim().to_string());
+        if name.is_some() || company.is_some() {
+            self.save_contact(&ContactEdit {
+                id: Some(id),
+                name: name.unwrap_or(here.name),
+                company: company.unwrap_or(here.company),
+                addresses: here.addresses,
+                ..ContactEdit::default()
+            })?;
+        }
+        log::info!(
+            "cards: card {} made elsewhere kept in step with contact {id}",
+            card.id
+        );
+        Ok(Some(id))
+    }
+
+    /// A photo on card `card`, made elsewhere and just linked to contact `contact` (`link`), as
+    /// a picture: theirs here if they have none.
+    pub fn card_photo_taken(&self, contact: ContactId, picture: &[u8]) -> Result<bool> {
+        if self.contact_picture(contact)?.is_some() {
+            return Ok(false);
+        }
+        self.photo_read_back(contact, picture)
+    }
+
+    /// On contact `contact`'s card (Waterway's, or kept in step): what was changed there since it
+    /// was written is theirs here (a name, a company; an address added that no one has).
     fn read_back(
         &self,
         contact: ContactId,
@@ -489,7 +565,11 @@ impl Store {
             .collect();
         let mut members = BTreeSet::new();
         for contact in &wanted {
-            let ours = (rows.iter()).find(|row| row.ours && row.contact_id == Some(contact.id));
+            // Their card: Waterway's, or one made elsewhere kept in step with them.
+            let theirs = |row: &&CardRow| !row.group && row.contact_id == Some(contact.id);
+            let ours = (rows.iter().filter(theirs))
+                .find(|row| row.ours)
+                .or_else(|| rows.iter().find(theirs));
             let card = ours.or_else(|| {
                 (contact.addresses.iter())
                     .find_map(|address| by_address.get(address.to_lowercase().as_str()).copied())
@@ -507,8 +587,8 @@ impl Store {
                     }
                 }
             }
-            // One made elsewhere is left as it is: there's no second.
-            if card.is_some_and(|card| !card.ours || card.contact_id != Some(contact.id)) {
+            // One made elsewhere that isn't theirs alone is left as it is: there's no second.
+            if card.is_some_and(|card| card.contact_id != Some(contact.id)) {
                 continue;
             }
             let Some((fields, picture)) = self.card_fields(contact.id)? else {
@@ -525,6 +605,8 @@ impl Store {
             let same_photo = written.filter(|written| written.fields.photo == fields.photo);
             plan.write.push(CardWrite {
                 card: ours.map(|row| row.id.clone()),
+                ours: ours.is_none_or(|row| row.ours),
+                before: written.map(|written| written.fields.clone()),
                 uid,
                 contact: contact.id,
                 blob: same_photo.and_then(|written| written.blob.clone()),
@@ -553,7 +635,8 @@ impl Store {
         Ok(plan)
     }
 
-    /// Contact card `write` is on the server as `id`, its photo uploaded as `blob`.
+    /// Contact card `write` is on the server as `id`, its photo uploaded as `blob`: as it was
+    /// written, or found to be so already.
     pub fn card_written(&self, write: &CardWrite, id: &str, blob: Option<&str>) -> Result<()> {
         let seen_blob = (self.card_row(id)?)
             .and_then(|row| row.written)
@@ -562,7 +645,7 @@ impl Store {
             id: id.to_string(),
             uid: write.uid.clone(),
             group: false,
-            ours: true,
+            ours: write.ours,
             contact_id: Some(write.contact),
             emails: write.fields.emails.clone(),
             written: Some(Written {

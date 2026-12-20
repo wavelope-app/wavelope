@@ -266,14 +266,6 @@ pub fn poke(cx: &App) {
     }
 }
 
-/// Has the sync look at the server at once, as a push would: what it reads changed here (the
-/// address book allowed).
-pub fn look(cx: &App) {
-    if let Some(sync) = cx.try_global::<Sync>() {
-        sync.wake.send(Wake::Server).ok();
-    }
-}
-
 /// The connected session, for a download (`None` before it has connected, or without an
 /// account).
 pub fn client(cx: &App) -> Option<Arc<Client>> {

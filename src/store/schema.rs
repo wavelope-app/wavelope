@@ -769,6 +769,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
          written TEXT
      );
      CREATE INDEX cards_contact ON cards(contact_id);",
+    // 28: the address book written whenever the token reaches it, no longer asked about first
+    // (`cards`), and read whole again, so each card made elsewhere that's one contact's is
+    // kept in step with them (`Store::card_seen`).
+    "DELETE FROM sync_state WHERE key IN ('cards', 'card_state');",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

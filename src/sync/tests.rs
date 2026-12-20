@@ -1706,18 +1706,15 @@ impl Live {
 #[ignore = "needs the local JMAP server: script/stalwart test"]
 fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
     use crate::store::cards::NEWS_GROUP;
-    let Some(mut a) = live() else { return };
-    a.clear_cards();
-    // Before the operator says so, nothing is read or written.
-    a.pass();
+    // Seeding clears the address book. A card made on the phone for the stranger, before
+    // Waterway first reads it.
+    let Some(mut a) = seeded() else { return };
     assert!(a.cards().is_empty());
-    a.store.set_cards_wanted(true).unwrap();
-    // A card made on the phone for the stranger, before Waterway reads the address book.
+    let phone = a.phone_card("phone-lukas", "Lukas B.", "lukas@example.net");
+    a.cycle();
+    a.pass();
     let lukas = a.email("Hello from a stranger", "received");
     let lukas = a.store.sender_of(lukas).unwrap().unwrap().contact_id;
-    assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
-    let phone = a.phone_card("phone-lukas", "Lukas B.", "lukas@example.net");
-    a.pass();
     assert!(
         a.store.contact(lukas).unwrap().unwrap().approved,
         "approved by the card"
@@ -1796,6 +1793,32 @@ fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
     // Read back, it's the picture she has: not written again.
     a.pass();
     assert_eq!(a.store.cards_to_write().unwrap().write.len(), 0);
+
+    // A second address of Lukas's here: on the phone's card, which is his, its entry kept;
+    // no second card.
+    let contact = a.store.contact(lukas).unwrap().unwrap();
+    a.store
+        .save_contact(&crate::store::ContactEdit {
+            id: Some(lukas),
+            name: contact.name,
+            addresses: vec!["lukas@example.net".into(), "lukas@work.example".into()],
+            ..crate::store::ContactEdit::default()
+        })
+        .unwrap();
+    a.pass();
+    let cards = a.cards();
+    let phones = &cards["phone-lukas"];
+    assert_eq!(
+        phones["emails"]["e"]["address"], "lukas@example.net",
+        "{phones}"
+    );
+    assert_eq!(
+        phones["emails"]["w2"]["address"], "lukas@work.example",
+        "{phones}"
+    );
+    assert_eq!(phones["emails"]["w2"]["pref"], 2, "{phones}");
+    assert_eq!(phones["name"]["full"], "Lukas B.");
+    assert_eq!(cards.len(), 4, "{cards:?}");
 
     // Lukas's card deleted on the phone (or by Fastmail's Block): a new sender again.
     let set = a.call("ContactCard/set", json!({"destroy": [phone]}));

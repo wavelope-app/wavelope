@@ -1,11 +1,12 @@
-//! The sync's side of the address book (`store/cards.rs`, doc/remote-sync.md): once the operator
-//! has said Waterway may write to it (`Store::cards_wanted`) and the token reaches it, the cards
-//! are read (all of them the first time, then `ContactCard/changes`), each as it comes, before
-//! the mail of the pass; and what's to write is written with the queue: approved contacts' and
-//! mine, in the default address book, each with its record's uid; Waterway's cards of those who
-//! left Approved deleted; and the News group, its members those in the news.
+//! The sync's side of the address book (`store/cards.rs`, doc/remote-sync.md): whenever the
+//! token reaches it, the cards are read (all of them the first time, then
+//! `ContactCard/changes`), each as it comes, before the mail of the pass; and what's to write is
+//! written with the queue: approved contacts' and mine, in the default address book, each made
+//! with its record's uid, or one made elsewhere kept in step around what's on it (`in_step`);
+//! Waterway's cards of those who left Approved deleted; and the News group, its members those in
+//! the news.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::AtomicU64;
 
 use anyhow::Result;
@@ -42,21 +43,34 @@ pub(super) fn server_card(value: &Value) -> Option<ServerCard> {
     let name = &value["name"];
     let mut full = text(&name["full"]);
     if full.is_empty() {
-        let parts: Vec<String> = (name["components"].as_array().into_iter().flatten())
+        let mut parts: Vec<&Value> = (name["components"].as_array().into_iter().flatten())
             .filter(|part| part["kind"] != "separator")
+            .collect();
+        // In the order they're shown, unless the card says they're in it already (RFC 9553
+        // `isOrdered`): Fastmail keeps the surname first.
+        if name["isOrdered"] != true {
+            const SHOWN: [&str; 7] = [
+                "title",
+                "given",
+                "given2",
+                "surname",
+                "surname2",
+                "generation",
+                "credential",
+            ];
+            parts.sort_by_key(|part| {
+                (SHOWN.iter())
+                    .position(|kind| part["kind"] == *kind)
+                    .unwrap_or(SHOWN.len())
+            });
+        }
+        let parts: Vec<String> = (parts.into_iter())
             .map(|part| text(&part["value"]))
             .filter(|part| !part.is_empty())
             .collect();
         full = parts.join(" ");
     }
-    let sorted = |map: &Value| -> Vec<Value> {
-        let mut entries: Vec<(&String, &Value)> = map.as_object().into_iter().flatten().collect();
-        entries.sort_by_key(|(key, entry)| (entry["pref"].as_u64().unwrap_or(u64::MAX), *key));
-        entries
-            .into_iter()
-            .map(|(_, entry)| entry.clone())
-            .collect()
-    };
+    let sorted = sorted_values;
     let photo = sorted(&value["media"])
         .into_iter()
         .filter(|media| media["kind"] == "photo")
@@ -116,6 +130,120 @@ fn owned(fields: &CardFields, blob: Option<&str>) -> Map<String, Value> {
     card
 }
 
+/// What's to write on card `current`, made elsewhere and kept in step with `write`'s contact:
+/// what differs from it, around what's there. An address keeps its entry (its labels), the name
+/// its parts unless it changed, and a photo replaces the card's photos, no other media. Only what
+/// Waterway had there (`CardWrite::before`) is ever taken off.
+fn in_step(write: &CardWrite, current: &Value, blob: Option<&str>) -> Map<String, Value> {
+    let fields = &write.fields;
+    let before = write.before.as_ref();
+    let shown = server_card(current).unwrap_or_default();
+    let mut patch = Map::new();
+    if !fields.name.is_empty() && shown.name != fields.name {
+        patch.insert("name".into(), json!({"@type": "Name", "full": fields.name}));
+    }
+    if shown.company != fields.company {
+        if !fields.company.is_empty() {
+            patch.insert(
+                "organizations".into(),
+                json!({"o1": {"@type": "Organization", "name": fields.company}}),
+            );
+        } else if before.is_some_and(|before| !before.company.is_empty()) {
+            patch.insert("organizations".into(), Value::Null);
+        }
+    }
+    let on_card: Vec<String> = (shown.emails.iter())
+        .map(|email| email.to_lowercase())
+        .collect();
+    if on_card != fields.emails {
+        let entries = current["emails"].as_object();
+        let mut emails = Map::new();
+        for (index, address) in fields.emails.iter().enumerate() {
+            let kept = (entries.into_iter().flatten()).find(|(_, entry)| {
+                entry.is_object()
+                    && (entry["address"].as_str())
+                        .is_some_and(|it| it.trim().eq_ignore_ascii_case(address))
+            });
+            let (key, mut entry) = match kept {
+                Some((key, entry)) => (key.clone(), entry.clone()),
+                None => {
+                    let mut number = index + 1;
+                    let taken = |key: &str| {
+                        emails.contains_key(key)
+                            || entries.is_some_and(|entries| entries.contains_key(key))
+                    };
+                    while taken(&format!("w{number}")) {
+                        number += 1;
+                    }
+                    (
+                        format!("w{number}"),
+                        json!({"@type": "EmailAddress", "address": address}),
+                    )
+                }
+            };
+            entry["pref"] = json!(index + 1);
+            emails.insert(key, entry);
+        }
+        patch.insert("emails".into(), Value::Object(emails));
+    }
+    let language = (sorted_values(&current["preferredLanguages"]).first())
+        .and_then(|language| language["language"].as_str())
+        .map(str::to_string);
+    match &fields.language {
+        Some(wanted) if language.as_ref() != Some(wanted) => {
+            patch.insert(
+                "preferredLanguages".into(),
+                json!({"l1": {"@type": "LanguagePref", "language": wanted}}),
+            );
+        }
+        None if language.is_some() && before.is_some_and(|before| before.language.is_some()) => {
+            patch.insert("preferredLanguages".into(), Value::Null);
+        }
+        _ => {}
+    }
+    let photo_changed = before.map_or(fields.photo.is_some(), |before| {
+        before.photo != fields.photo
+    });
+    if photo_changed {
+        let media = current["media"].as_object();
+        let photos: Vec<&String> = (media.into_iter().flatten())
+            .filter(|(_, media)| media["kind"] == "photo")
+            .map(|(key, _)| key)
+            .collect();
+        match blob {
+            Some(blob) => {
+                let photo = json!({"@type": "Media", "kind": "photo", "blobId": blob,
+                                   "mediaType": PHOTO_TYPE});
+                if media.is_some() {
+                    for key in photos.iter().filter(|key| **key != "photo") {
+                        patch.insert(format!("media/{key}"), Value::Null);
+                    }
+                    patch.insert("media/photo".into(), photo);
+                } else {
+                    patch.insert("media".into(), json!({"photo": photo}));
+                }
+            }
+            None if before.is_some_and(|before| before.photo.is_some()) => {
+                for key in photos {
+                    patch.insert(format!("media/{key}"), Value::Null);
+                }
+            }
+            None => {}
+        }
+    }
+    patch
+}
+
+/// A map of a card's (`emails`, `media`, …) in its `pref` order.
+fn sorted_values(map: &Value) -> Vec<Value> {
+    let mut entries: Vec<(&String, &Value)> = map.as_object().into_iter().flatten().collect();
+    entries.sort_by_key(|(key, entry)| (entry["pref"].as_u64().unwrap_or(u64::MAX), *key));
+    entries
+        .into_iter()
+        .map(|(_, entry)| entry.clone())
+        .collect()
+}
+
 /// The group's members, as a card has them.
 fn members(uids: &BTreeSet<String>) -> Value {
     Value::Object(uids.iter().map(|uid| (uid.clone(), json!(true))).collect())
@@ -131,10 +259,7 @@ impl Engine {
     /// The address book's account, if Waterway reads and writes it: the token reaches it and
     /// the operator said so.
     fn cards_account(&self, client: &Client) -> Result<Option<String>> {
-        let Some(account) = client.session.contacts_account() else {
-            return Ok(None);
-        };
-        Ok((self.store().cards_wanted()? == Some(true)).then_some(account))
+        Ok(client.session.contacts_account())
     }
 
     /// The cards the server has that changed since they were last read (all of them the first
@@ -244,46 +369,62 @@ impl Engine {
         Ok(cards)
     }
 
-    /// Card `value`, read: what it does here (`Store::card_seen`). On a card of Waterway's, a
-    /// photo put there elsewhere is the contact's picture.
+    /// Card `value`, read: what it does here (`Store::card_seen`). On a contact's card, a photo
+    /// put there elsewhere is their picture; on one made elsewhere and just linked to them, it is
+    /// if they have none.
     fn take_card(&mut self, client: &Client, account: &str, value: &Value) -> Result<bool> {
         let Some(card) = server_card(value) else {
             log::warn!("cards: a card without an id or uid: {}", value["id"]);
             return Ok(false);
         };
-        let store = self.store();
-        let contact = match card.group {
-            true => None,
-            false => store.contact_of_card(&card.uid)?,
-        };
+        let contact = self.store().card_contact(&card)?;
         let photo = match (contact, &card.photo) {
             (Some(contact), Some(blob))
-                if store.card_photo_seen(&card.id)?.as_ref() != Some(blob) =>
+                if self.store().card_photo_seen(&card.id)?.as_ref() != Some(blob) =>
             {
-                let bytes =
-                    client.download_from(account, blob, "photo", PHOTO_TYPE, &AtomicU64::new(0))?;
-                let had = store.contact_picture(contact)?.as_deref().map(digest);
-                // Waterway's own, as it was uploaded: the same picture.
-                if had == Some(digest(&bytes)) {
-                    None
-                } else {
-                    match crate::contact_picture::load(&bytes) {
-                        Ok(image) => {
-                            let crop = crate::contact_picture::Crop::middle(image.dimensions());
-                            crate::contact_picture::cropped(&image, crop)
-                                .ok()
-                                .map(|(png, _)| png)
-                        }
-                        Err(error) => {
-                            log::warn!("cards: card {}'s photo isn't a picture: {error}", card.id);
-                            None
-                        }
-                    }
-                }
+                let had = self.store().contact_picture(contact)?;
+                self.card_picture(client, account, &card.id, blob, had.as_deref())?
             }
             _ => None,
         };
-        self.store().card_seen(&card, photo.as_deref())
+        let mut changed = self.store().card_seen(&card, photo.as_deref())?;
+        if contact.is_none()
+            && let Some(blob) = &card.photo
+            && let Some(linked) = self.store().card_contact(&card)?
+            && self.store().contact_picture(linked)?.is_none()
+            && let Some(picture) = self.card_picture(client, account, &card.id, blob, None)?
+        {
+            changed |= self.store().card_photo_taken(linked, &picture)?;
+        }
+        Ok(changed)
+    }
+
+    /// Card `id`'s photo, `blob`, as a contact's picture: none if it's `had` (Waterway's own, as
+    /// it was uploaded) or isn't a picture.
+    fn card_picture(
+        &self,
+        client: &Client,
+        account: &str,
+        id: &str,
+        blob: &str,
+        had: Option<&[u8]>,
+    ) -> Result<Option<Vec<u8>>> {
+        let bytes = client.download_from(account, blob, "photo", PHOTO_TYPE, &AtomicU64::new(0))?;
+        if had.map(digest) == Some(digest(&bytes)) {
+            return Ok(None);
+        }
+        Ok(match crate::contact_picture::load(&bytes) {
+            Ok(image) => {
+                let crop = crate::contact_picture::Crop::middle(image.dimensions());
+                crate::contact_picture::cropped(&image, crop)
+                    .ok()
+                    .map(|(png, _)| png)
+            }
+            Err(error) => {
+                log::warn!("cards: card {id}'s photo isn't a picture: {error}");
+                None
+            }
+        })
     }
 
     /// The default address book, where Waterway's cards go.
@@ -338,21 +479,58 @@ impl Engine {
         let mut group = group;
         for batch in batches {
             self.go_on()?;
+            // Those made elsewhere, as they are now: written around what's on them.
+            let elsewhere: Vec<&String> = (batch.iter())
+                .filter(|write| !write.ours)
+                .filter_map(|write| write.card.as_ref())
+                .collect();
+            let mut current: HashMap<String, Value> = HashMap::new();
+            if !elsewhere.is_empty() {
+                let responses = client.request(vec![call(
+                    "ContactCard/get",
+                    json!({"accountId": account, "ids": elsewhere,
+                           "properties": ["id", "uid", "kind", "name", "organizations", "emails",
+                                          "preferredLanguages", "media"]}),
+                    "g",
+                )])?;
+                let got: jmap::Got<Value> = responses.get("g")?;
+                for card in got.list {
+                    if let Some(id) = card["id"].as_str() {
+                        current.insert(id.to_string(), card.clone());
+                    }
+                }
+            }
             let mut create = Map::new();
             let mut update = Map::new();
             let mut blobs: Vec<Option<String>> = Vec::new();
+            // Written already (nothing differs on the card), or gone from the server.
+            let mut settled = BTreeSet::new();
+            let mut gone = BTreeSet::new();
             for (index, write) in batch.iter().enumerate() {
                 let blob = match &write.picture {
                     Some(bytes) => Some(client.upload_to(&account, bytes, PHOTO_TYPE)?),
                     None => write.blob.clone().filter(|_| write.fields.photo.is_some()),
                 };
-                let owned = owned(&write.fields, blob.as_deref());
                 match &write.card {
+                    Some(id) if !write.ours => match current.get(id) {
+                        Some(card) => {
+                            let patch = in_step(write, card, blob.as_deref());
+                            if patch.is_empty() {
+                                settled.insert(index);
+                            } else {
+                                update.insert(id.clone(), Value::Object(patch));
+                            }
+                        }
+                        None => {
+                            gone.insert(index);
+                        }
+                    },
                     Some(id) => {
+                        let owned = owned(&write.fields, blob.as_deref());
                         update.insert(id.clone(), Value::Object(owned));
                     }
                     None => {
-                        let mut card = owned;
+                        let mut card = owned(&write.fields, blob.as_deref());
                         card.insert("@type".into(), json!("Card"));
                         card.insert("version".into(), json!("1.0"));
                         card.insert("kind".into(), json!("individual"));
@@ -392,7 +570,15 @@ impl Engine {
             store.in_transaction(|store| {
                 for (index, write) in batch.iter().enumerate() {
                     let blob = blobs[index].as_deref();
+                    if gone.contains(&index) {
+                        log::info!(
+                            "cards: contact {}'s card is gone from the server; read next",
+                            write.contact
+                        );
+                        continue;
+                    }
                     let done = match &write.card {
+                        Some(id) if settled.contains(&index) => Some(id.clone()),
                         Some(id) => set.updated.contains_key(id).then(|| id.clone()),
                         None => (set.created.get(&format!("c{index}")))
                             .and_then(|created| created["id"].as_str())
@@ -447,3 +633,6 @@ impl Engine {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

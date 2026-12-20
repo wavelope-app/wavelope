@@ -318,22 +318,27 @@ fn reconcile_records(connection: &Connection) -> Result<()> {
 
 /// The address book's cards as the server has them now, and where its read had got to, from
 /// the database replaced: read from the restored one's state, a card Waterway deleted since
-/// would be one deleted elsewhere, its contact sent back to New senders. Each is its contact's
-/// by its uid, the record's, in the database restored: a contact made since has none there, so
-/// its card is deleted, and one approved then and not since gets a card again.
+/// would be one deleted elsewhere, its contact sent back to New senders. Each of Waterway's is
+/// its contact's by its uid, the record's, in the database restored: a contact made since has
+/// none there, so its card is deleted, and one approved then and not since gets a card again.
+/// One made elsewhere stays in step with its contact while they're there (ids aren't reused).
 fn reconcile_cards(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         "DELETE FROM main.cards;
          INSERT INTO main.cards (id, uid, kind, ours, contact_id, emails, written)
          SELECT l.id, l.uid, l.kind, l.ours,
-                (SELECT r.contact_id FROM main.records r
-                  WHERE r.uid = l.uid AND r.contact_id IN (SELECT id FROM main.contacts)),
+                CASE WHEN l.ours
+                     THEN (SELECT r.contact_id FROM main.records r
+                            WHERE r.uid = l.uid
+                              AND r.contact_id IN (SELECT id FROM main.contacts))
+                     ELSE (SELECT c.id FROM main.contacts c WHERE c.id = l.contact_id)
+                END,
                 l.emails, l.written
            FROM live.cards l;
-         DELETE FROM main.sync_state WHERE key IN ('cards', 'card_state', 'address_book');
+         DELETE FROM main.sync_state WHERE key IN ('card_state', 'address_book');
          INSERT INTO main.sync_state (key, value)
          SELECT key, value FROM live.sync_state
-          WHERE key IN ('cards', 'card_state', 'address_book');",
+          WHERE key IN ('card_state', 'address_book');",
     )?;
     Ok(())
 }
