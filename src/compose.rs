@@ -717,7 +717,9 @@ impl ComposeView {
                         this.spelling
                             .resolved(&fields, index, range, *new_len, window, cx);
                     }
-                    TextFieldEvent::OpenLink(_) => {}
+                    TextFieldEvent::OpenLink(_)
+                    | TextFieldEvent::OpenPicture(_)
+                    | TextFieldEvent::PictureFailed(_) => {}
                 },
             ));
         }

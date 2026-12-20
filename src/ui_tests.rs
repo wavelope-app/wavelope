@@ -16,6 +16,7 @@
 
 mod account;
 mod archive;
+mod attachments;
 mod block;
 mod blocked_recipients;
 mod close_window;
@@ -89,6 +90,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("dock", dock::run),
     ("close-window", close_window::run),
     ("forward", forward::run),
+    ("attachments", attachments::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
@@ -1156,6 +1158,58 @@ impl Ui {
         });
         self.settle();
         id.0
+    }
+
+    /// A message in HTML from `from` with `subject` comes in to the inbox, with `files` (a name,
+    /// a type, its bytes in the sample's blob store, and the content id of an inline image the
+    /// HTML draws). Returns its id and its attachments' ids, in order.
+    pub fn deliver_html(
+        &mut self,
+        from: &str,
+        subject: &str,
+        html: &str,
+        files: &[(&str, &str, &[u8], Option<&str>)],
+    ) -> (i64, Vec<i64>) {
+        let (id, attachments) = self.cx.update(|cx| {
+            let store = cx.global::<Store>();
+            let id = store
+                .insert_incoming(&crate::store::Incoming {
+                    mailbox: crate::store::Mailbox::Inbox,
+                    thread: None,
+                    seen: false,
+                    from: crate::address::Address::new("", from),
+                    reply_to: "",
+                    to: "me@example.com",
+                    cc: "",
+                    subject,
+                    text: "",
+                    html,
+                    format: Default::default(),
+                    remote_images: 0,
+                    received_at: chrono::Utc::now(),
+                    jmap_id: None,
+                    bcc: "",
+                    message_id: None,
+                    references: "",
+                })
+                .expect("deliver a message");
+            let mut attachments = Vec::new();
+            for (index, (name, mime_type, data, content_id)) in files.iter().enumerate() {
+                let blob = format!("delivered-{}-{index}", id.0);
+                store.add_mock_blob(&blob, data).expect("keep its blob");
+                let attachment = store
+                    .add_attachment(id, name, mime_type, data.len() as u64, Some(&blob))
+                    .expect("attach a file");
+                if let Some(content_id) = content_id {
+                    store.set_content_id(attachment, content_id).unwrap();
+                }
+                attachments.push(attachment);
+            }
+            crate::mail::changed_on_server(cx);
+            (id, attachments)
+        });
+        self.settle();
+        (id.0, attachments)
     }
 
     /// The sample's message with `subject` (the first, if there are more).

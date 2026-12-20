@@ -35,7 +35,10 @@ impl Root {
             }
             TextFieldEvent::ExitDown => this.find_step(true, window, cx),
             TextFieldEvent::ExitUp => this.find_step(false, window, cx),
-            TextFieldEvent::SpellingResolved { .. } | TextFieldEvent::OpenLink(_) => {}
+            TextFieldEvent::SpellingResolved { .. }
+            | TextFieldEvent::OpenLink(_)
+            | TextFieldEvent::OpenPicture(_)
+            | TextFieldEvent::PictureFailed(_) => {}
         })
         .detach();
         find

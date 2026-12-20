@@ -139,7 +139,17 @@ pub fn reply_body(email: &Email) -> Rich {
         full_date(email.received_at),
         email.from.header()
     ));
-    let mut quoted = rich::shown(email).without_decoration();
+    // A reply carries no attachments: its inline images (`cid:`) are their names, as HEY writes
+    // a quoted message's photos (`<IMG_1234.jpg>`), by their file's name or their alt text.
+    let mut quoted = (rich::shown(email).without_decoration()).with_inline_images(|cid, alt| {
+        let attachment = (email.attachments.iter())
+            .find(|attachment| attachment.content_id.as_deref() == Some(cid));
+        let name = attachment.map_or(alt, |attachment| attachment.name.trim());
+        Some(match name.is_empty() {
+            true => String::new(),
+            false => format!("<{name}>"),
+        })
+    });
     for paragraph in &mut quoted.paragraphs {
         paragraph.quote = paragraph.quote.saturating_add(1);
     }
@@ -245,6 +255,55 @@ mod tests {
                 .iter()
                 .all(|paragraph| paragraph.quote == 0)
         );
+    }
+
+    #[test]
+    fn a_replys_quote_names_the_photos_it_doesnt_carry() {
+        let store = crate::store::Store::open_in_memory().unwrap();
+        let id = store
+            .insert_incoming(&crate::store::Incoming {
+                mailbox: crate::store::Mailbox::Inbox,
+                thread: None,
+                seen: true,
+                from: crate::address::Address {
+                    name: "Jana".into(),
+                    email: "jana@example.sk".into(),
+                },
+                reply_to: "",
+                to: "",
+                cc: "",
+                subject: "Fotky",
+                text: "",
+                html: r#"<p>Pozri:</p><p><img src="cid:one@hey" alt="Photo"></p>
+                    <p><img src="cid:two@hey" alt="IMG_2.jpg"></p>
+                    <p><img src="https://example.com/web.png" alt="Web"></p>
+                    <p><img src="data:image/png;base64,AAAA" alt="Data"></p>"#,
+                format: rich::TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap();
+        let first = store
+            .add_attachment(id, "IMG_1.jpg", "image/jpeg", 10, Some("b1"))
+            .unwrap();
+        store.set_content_id(first, "one@hey").unwrap();
+        let email = store.email(id).unwrap().unwrap();
+        let quote = reply_body(&email);
+        let text = quote.to_text();
+        // By its file's name; with no attachment for it, by its alt text.
+        assert!(text.contains("> <IMG_1.jpg>\n>\n> <IMG_2.jpg>"), "{text}");
+        assert!(quote.inline_images().is_empty());
+        // From the web or in the HTML itself, it stays an image.
+        let html = quote.to_html_document();
+        assert!(html.contains("https://example.com/web.png"), "{html}");
+        assert!(html.contains("data:image/png;base64,AAAA"), "{html}");
+        // The names are part of the quote, as HEY's are (`is_file_name`).
+        let (_, hidden) = quote.split_reply_quote().unwrap();
+        assert!(hidden.to_text().contains("<IMG_2.jpg>"));
     }
 
     #[test]

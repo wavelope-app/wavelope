@@ -476,7 +476,9 @@ impl Root {
                     TextFieldEvent::ExitDown => this.focus_results(window, cx),
                     TextFieldEvent::ExitUp
                     | TextFieldEvent::SpellingResolved { .. }
-                    | TextFieldEvent::OpenLink(_) => {}
+                    | TextFieldEvent::OpenLink(_)
+                    | TextFieldEvent::OpenPicture(_)
+                    | TextFieldEvent::PictureFailed(_) => {}
                 },
             ),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {

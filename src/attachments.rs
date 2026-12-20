@@ -9,6 +9,7 @@
 //! there named after its subject (`make_folder`): a copy each, under a name that isn't taken
 //! (`faktura.pdf`, then `faktura-2.pdf`, as Safari names them).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,31 @@ pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
         .with_context(|| format!("opening {}", path.display()))?;
     log::info!("opened attachment {}", attachment.id);
     Ok(path)
+}
+
+/// Whether an inline image's alt text is its file's name, as HEY writes a photo in the text
+/// (`alt="IMG_1234.jpg"`): a file of the sender's, listed under the text too.
+pub fn names_file(alt: &str, name: &str) -> bool {
+    let alt = alt.trim();
+    !alt.is_empty() && alt.eq_ignore_ascii_case(name.trim())
+}
+
+/// Whether `attachment` is listed in its message's box, by the message alone (never by whether
+/// its images load): a file; an inline image its text doesn't show (`inline`: the content ids
+/// it shows, with their alt text, `Rich::inline_images`); one it shows that names its file
+/// (`names_file`); one whose download or decoding failed (`failed`, by content id).
+pub fn listed(
+    attachment: &Attachment,
+    inline: &HashMap<String, String>,
+    failed: &HashSet<String>,
+) -> bool {
+    let Some(content_id) = &attachment.content_id else {
+        return true;
+    };
+    match inline.get(content_id) {
+        None => true,
+        Some(alt) => names_file(alt, &attachment.name) || failed.contains(content_id),
+    }
 }
 
 /// The icon for `attachment`'s kind: a document, an archive, a picture, or any file.
@@ -208,6 +234,33 @@ mod tests {
             path: None,
             content_id: None,
         }
+    }
+
+    #[test]
+    fn a_message_lists_its_files_and_the_photos_that_name_theirs() {
+        let inline_as = |content_id: &str, name: &str| Attachment {
+            content_id: Some(content_id.into()),
+            ..attachment(name, "image/jpeg")
+        };
+        let photo = inline_as("photo", "IMG_1234.jpg");
+        let logo = inline_as("logo", "logo.png");
+        let unshown = inline_as("unshown", "map.png");
+        let file = attachment("faktura.pdf", "application/pdf");
+        let inline = HashMap::from([
+            ("photo".to_string(), " img_1234.JPG ".to_string()),
+            ("logo".to_string(), "Acme".to_string()),
+        ]);
+        let none = HashSet::new();
+        assert!(listed(&file, &inline, &none));
+        // In the text and named by its file: a photo of the sender's, listed too.
+        assert!(listed(&photo, &inline, &none));
+        // A newsletter's logo, drawn or a chip: not a file to list.
+        assert!(!listed(&logo, &inline, &none));
+        // An inline image the text never shows is listed, as a file.
+        assert!(listed(&unshown, &inline, &none));
+        // One that failed to load is.
+        assert!(listed(&logo, &inline, &HashSet::from(["logo".to_string()])));
+        assert!(!names_file("", "IMG_1234.jpg"));
     }
 
     #[test]
