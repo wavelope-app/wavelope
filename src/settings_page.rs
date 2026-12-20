@@ -95,9 +95,12 @@ impl EventEmitter<SettingsEvent> for SettingsPage {}
 impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let scroll = ScrollHandle::new();
+        // My file read again: what it names now (`config.rs`), never watched.
+        crate::config::reload(cx);
         let store = cx.global::<Store>();
         let rules = store.language_rules().unwrap_or_default();
-        let stored = store.sync_account().log_err("read the account").flatten();
+        let stored = (crate::config::named(cx))
+            .or_else(|| store.sync_account().log_err("read the account").flatten());
 
         let new_pattern =
             cx.new(|cx| TextField::new("jana@example.sk, example.com or .sk", window, cx));
@@ -358,18 +361,35 @@ impl SettingsPage {
                 let messages = if refused == 1 { "message" } else { "messages" };
                 line.push_str(&format!(" · {refused} {messages} not sent"));
             }
+            // My file changed since the sync started: it waits for Connect.
+            let stored = store.sync_account().ok().flatten();
+            if let Some((named, by)) = account::named(cx)
+                && stored.is_some_and(|stored| stored != named)
+            {
+                line.push_str(&format!(
+                    " · {by} names {} at {}: Connect replaces this Mac's mail with that account's",
+                    named.username, named.server
+                ));
+            }
+            if let Some(error) = config_error(cx) {
+                line.push_str(&format!(" · {error}"));
+            }
             return line;
         }
         let stored = cx.global::<Store>().sync_account().ok().flatten();
-        match (stored, account::overrides(cx).account()) {
-            (Some(stored), Some(_)) => format!(
-                "Not syncing: this Mac's mail is {}'s at {}, not the account the \
-                 environment names. Connect replaces it.",
+        let mut line = match (stored, account::named(cx)) {
+            (Some(stored), Some((named, by))) if stored != named => format!(
+                "Not syncing: this Mac's mail is {}'s at {}, not the account {by} names. \
+                 Connect replaces it.",
                 stored.username, stored.server
             ),
-            (Some(_), None) => "Not syncing.".to_string(),
+            (Some(_), _) => "Not syncing.".to_string(),
             (None, _) => "Not connected: this mail is only on this Mac.".to_string(),
+        };
+        if let Some(error) = config_error(cx) {
+            line.push_str(&format!(" · {error}"));
         }
+        line
     }
 
     /// The account's fields, its status and Connect, in a box.
@@ -875,6 +895,13 @@ fn section(title: &'static str, detail: &'static str, theme: &Theme) -> gpui::Di
                 .text_color(theme.secondary_text)
                 .child(detail),
         )
+}
+
+/// Why my file (`config.rs`) isn't gone by, if it can't be read.
+fn config_error(cx: &App) -> Option<String> {
+    let file = cx.try_global::<crate::config::ConfigFile>()?;
+    let error = file.error.as_ref()?;
+    Some(format!("{} isn't used: {error}", file.path.display()))
 }
 
 /// What the token field says while it's empty: a token's kept already, or one's wanted.

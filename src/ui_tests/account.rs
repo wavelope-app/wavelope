@@ -8,8 +8,9 @@
 //! screen), refused (through the store, as the sync does), and sent, its row in Sent and the time
 //! beside its sheet saying so (light and dark), Settings counting it, a new token making it due
 //! now; how far the server's mail has come in, as the sync would say it; what the environment
-//! gives shown and not typed in. The address book kept there without asking, and the rule for
-//! the News group copied. The log file (`app_log.rs`) has what happened, and no token.
+//! gives shown and not typed in; what my file names (`config.rs`), and Connect writing it. The
+//! address book kept there without asking, and the rule for the News group copied. The log file
+//! (`app_log.rs`) has what happened, and no token.
 
 use std::time::Duration;
 
@@ -377,6 +378,49 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Checking that all the mail is here…",
     )?;
     says(ui, Status::Connecting, "Connecting…")?;
+
+    ui.step("My file (config.toml): what it names is Settings', and Connect writes it");
+    ui.key_logs("escape", "Escape leaves Settings", "showed list")?;
+    let file = ui.file("config.toml");
+    let names = |username: &str, server: &str| {
+        format!("# mine\n[account]\nserver = \"{server}\"\nusername = \"{username}\" # me\n")
+    };
+    std::fs::write(
+        &file,
+        names("other@example.com", "https://api.fastmail.com"),
+    )
+    .unwrap();
+    let read = crate::config::read(&file);
+    ui.cx.update(|cx| cx.set_global(read));
+    ui.log_mark();
+    ui.key_logs("cmd-,", "⌘, reads it again", "showed settings")?;
+    ui.wait(ms(400));
+    let waits = ui.log_since(
+        "config.toml names other@example.com at https://api.fastmail.com: Connect replaces",
+    );
+    ui.check("another account in it waits for Connect", waits)?;
+    ui.shot("config-another");
+    // The account it syncs with again, its server written as I might: Connect writes it as
+    // Settings keeps it, my comments kept.
+    ui.key_logs("escape", "Escape leaves Settings", "showed list")?;
+    std::fs::write(&file, names("me@example.com", "https://api.fastmail.com/")).unwrap();
+    ui.key_logs("cmd-,", "⌘, reads it again", "showed settings")?;
+    ui.wait(ms(400));
+    ui.key_logs("tab", "Tab: the server", "settings field: server")?;
+    ui.key_logs("tab", "the username", "settings field: user")?;
+    ui.key_logs("tab", "the token", "settings field: token")?;
+    ui.type_text(GOOD_TOKEN);
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(600));
+    let wrote = ui.log_since("wrote me@example.com's account to");
+    ui.check("Connect writes it", wrote)?;
+    let written = std::fs::read_to_string(&file).unwrap_or_default();
+    ui.equals(
+        "as Settings keeps it, the comments mine",
+        written.as_str(),
+        names("me@example.com", "https://api.fastmail.com").as_str(),
+    )?;
 
     ui.step("What the environment gives is shown, and can't be typed in");
     ui.key_logs("escape", "Escape leaves Settings", "showed list")?;

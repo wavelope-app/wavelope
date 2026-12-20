@@ -4,6 +4,9 @@
 //! `WATERWAY_JMAP_TOKEN` override them, for the tests (`Overrides`): Settings shows what they
 //! give and doesn't let it be changed.
 //!
+//! My own database's server and username are in a file of mine too (`config.rs`), which wins
+//! over the database's as the environment does, and which Connect writes.
+//!
 //! Connecting checks the token with the server first (`check`), then saves it, stops the sync
 //! (`sync::stop`) and starts it again with the account. A database with mail of its own (the
 //! sample's, a file's, another account's) has it replaced (`Store::replace_account`), once the
@@ -65,12 +68,21 @@ pub fn overrides(cx: &App) -> &Overrides {
     cx.try_global::<Overrides>().unwrap_or(&NONE)
 }
 
-/// The account the database syncs with now: its own; but if the environment names another, none
-/// (Settings says so, and Connect replaces its mail with that account's).
+/// The account named outside the database: the environment's, or my own database's file's
+/// (`config.rs`). What names it, as Settings says it.
+pub fn named(cx: &App) -> Option<(SyncAccount, &'static str)> {
+    match overrides(cx).account() {
+        Some(account) => Some((account, "the environment")),
+        None => crate::config::named(cx).map(|account| (account, "config.toml")),
+    }
+}
+
+/// The account the database syncs with now: its own; but if the environment or my file names
+/// another, none (Settings says so, and Connect replaces its mail with that account's).
 pub fn syncs_with(cx: &App) -> Result<Option<SyncAccount>> {
     let stored = cx.global::<Store>().sync_account()?;
-    Ok(match overrides(cx).account() {
-        Some(named) => stored.filter(|stored| *stored == named),
+    Ok(match named(cx) {
+        Some((named, _)) => stored.filter(|stored| *stored == named),
         None => stored,
     })
 }
@@ -254,6 +266,23 @@ pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
         && let Err(error) = save_token(&connecting.account, token)
     {
         return Task::ready(Err(error));
+    }
+    // My own database's account, in my file (`config.rs`): written first, so a file that can't
+    // be leaves everything as it was.
+    if let Some(file) = cx.try_global::<crate::config::ConfigFile>().cloned() {
+        if let Some(error) = &file.error {
+            return Task::ready(Err(anyhow::anyhow!(
+                "{} can't be read, so it isn't written over: {error}",
+                file.path.display()
+            )));
+        }
+        if let Err(error) = crate::config::write(&file.path, &connecting.account) {
+            return Task::ready(Err(error));
+        }
+        cx.set_global(crate::config::ConfigFile {
+            account: Some(connecting.account.clone()),
+            ..file
+        });
     }
     let stopped = crate::sync::stop(cx);
     cx.spawn(async move |cx| {

@@ -11,6 +11,7 @@ mod attachments;
 mod avatars;
 mod color;
 mod compose;
+mod config;
 mod confirm;
 mod contact_card;
 mod contact_editor;
@@ -496,7 +497,7 @@ fn main() {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
     let overrides = account::Overrides::from_env();
-    let (store, archiving, vacuum) = Args::parse(std::env::args_os().skip(1))
+    let (store, archiving, vacuum, config) = Args::parse(std::env::args_os().skip(1))
         .and_then(|args| args.only_installed_opens_mine(installed()))
         .and_then(|mut args| {
             app_log::start(&app_log::path_for(&args.database));
@@ -537,7 +538,16 @@ fn main() {
                     .log_err("see whether to vacuum")
                     .flatten()
             });
-            Ok((store, archiving, vacuum))
+            // My own database's account, as my file names it (`config.rs`): never one named
+            // with --db, nor with the environment naming one.
+            let config = (!args.scratch && overrides.account().is_none()).then(|| {
+                let file = config::read(&config::path());
+                if let Some(error) = &file.error {
+                    log::warn!("config: {error}");
+                }
+                file
+            });
+            Ok((store, archiving, vacuum, config))
         })
         .unwrap_or_else(|error| {
             eprintln!("Waterway can't start: {error:#}");
@@ -559,6 +569,9 @@ fn main() {
     app.on_reopen(root::show_main_window);
     app.run(move |cx: &mut App| {
         cx.set_global(overrides);
+        if let Some(config) = config {
+            cx.set_global(config);
+        }
         init(store, cx);
         keys::let_shift_option_tab_through();
         input_log::start(cx);
@@ -631,8 +644,19 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
     open_main_window(options, cx).into()
 }
 
-/// What runs on once the database is the app's: the sync, and the Trash's purge.
+/// What runs on once the database is the app's: the account my file names taken up (or the
+/// database's written there, `config::on_start`), the sync, and the Trash's purge.
 pub fn started(cx: &mut App) {
+    if let Some(file) = cx.try_global::<config::ConfigFile>() {
+        let done = config::on_start(file, cx.global::<Store>());
+        if let Some(said) = done
+            .log_err("take up the account in the config file")
+            .flatten()
+        {
+            log::info!("config: {said}");
+        }
+        config::reload(cx);
+    }
     if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
         sync::start(path, cx);
     }
