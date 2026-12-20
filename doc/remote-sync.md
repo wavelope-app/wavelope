@@ -1,6 +1,6 @@
 # Keeping all of Waterway's data on the server
 
-Findings for [TASK.md](../TASK.md)'s "Sync all content remotely" (2026-12-19), decided with the operator in Phase 7.5 (2026-12-20), which builds them: what Waterway kept only on this Mac, and how the server holds it. Waterway's own data goes in a mailbox of its own, as messages carrying gzipped JSON, and Fastmail's contacts are a layer over it for what only they can do. The record format and Fastmail's contacts were first tried against the local Stalwart, then against the operator's own Fastmail account (below). [What was built](#built-in-phase-75) differs from this in a few places, said there.
+Findings for an idea that was in [TASK.md](../TASK.md), "Sync all content remotely" (2026-12-19), decided with the operator in Phase 7.5 (2026-12-20), which built them: what Waterway kept only on this Mac, and how the server holds it. Waterway's own data goes in a mailbox of its own, as messages carrying gzipped JSON, and Fastmail's contacts are a layer over it for what only they can do. The record format and Fastmail's contacts were first tried against the local Stalwart, then against the operator's own Fastmail account (below). [What was built](#built-in-phase-75) differs from this in a few places, said there.
 
 ## In short
 
