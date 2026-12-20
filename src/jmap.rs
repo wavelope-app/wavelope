@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 pub const CORE: &str = "urn:ietf:params:jmap:core";
 pub const MAIL: &str = "urn:ietf:params:jmap:mail";
 pub const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+/// Contacts (RFC 9610): the address book's cards (`sync/cards.rs`).
+pub const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 
 /// What every request says it uses, whatever the session offers: the core and mail. Sending
 /// (`SUBMISSION`) is said only when the session offers it (`Session::using`): a server refuses a
@@ -136,6 +138,8 @@ pub struct Access {
     pub can_send: bool,
     /// Nothing may be changed on the server (`isReadOnly`): moves, drafts and sending stay here.
     pub read_only: bool,
+    /// It may read and write the address book (`urn:ietf:params:jmap:contacts`).
+    pub can_contacts: bool,
 }
 
 impl Session {
@@ -144,13 +148,32 @@ impl Session {
         Ok(self.primary_accounts.get(MAIL).cloned().ok_or(NoMail)?)
     }
 
-    /// What a request says it uses: the core and mail, and sending if the session offers it.
+    /// What a request says it uses: the core and mail, and sending and contacts if the session
+    /// offers them.
     pub fn using(&self) -> Vec<&'static str> {
         let mut using = ALWAYS.to_vec();
-        if self.capabilities.contains_key(SUBMISSION) {
-            using.push(SUBMISSION);
+        for capability in [SUBMISSION, CONTACTS] {
+            if self.capabilities.contains_key(capability) {
+                using.push(capability);
+            }
         }
         using
+    }
+
+    /// The account the address book is in, if the token may reach it: the session's primary one
+    /// for contacts, that lists contacts among what it can do (or lists nothing).
+    pub fn contacts_account(&self) -> Option<String> {
+        if !self.capabilities.contains_key(CONTACTS) {
+            return None;
+        }
+        let account = self.primary_accounts.get(CONTACTS)?;
+        self.accounts
+            .get(account)
+            .is_none_or(|listed| {
+                listed.account_capabilities.is_empty()
+                    || listed.account_capabilities.contains_key(CONTACTS)
+            })
+            .then(|| account.clone())
     }
 
     /// Whether `account` can send: the session offers it, and the account (if it lists what it
@@ -176,6 +199,7 @@ impl Session {
             username: self.username.clone(),
             can_send: self.can_submit(account),
             read_only: self.read_only(account),
+            can_contacts: self.contacts_account().is_some(),
         }
     }
 
@@ -448,10 +472,22 @@ impl Client {
         kind: &str,
         progress: &std::sync::atomic::AtomicU64,
     ) -> Result<Vec<u8>> {
+        self.download_from(&self.account, blob, name, kind, progress)
+    }
+
+    /// A blob's bytes from `account`: a card's photo, from the address book's.
+    pub fn download_from(
+        &self,
+        account: &str,
+        blob: &str,
+        name: &str,
+        kind: &str,
+        progress: &std::sync::atomic::AtomicU64,
+    ) -> Result<Vec<u8>> {
         let url = fill(
             &self.session.download_url,
             &[
-                ("accountId", &self.account),
+                ("accountId", account),
                 ("blobId", blob),
                 ("name", if name.is_empty() { "file" } else { name }),
                 (
@@ -496,11 +532,15 @@ impl Client {
         Ok(bytes)
     }
 
-    /// Uploads `data` of `kind`, giving its blob's id. (The tests deliver mail with it: what's
-    /// written here has no attachments yet.)
-    #[cfg(test)]
+    /// Uploads `data` of `kind`, giving its blob's id: a record's JSON and picture
+    /// (`sync/records.rs`), and the mail the tests deliver.
     pub fn upload(&self, data: &[u8], kind: &str) -> Result<String> {
-        let url = fill(&self.session.upload_url, &[("accountId", &self.account)]);
+        self.upload_to(&self.account, data, kind)
+    }
+
+    /// Uploads `data` of `kind` to `account`: a card's photo, to the address book's.
+    pub fn upload_to(&self, account: &str, data: &[u8], kind: &str) -> Result<String> {
+        let url = fill(&self.session.upload_url, &[("accountId", account)]);
         let mut response = self
             .agent
             .post(&url)
@@ -928,6 +968,7 @@ mod tests {
                 username: "me@example.com".into(),
                 can_send: true,
                 read_only: false,
+                can_contacts: false,
             }
         );
         let no_sending = test_session(&[CORE, MAIL], false);
@@ -949,6 +990,12 @@ mod tests {
         let mut unlisted = test_session(&[CORE, MAIL, SUBMISSION], false);
         unlisted.accounts.clear();
         assert!(unlisted.can_submit("u1") && !unlisted.read_only("u1"));
+        // Contacts, said in each request, and their account.
+        let contacts = test_session(&[CORE, MAIL, SUBMISSION, CONTACTS], false);
+        assert_eq!(contacts.using(), [CORE, MAIL, SUBMISSION, CONTACTS]);
+        assert_eq!(contacts.contacts_account().as_deref(), Some("u1"));
+        assert!(contacts.access("u1").can_contacts);
+        assert_eq!(full.contacts_account(), None);
     }
 
     #[test]

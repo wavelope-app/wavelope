@@ -39,8 +39,8 @@ use crate::headers;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
-    Change, EmailId, Imported, JmapEmailId, Mailbox, Outgoing, Pending, Role, ServerAttachment,
-    ServerEmail, Store, SyncAccount,
+    Change, EmailId, Imported, JmapEmailId, Mailbox, Origin, Outgoing, Pending, Role,
+    ServerAttachment, ServerEmail, Store, SyncAccount,
 };
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
@@ -266,6 +266,14 @@ pub fn poke(cx: &App) {
     }
 }
 
+/// Has the sync look at the server at once, as a push would: what it reads changed here (the
+/// address book allowed).
+pub fn look(cx: &App) {
+    if let Some(sync) = cx.try_global::<Sync>() {
+        sync.wake.send(Wake::Server).ok();
+    }
+}
+
 /// The connected session, for a download (`None` before it has connected, or without an
 /// account).
 pub fn client(cx: &App) -> Option<Arc<Client>> {
@@ -300,6 +308,8 @@ struct Engine {
     ours: HashMap<Mailbox, String>,
     /// All the server's mailboxes.
     mailboxes: Vec<jmap::Mailbox>,
+    /// The server's mailbox for Waterway's records, if it has one (`records.rs`).
+    records_mailbox: Option<String>,
     /// The page of the server's mail being brought in (`backfill.rs`): what of it is left.
     page: Option<backfill::Page>,
     /// How many ids such a page lists, and how many messages are brought in at once.
@@ -580,6 +590,7 @@ impl Engine {
             map: HashMap::new(),
             ours: HashMap::new(),
             mailboxes: Vec::new(),
+            records_mailbox: None,
             page: None,
             listing: backfill::PAGE,
             batch: BATCH,
@@ -744,6 +755,13 @@ impl Engine {
             self.tell(Event::Status(Status::Syncing));
             self.initial(&client)?;
         }
+        // The account's records, all of them, before any mail (`records.rs`): once, then as
+        // they change.
+        if self.store().sync_value(RECORDS_READ)?.is_none() {
+            self.read_records(&client)?;
+        }
+        // The address book (`cards.rs`), after the records it's written from.
+        self.read_cards(&client)?;
         self.pull(&client)?;
         self.fetch_headers(&client)?;
         self.send_changes()?;
@@ -799,6 +817,9 @@ impl Engine {
         self.map = (self.ours.iter())
             .map(|(mailbox, id)| (id.clone(), *mailbox))
             .collect();
+        self.records_mailbox = (got.list.iter())
+            .find(|mailbox| mailbox.parent_id.is_none() && mailbox.name == records::MAILBOX)
+            .map(|mailbox| mailbox.id.clone());
         self.mailboxes = got.list;
         let store = self.store();
         store.in_transaction(|store| {
@@ -846,17 +867,17 @@ impl Engine {
     /// (`backfill.rs`): what changed since that state comes next (`pull`), so nothing that
     /// happens while the mail comes in is missed.
     fn initial(&mut self, client: &Client) -> Result<()> {
+        let mut total = json!({"accountId": client.account, "limit": 1, "calculateTotal": true});
+        if let Some(filter) = self.mail_filter() {
+            total["filter"] = filter;
+        }
         let mut calls = vec![
             call(
                 "Email/get",
                 json!({"accountId": client.account, "ids": []}),
                 "s",
             ),
-            call(
-                "Email/query",
-                json!({"accountId": client.account, "limit": 1, "calculateTotal": true}),
-                "q",
-            ),
+            call("Email/query", total, "q"),
         ];
         // Identities are sending's (RFC 8621 §6): a token that can't send has none to read.
         if client.can_submit() {
@@ -996,7 +1017,31 @@ impl Engine {
             }
             got.list
         };
-        let emails = (whole.into_iter())
+        // A record another app moved: back where it was.
+        for state in &states {
+            if let Some(uid) = self.store().record_by_jmap_id(&state.id)? {
+                self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid)?;
+            }
+        }
+        // Waterway's records, by their header wherever they are, are never mail.
+        let mut mail = Vec::new();
+        let mut records = Vec::new();
+        for email in whole {
+            match records::header_of(&email) {
+                Some(header) => records.push((email, header)),
+                None => mail.push(email),
+            }
+        }
+        // Tombstones first: a merge's goes before the contact it went into.
+        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
+        let mut records_changed = false;
+        for (email, header) in &records {
+            records_changed |= self.take_record(client, email, header)?;
+        }
+        if records_changed {
+            self.tell(Event::Changed);
+        }
+        let emails = (mail.into_iter())
             .map(server_email)
             .collect::<Result<Vec<_>>>()?;
         let store = self.store.as_ref().expect("opened");
@@ -1174,6 +1219,10 @@ impl Engine {
             let gone: Vec<String> = store.in_transaction(|store| {
                 let mut gone = Vec::new();
                 for id in &changes.destroyed {
+                    if store.record_message_gone(id)? {
+                        log::info!("sync: record message {id} gone from the server: written again");
+                        continue;
+                    }
                     if let Ok(jmap_id) = id.parse::<JmapEmailId>()
                         && store.server_destroyed(&jmap_id)?
                     {
@@ -1240,7 +1289,11 @@ impl Engine {
             .name("sync push".into())
             .spawn(move || {
                 let result = (|| -> Result<()> {
-                    let Some(mut events) = client.events("Email,Mailbox", PING)? else {
+                    let types = match client.session.contacts_account() {
+                        Some(_) => "Email,Mailbox,ContactCard",
+                        None => "Email,Mailbox",
+                    };
+                    let Some(mut events) = client.events(types, PING)? else {
                         return Ok(());
                     };
                     log::info!("sync: listening for the server's changes");
@@ -1251,8 +1304,10 @@ impl Engine {
                         }
                         thread_heard.store(Utc::now().timestamp(), Ordering::Relaxed);
                         if let Some(change) = event
-                            && change.changed.get(&client.account).is_some_and(|types| {
-                                types.contains_key("Email") || types.contains_key("Mailbox")
+                            && change.changed.values().any(|types| {
+                                types.contains_key("Email")
+                                    || types.contains_key("Mailbox")
+                                    || types.contains_key("ContactCard")
                             })
                             && wake.send(Wake::Server).is_err()
                         {
@@ -1296,7 +1351,9 @@ impl Engine {
         if sent_any {
             self.tell(Event::Changed);
         }
-        sent
+        sent?;
+        self.write_records(&client)?;
+        self.write_cards(&client)
     }
 
     /// The changes due, in batches, till none is left: `sent_any` once a batch is done.
@@ -1408,6 +1465,25 @@ impl Engine {
                     } else if was_junk {
                         keyword(entry, "$junk", false);
                         keyword(entry, "$notjunk", true);
+                    }
+                    // Where its thread was, for a database new to it (`Origin`).
+                    let state = match self.store().thread_of(pending.email)? {
+                        Some(thread) => self.store().thread_state(thread)?,
+                        None => None,
+                    };
+                    let wanted = state
+                        .filter(|state| state.mailbox == Some(*mailbox))
+                        .map(|state| Origin::keywords(&state))
+                        .unwrap_or_default();
+                    let had: Vec<String> = (entry.keywords.iter())
+                        .filter(|keyword| Origin::is_one(keyword))
+                        .cloned()
+                        .collect();
+                    for old in had.iter().filter(|old| !wanted.contains(old)) {
+                        keyword(entry, old, false);
+                    }
+                    for new in wanted.iter().filter(|new| !had.contains(new)) {
+                        keyword(entry, new, true);
                     }
                 }
                 _ => {}
@@ -1858,5 +1934,9 @@ pub fn bringing_in(store: &Store) -> Result<bool> {
 }
 
 mod backfill;
+mod cards;
+mod records;
+use crate::store::records::RecordKind;
+use records::RECORDS_READ;
 #[cfg(test)]
 mod tests;

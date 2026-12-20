@@ -596,6 +596,179 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // shows (`dmarc.rs`), so a rule that changes needs nothing asked again.
     "ALTER TABLE emails DROP COLUMN dmarc_pass;
      ALTER TABLE emails ADD COLUMN headers TEXT;",
+    // 26: Records (Phase 7.5, doc/remote-sync.md): what only this database had, kept on the
+    // server too, a message each in its mailbox "Waterway" (`records.rs`). A contact with
+    // anything mail can't give again has one (approved, in the news, blocked, a spammer, me, a
+    // picture; edited or merged, `Store::keep_contact`), by a `uid` of its own, a tombstone once
+    // it's gone; and one each for my signatures, the language rules, the words, the settings that
+    // aren't the Mac's and the Trash's dates. Each has the revision and the server's message last
+    // written or read, and the fields it had then (`fields`, JSON; a picture's digest and its blob
+    // on the server, `picture`). Triggers count a change to what a record is made of in
+    // `changed`, in the transaction that made it, whatever made it; the sync writes those whose
+    // fields came out otherwise. `stale_records`: the server's messages of records superseded,
+    // to destroy; `trash_dates`: when the threads the Trash's record names went there.
+    "CREATE TABLE records (
+         uid         TEXT PRIMARY KEY,
+         kind        TEXT NOT NULL,
+         contact_id  INTEGER UNIQUE,
+         revision    INTEGER NOT NULL DEFAULT 0,
+         jmap_id     TEXT,
+         updated_at  TEXT,
+         fields      TEXT,
+         picture     TEXT,
+         changed     INTEGER NOT NULL DEFAULT 1,
+         merged_into TEXT,
+         gone_at     TEXT
+     );
+     CREATE TABLE stale_records (jmap_id TEXT PRIMARY KEY);
+     CREATE TABLE trash_dates (
+         jmap_thread_id TEXT PRIMARY KEY,
+         trashed_at     TEXT NOT NULL
+     );
+     INSERT INTO records (uid, kind) VALUES
+         ('signatures', 'signatures'), ('language_rules', 'language_rules'),
+         ('words', 'words'), ('settings', 'settings'), ('trash', 'trash');
+     INSERT INTO records (uid, kind, contact_id)
+     SELECT 'urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                substr(hex(randomblob(2)), 2) || '-' || substr('89ab', 1 + (random() & 3), 1) ||
+                substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+            'contact', id
+     FROM contacts
+     WHERE approved OR news OR blocked OR spam OR me OR picture IS NOT NULL
+     ORDER BY id;
+     CREATE TRIGGER records_contact_added AFTER INSERT ON contacts
+     WHEN NEW.approved OR NEW.news OR NEW.blocked OR NEW.spam OR NEW.me
+          OR NEW.picture IS NOT NULL
+     BEGIN
+         INSERT INTO records (uid, kind, contact_id)
+         VALUES ('urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                     substr(hex(randomblob(2)), 2) || '-' ||
+                     substr('89ab', 1 + (random() & 3), 1) ||
+                     substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+                 'contact', NEW.id);
+     END;
+     CREATE TRIGGER records_contact_changed AFTER UPDATE ON contacts
+     WHEN NEW.name IS NOT OLD.name OR NEW.company IS NOT OLD.company
+          OR NEW.approved IS NOT OLD.approved OR NEW.news IS NOT OLD.news
+          OR NEW.blocked IS NOT OLD.blocked OR NEW.spam IS NOT OLD.spam OR NEW.me IS NOT OLD.me
+          OR NEW.picture IS NOT OLD.picture OR NEW.face_background IS NOT OLD.face_background
+          OR NEW.face_shirt IS NOT OLD.face_shirt
+     BEGIN
+         INSERT INTO records (uid, kind, contact_id)
+         SELECT 'urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                    substr(hex(randomblob(2)), 2) || '-' ||
+                    substr('89ab', 1 + (random() & 3), 1) ||
+                    substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+                'contact', NEW.id
+         WHERE (NEW.approved OR NEW.news OR NEW.blocked OR NEW.spam OR NEW.me
+                OR NEW.picture IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM records WHERE contact_id = NEW.id);
+         UPDATE records SET changed = changed + 1 WHERE contact_id = NEW.id;
+     END;
+     CREATE TRIGGER records_contact_gone AFTER DELETE ON contacts
+     BEGIN
+         UPDATE records SET kind = 'tombstone', contact_id = NULL, changed = changed + 1,
+             gone_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE contact_id = OLD.id;
+     END;
+     CREATE TRIGGER records_address_added AFTER INSERT ON contact_addresses
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE contact_id = NEW.contact_id;
+     END;
+     CREATE TRIGGER records_address_changed AFTER UPDATE ON contact_addresses
+     BEGIN
+         UPDATE records SET changed = changed + 1
+         WHERE contact_id IN (OLD.contact_id, NEW.contact_id);
+     END;
+     CREATE TRIGGER records_address_gone AFTER DELETE ON contact_addresses
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE contact_id = OLD.contact_id;
+     END;
+     CREATE TRIGGER records_rule_added AFTER INSERT ON language_rules
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'language_rules';
+     END;
+     CREATE TRIGGER records_rule_changed AFTER UPDATE ON language_rules
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'language_rules';
+     END;
+     CREATE TRIGGER records_rule_gone AFTER DELETE ON language_rules
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'language_rules';
+     END;
+     CREATE TRIGGER records_signature_added AFTER INSERT ON signatures
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'signatures';
+     END;
+     CREATE TRIGGER records_signature_changed AFTER UPDATE ON signatures
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'signatures';
+     END;
+     CREATE TRIGGER records_signature_gone AFTER DELETE ON signatures
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'signatures';
+     END;
+     CREATE TRIGGER records_learned_added AFTER INSERT ON learned_words
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'words';
+     END;
+     CREATE TRIGGER records_learned_gone AFTER DELETE ON learned_words
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'words';
+     END;
+     CREATE TRIGGER records_ignored_added AFTER INSERT ON ignored_words
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'words';
+     END;
+     CREATE TRIGGER records_ignored_gone AFTER DELETE ON ignored_words
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'words';
+     END;
+     CREATE TRIGGER records_setting_added AFTER INSERT ON settings
+     WHEN NEW.key IN ('add_diacritics', 'full_dates')
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;
+     CREATE TRIGGER records_setting_changed AFTER UPDATE ON settings
+     WHEN NEW.key IN ('add_diacritics', 'full_dates') AND NEW.value IS NOT OLD.value
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;
+     CREATE TRIGGER records_setting_gone AFTER DELETE ON settings
+     WHEN OLD.key IN ('add_diacritics', 'full_dates')
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;
+     CREATE TRIGGER records_trash_added AFTER INSERT ON threads
+     WHEN NEW.mailbox IS 'trash'
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'trash';
+     END;
+     CREATE TRIGGER records_trash_changed AFTER UPDATE ON threads
+     WHEN (NEW.mailbox IS 'trash' OR OLD.mailbox IS 'trash')
+          AND (NEW.mailbox IS NOT OLD.mailbox OR NEW.trashed_at IS NOT OLD.trashed_at)
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'trash';
+     END;
+     CREATE TRIGGER records_trash_gone AFTER DELETE ON threads
+     WHEN OLD.mailbox IS 'trash'
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'trash';
+     END;",
+    // 27: the cards in the account's address book (`store/cards.rs`, doc/remote-sync.md):
+    // each as the sync last saw it, by its id on the server: its uid, a person's or a group's,
+    // whether Waterway made it (a record's contact's, or the News group), whose it is, its
+    // addresses then, and what Waterway last wrote of what it owns on it.
+    "CREATE TABLE cards (
+         id TEXT PRIMARY KEY,
+         uid TEXT NOT NULL,
+         kind TEXT NOT NULL DEFAULT 'individual',
+         ours INTEGER NOT NULL DEFAULT 0,
+         contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+         emails TEXT NOT NULL DEFAULT '[]',
+         written TEXT
+     );
+     CREATE INDEX cards_contact ON cards(contact_id);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

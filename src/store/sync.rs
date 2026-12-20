@@ -224,6 +224,69 @@ pub fn place_on_server(
     (role, place)
 }
 
+/// Where a thread in the Trash, Blocked or Spam was before (`ThreadState`): kept on the server
+/// in keywords on its messages (doc/remote-sync.md), one for each drawer it can have come from
+/// (`waterway_trashed_from_archive`), so a database that's new to them, another Mac's or this
+/// one's started over, knows where it goes back to. They go wherever the messages go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Trashed,
+    Blocked,
+    Spam,
+}
+
+impl Origin {
+    const ALL: [Origin; 3] = [Origin::Trashed, Origin::Blocked, Origin::Spam];
+    /// What every such keyword starts with.
+    pub const PREFIX: &str = "waterway_";
+
+    fn code(self) -> &'static str {
+        match self {
+            Origin::Trashed => "trashed",
+            Origin::Blocked => "blocked",
+            Origin::Spam => "spam",
+        }
+    }
+
+    /// The keyword saying a thread came here from `mailbox`.
+    pub fn keyword(self, mailbox: Mailbox) -> String {
+        format!("{}{}_from_{}", Self::PREFIX, self.code(), mailbox.code())
+    }
+
+    /// Where `keywords` say a thread came here from, if they do.
+    pub fn in_keywords(self, keywords: &[String]) -> Option<Mailbox> {
+        let prefix = format!("{}{}_from_", Self::PREFIX, self.code());
+        keywords.iter().find_map(|keyword| {
+            let code = keyword.to_ascii_lowercase();
+            Mailbox::from_code(code.strip_prefix(&prefix)?)
+        })
+    }
+
+    /// The keywords a message of a thread that's as `state` is has: where it came from, as far as
+    /// it's somewhere it goes back from.
+    pub fn keywords(state: &ThreadState) -> Vec<String> {
+        let mut keywords = Vec::new();
+        if let Some(from) = state.trash.and_then(|trash| trash.from) {
+            keywords.push(Origin::Trashed.keyword(from));
+        }
+        if let Some(from) = state.blocked_from {
+            keywords.push(Origin::Blocked.keyword(from));
+        }
+        if let Some(from) = state.spam_from {
+            keywords.push(Origin::Spam.keyword(from));
+        }
+        keywords
+    }
+
+    /// Whether `keyword` is one of these.
+    pub fn is_one(keyword: &str) -> bool {
+        let keyword = keyword.to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .any(|origin| keyword.starts_with(&format!("{}{}_from_", Self::PREFIX, origin.code())))
+    }
+}
+
 /// How many remote images an HTML part asks for: `<img>`s whose source is on the web.
 pub fn remote_images(html: &str) -> usize {
     let lower = html.to_ascii_lowercase();
@@ -311,8 +374,9 @@ impl Store {
     /// mail, a file's, or another account's. The messages, their threads and attachments, the
     /// contacts but me (my addresses stay mine), the changes not sent yet, how far the last
     /// account's sync had got and which of its server's mailboxes were ours all go. My card, my
-    /// signatures, the language rules, the spellchecker's words and the settings stay. No id is
-    /// given again (AUTOINCREMENT). The sync writes too: stop it first (`sync::stop`).
+    /// signatures, the language rules, the spellchecker's words and the settings stay, their
+    /// records never written (`records.rs`): the account's own, if it has them, are taken. No id
+    /// is given again (AUTOINCREMENT). The sync writes too: stop it first (`sync::stop`).
     pub fn replace_account(&self, account: &SyncAccount) -> Result<()> {
         self.in_transaction(|store| {
             store.connection.execute_batch(
@@ -325,7 +389,15 @@ impl Store {
                  WHERE contact_id NOT IN (SELECT id FROM contacts WHERE me);
                  DELETE FROM contacts WHERE NOT me;
                  DELETE FROM sync_state;
-                 UPDATE mailboxes SET jmap_id = NULL;",
+                 DELETE FROM cards;
+                 UPDATE mailboxes SET jmap_id = NULL;
+                 DELETE FROM records WHERE kind = 'tombstone' OR (kind = 'contact' AND
+                     contact_id NOT IN (SELECT id FROM contacts));
+                 UPDATE records SET revision = 0, jmap_id = NULL, updated_at = NULL,
+                     fields = NULL, picture = NULL, changed = 1, merged_into = NULL,
+                     gone_at = NULL;
+                 DELETE FROM stale_records;
+                 DELETE FROM trash_dates;",
             )?;
             store.set_sync_account(account)
         })
@@ -545,7 +617,45 @@ impl Store {
             }
             _ => {}
         }
+        self.restore_origin(id, place, email)?;
         Ok(Imported::Added(id))
+    }
+
+    /// Message `id`, new here, in its thread in the Trash, Blocked or Spam as it is on the server
+    /// (`place`): where the thread goes back to is where its keywords say (`Origin`), and in
+    /// the Trash, when it went there where the Trash's record says (`records.rs`), not now.
+    fn restore_origin(&self, id: EmailId, place: Mailbox, email: &ServerEmail) -> Result<()> {
+        let thread = self.thread_of(id)?.context("the message is gone")?;
+        let state = self.thread_state(thread)?.context("the thread is gone")?;
+        if state.mailbox != Some(place) {
+            return Ok(());
+        }
+        let column = match place {
+            Mailbox::Trash => "trashed_from",
+            Mailbox::Blocked => "blocked_from",
+            Mailbox::Junk => "spam_from",
+            _ => return Ok(()),
+        };
+        let origin = match place {
+            Mailbox::Trash => Origin::Trashed,
+            Mailbox::Blocked => Origin::Blocked,
+            _ => Origin::Spam,
+        };
+        if let Some(from) = origin.in_keywords(&email.keywords) {
+            self.connection.execute(
+                &format!("UPDATE threads SET {column} = ?2 WHERE id = ?1"),
+                params![thread, from],
+            )?;
+        }
+        if place == Mailbox::Trash
+            && let Some(at) = self.trash_date_of(&email.thread)?
+        {
+            self.connection.execute(
+                "UPDATE threads SET trashed_at = ?2 WHERE id = ?1",
+                params![thread, at],
+            )?;
+        }
+        Ok(())
     }
 
     /// Message `id`, mine sent from here, is in the server's `thread`: its thread here is that
@@ -771,24 +881,25 @@ impl Store {
         if newest != Some(id) {
             return put_back(self);
         }
+        // Where it was, as the Mac that moved it says (`Origin`), or else where it is here.
         let to = match target {
             Mailbox::Trash => ThreadState {
                 trash: Some(TrashEntry {
-                    from: state.mailbox,
-                    at: Utc::now(),
+                    from: Origin::Trashed.in_keywords(keywords).or(state.mailbox),
+                    at: self.trash_date_of_email(id)?.unwrap_or_else(Utc::now),
                 }),
                 ..ThreadState::at(Mailbox::Trash)
             },
             Mailbox::Junk => ThreadState {
-                spam_from: state
+                spam_from: Origin::Spam.in_keywords(keywords).or(state
                     .mailbox
-                    .filter(|mailbox| Mailbox::SPAM_FROM.contains(mailbox)),
+                    .filter(|mailbox| Mailbox::SPAM_FROM.contains(mailbox))),
                 ..ThreadState::at(Mailbox::Junk)
             },
             Mailbox::Blocked => ThreadState {
-                blocked_from: state
+                blocked_from: Origin::Blocked.in_keywords(keywords).or(state
                     .mailbox
-                    .filter(|mailbox| Mailbox::GOES_BACK_TO.contains(mailbox)),
+                    .filter(|mailbox| Mailbox::GOES_BACK_TO.contains(mailbox))),
                 ..ThreadState::at(Mailbox::Blocked)
             },
             other => ThreadState::at(other),

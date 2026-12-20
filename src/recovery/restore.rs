@@ -10,6 +10,7 @@ use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension as _};
 
 use super::archive::{Archive, Generation, Reader, read_base_header, read_segment_header};
@@ -200,7 +201,15 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     };
     let queue = has("main", "pending_changes")? && has("live", "pending_changes")?;
     let sequences = has("main", "sqlite_sequence")? && has("live", "sqlite_sequence")?;
+    let records = has("main", "records")? && has("live", "records")?;
+    let cards = has("main", "cards")? && has("live", "cards")?;
     connection.execute_batch("BEGIN")?;
+    if records {
+        reconcile_records(&connection)?;
+    }
+    if cards {
+        reconcile_cards(&connection)?;
+    }
     if queue {
         let withdrawn: BTreeSet<i64> = match has("live", "settings")? {
             true => connection
@@ -256,6 +265,76 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     }
     connection.execute_batch("COMMIT")?;
     connection.execute_batch("DETACH DATABASE live")?;
+    Ok(())
+}
+
+/// Waterway's records (`store/records.rs`) as the server has them now, from the database
+/// replaced (`live`), with the state restored to written as the next revision of each: what's
+/// there that differs. A record of a contact that's here is theirs again; one of a contact made
+/// since is a tombstone; a tombstone stays one. A record the server doesn't have (one written
+/// for another account, a tombstone kept long enough) is written anew. The server's messages
+/// still to destroy, and its threads' dates in the Trash, are kept too.
+fn reconcile_records(connection: &Connection) -> Result<()> {
+    let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    connection.execute_batch(
+        "UPDATE main.records SET revision = 0, jmap_id = NULL, updated_at = NULL, fields = NULL,
+                                 picture = NULL, changed = changed + 1
+          WHERE uid NOT IN (SELECT uid FROM live.records);
+         UPDATE main.records
+            SET revision = l.revision, jmap_id = l.jmap_id, updated_at = l.updated_at,
+                fields = l.fields, picture = l.picture, changed = records.changed + 1
+           FROM live.records AS l
+          WHERE l.uid = records.uid;
+         INSERT INTO main.records (uid, kind, contact_id, revision, jmap_id, updated_at, fields,
+                                   picture, changed, merged_into, gone_at)
+         SELECT uid, kind, NULL, revision, jmap_id, updated_at, fields, picture, 0, merged_into,
+                gone_at
+           FROM live.records
+          WHERE kind = 'tombstone' AND uid NOT IN (SELECT uid FROM main.records);
+         INSERT INTO main.records (uid, kind, contact_id, revision, jmap_id, updated_at, fields,
+                                   picture, changed, merged_into, gone_at)
+         SELECT uid, 'contact', contact_id, revision, jmap_id, updated_at, fields, picture, 1,
+                NULL, NULL
+           FROM live.records
+          WHERE kind = 'contact' AND uid NOT IN (SELECT uid FROM main.records)
+            AND contact_id IN (SELECT id FROM main.contacts)
+            AND contact_id NOT IN (SELECT contact_id FROM main.records
+                                    WHERE contact_id IS NOT NULL);
+         INSERT OR IGNORE INTO main.stale_records (jmap_id) SELECT jmap_id FROM live.stale_records;
+         INSERT OR IGNORE INTO main.trash_dates (jmap_thread_id, trashed_at)
+         SELECT jmap_thread_id, trashed_at FROM live.trash_dates;",
+    )?;
+    connection.execute(
+        "INSERT INTO main.records (uid, kind, contact_id, revision, jmap_id, updated_at, fields,
+                                   picture, changed, merged_into, gone_at)
+         SELECT uid, 'tombstone', NULL, revision, jmap_id, updated_at, fields, picture, 1, NULL,
+                ?1
+           FROM live.records
+          WHERE uid NOT IN (SELECT uid FROM main.records)",
+        [now],
+    )?;
+    Ok(())
+}
+
+/// The address book's cards as the server has them now, and where its read had got to, from
+/// the database replaced: read from the restored one's state, a card Waterway deleted since
+/// would be one deleted elsewhere, its contact sent back to New senders. Each is its contact's
+/// by its uid, the record's, in the database restored: a contact made since has none there, so
+/// its card is deleted, and one approved then and not since gets a card again.
+fn reconcile_cards(connection: &Connection) -> Result<()> {
+    connection.execute_batch(
+        "DELETE FROM main.cards;
+         INSERT INTO main.cards (id, uid, kind, ours, contact_id, emails, written)
+         SELECT l.id, l.uid, l.kind, l.ours,
+                (SELECT r.contact_id FROM main.records r
+                  WHERE r.uid = l.uid AND r.contact_id IN (SELECT id FROM main.contacts)),
+                l.emails, l.written
+           FROM live.cards l;
+         DELETE FROM main.sync_state WHERE key IN ('cards', 'card_state', 'address_book');
+         INSERT INTO main.sync_state (key, value)
+         SELECT key, value FROM live.sync_state
+          WHERE key IN ('cards', 'card_state', 'address_book');",
+    )?;
     Ok(())
 }
 

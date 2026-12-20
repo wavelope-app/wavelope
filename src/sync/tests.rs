@@ -51,6 +51,11 @@ fn seeded() -> Option<Live> {
         .status()
         .expect("script/stalwart");
     assert!(status.success(), "seeding test@example.com");
+    Some(another(server, token))
+}
+
+/// A new database that's to sync with test@example.com, as it is: another Mac's.
+fn another(server: String, token: String) -> Live {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let store = Store::open(&path).unwrap();
@@ -62,14 +67,14 @@ fn seeded() -> Option<Live> {
     let (mut engine, _heard) = Engine::new(path.clone(), account, token.clone());
     engine.store = Some(Store::open(&path).unwrap());
     let other = Client::connect(&server, &token).unwrap();
-    Some(Live {
+    Live {
         _dir: dir,
         path,
         engine,
         store,
         other,
         token,
-    })
+    }
 }
 
 impl Live {
@@ -122,6 +127,10 @@ impl Live {
         if self.store.sync_value("email_state").unwrap().is_none() {
             self.engine.initial(&client).unwrap();
         }
+        if self.store.sync_value(RECORDS_READ).unwrap().is_none() {
+            self.engine.read_records(&client).unwrap();
+        }
+        self.engine.read_cards(&client).unwrap();
         self.engine.pull(&client).unwrap();
         self.engine.fetch_headers(&client).unwrap();
         self.engine.send_changes().unwrap();
@@ -1072,7 +1081,7 @@ fn restored_in_place_the_mail_is_where_the_server_has_it_and_nothing_is_sent_twi
     assert_eq!(live.store.pending_count().unwrap(), 0);
 
     // Opened again: the mail is where the server has it, mine sent once and here once, and who's
-    // approved (only here) as it was.
+    // approved as it was, here and in the records (written again, after the server's).
     let _running = archiving(&live.path);
     live.restart();
     live.cycle();
@@ -1093,6 +1102,12 @@ fn restored_in_place_the_mail_is_where_the_server_has_it_and_nothing_is_sent_twi
     assert_eq!(live.store.pending_count().unwrap(), 0);
     assert_eq!(live.only_on_server("Before the restore")["id"], sent["id"]);
     assert_eq!(delivered_to_friend(&sent["messageId"]), 1, "sent once");
+    // Another Mac reads them as they were restored to.
+    let (server, token) = server().unwrap();
+    let mut other = another(server, token);
+    other.cycle();
+    let lukas = other.email("Hello from a stranger", "received");
+    assert!(!other.store.sender_of(lukas).unwrap().unwrap().approved);
 }
 
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
@@ -1253,6 +1268,8 @@ fn offline(
     let store = Store::open(&path).unwrap();
     let account = SyncAccount::new("http://127.0.0.1:9", "me@example.com");
     store.set_sync_account(&account).unwrap();
+    // Its records are on the server already: only the queue is sent.
+    store.records_on_the_server_already();
     let (mut engine, heard) = Engine::new(path.clone(), account, String::new());
     engine.store = Some(Store::open(&path).unwrap());
     engine.client = Some(Arc::new(Client::offline(session)));
@@ -1453,4 +1470,350 @@ fn each_messages_headers_are_kept_and_asked_for_where_theyre_missing() {
     live.pass();
     assert_eq!(headers(&live), Some(kept));
     assert_eq!(live.store.without_headers(100).unwrap(), []);
+}
+
+impl Live {
+    /// The server's records: each message's header and mailboxes, by its id.
+    fn records_on_server(&self) -> Vec<(String, String, Value)> {
+        let mailbox = self.mailbox(records::MAILBOX);
+        let queried = self.call(
+            "Email/query",
+            json!({"filter": {"inMailbox": mailbox}, "limit": 100}),
+        );
+        let got = self.call(
+            "Email/get",
+            json!({"ids": queried["ids"],
+                   "properties": ["id", "mailboxIds", "keywords", "subject",
+                                  format!("header:{}:asText", crate::store::records::HEADER)]}),
+        );
+        let header = format!("header:{}:asText", crate::store::records::HEADER);
+        let mut records: Vec<(String, String, Value)> = (got["list"].as_array().unwrap().iter())
+            .map(|email| {
+                let text = email[&header]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                (
+                    email["id"].as_str().unwrap().to_string(),
+                    text,
+                    email.clone(),
+                )
+            })
+            .collect();
+        records.sort_by(|a, b| a.1.cmp(&b.1));
+        records
+    }
+
+    fn uid_of(&self, contact: crate::store::ContactId) -> String {
+        self.store
+            .record_of(contact)
+            .unwrap()
+            .expect("a record")
+            .uid
+    }
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
+    let Some(mut a) = live() else { return };
+    let (server, token) = server().unwrap();
+    // Jana, whom the mail brought in approved (I wrote to her), is written with the next pass.
+    a.pass();
+    // This database's records: mine, Jana's and one of each kind, in a mailbox of their own
+    // that isn't subscribed, read, none of them mail.
+    let mailbox = a.mailbox(records::MAILBOX);
+    let got = a.call("Mailbox/get", json!({"ids": [mailbox]}));
+    assert_eq!(got["list"][0]["isSubscribed"], false, "{got}");
+    assert_eq!(got["list"][0]["parentId"], Value::Null);
+    let first = a.records_on_server();
+    let headers: Vec<&str> = first.iter().map(|(_, header, _)| header.as_str()).collect();
+    assert_eq!(headers.len(), 7, "{headers:?}");
+    let jana = a.store.contact_of("jana@example.sk").unwrap().unwrap();
+    assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(jana))));
+    for kind in ["signatures", "language_rules", "words", "settings", "trash"] {
+        assert!(headers.contains(&&*format!("{kind}; rev=1")), "{headers:?}");
+    }
+    let me = a.store.me().unwrap().unwrap().id;
+    assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(me))));
+    for (_, _, email) in &first {
+        assert_eq!(email["keywords"]["$seen"], true);
+        assert_eq!(email["subject"], crate::store::records::SUBJECT);
+    }
+    let not_mail = |live: &Live| {
+        (live.subjects().iter()).all(|subject| subject != crate::store::records::SUBJECT)
+    };
+    assert!(not_mail(&a));
+
+    // Approved, a signature, a thread trashed from the inbox: written as each next revision,
+    // the one before gone; the thread's messages say where it came from.
+    let lukas = a.email("Hello from a stranger", "received");
+    let sender = a.store.sender_of(lukas).unwrap().unwrap().contact_id;
+    a.store.set_sender_approved(sender, true).unwrap();
+    a.store
+        .set_signature(Language::EnglishUs, "Best,\nTest")
+        .unwrap();
+    let digest = a.email("This week in Rust: 3 new crates", "received");
+    let trashed_at = Utc::now() - chrono::Duration::days(3);
+    a.store
+        .set_thread_state(
+            a.store.thread_of(digest).unwrap().unwrap(),
+            ThreadState {
+                trash: Some(crate::store::TrashEntry {
+                    from: Some(Mailbox::Inbox),
+                    at: trashed_at,
+                }),
+                ..ThreadState::at(Mailbox::Trash)
+            },
+        )
+        .unwrap();
+    a.pass();
+    let records = a.records_on_server();
+    let headers: Vec<&str> = records
+        .iter()
+        .map(|(_, header, _)| header.as_str())
+        .collect();
+    assert_eq!(headers.len(), 8, "{headers:?}");
+    assert!(headers.contains(&"signatures; rev=2"), "{headers:?}");
+    assert!(headers.contains(&"trash; rev=2"), "{headers:?}");
+    assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(sender))));
+    let trashed = a.only_on_server("This week in Rust: 3 new crates");
+    assert_eq!(
+        trashed["keywords"]["waterway_trashed_from_inbox"], true,
+        "{trashed}"
+    );
+    assert!(has(&trashed, "mailboxIds", &a.mailbox("trash")));
+
+    // Another Mac: all of it, before its mail, and none of it mail.
+    let mut b = another(server.clone(), token.clone());
+    b.cycle();
+    assert!(not_mail(&b));
+    let lukas_b = b.email("Hello from a stranger", "received");
+    let sender_b = b.store.sender_of(lukas_b).unwrap().unwrap();
+    assert!(sender_b.approved);
+    assert_eq!(b.uid_of(sender_b.contact_id), a.uid_of(sender));
+    assert_eq!(
+        b.store.signature(Language::EnglishUs).unwrap(),
+        "Best,\nTest"
+    );
+    let digest_b = b.email("This week in Rust: 3 new crates", "received");
+    let state = b
+        .store
+        .thread_state(b.store.thread_of(digest_b).unwrap().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.mailbox, Some(Mailbox::Trash));
+    let trash = state.trash.expect("trashed, from somewhere");
+    assert_eq!(trash.from, Some(Mailbox::Inbox));
+    assert_eq!(
+        trash.at.timestamp_millis(),
+        trashed_at.timestamp_millis(),
+        "when, as the first Mac had it"
+    );
+    let me_b = b.store.me().unwrap().unwrap().id;
+    assert_eq!(b.uid_of(me_b), a.uid_of(me), "mine is the account's");
+    // Nothing written back: it's as the server has it.
+    b.pass();
+    assert_eq!(b.records_on_server(), records);
+
+    // Blocked there: here too, as the next pass brings it.
+    b.store
+        .set_sender_blocked(sender_b.contact_id, true)
+        .unwrap();
+    b.pass();
+    a.pass();
+    let here = a.store.sender_of(lukas).unwrap().unwrap();
+    assert!(here.blocked && !here.approved);
+    assert_eq!(a.place(lukas), Mailbox::Blocked);
+    let contact = format!("contact {}; rev=2", a.uid_of(sender));
+    assert!(
+        a.records_on_server()
+            .iter()
+            .any(|(_, header, _)| *header == contact)
+    );
+    assert_eq!(a.records_on_server().len(), 8, "the revision before gone");
+
+    // A record another app moves to the Inbox is moved back.
+    let (id, ..) = a.records_on_server().into_iter().next().unwrap();
+    a.update(&id, json!({"mailboxIds": {a.mailbox("inbox"): true}}));
+    a.pass();
+    let (_, _, email) = (a.records_on_server().into_iter())
+        .find(|(other, ..)| *other == id)
+        .expect("back in its mailbox");
+    assert_eq!(email["mailboxIds"].as_object().unwrap().len(), 1);
+    assert!(not_mail(&a));
+
+    // One deleted by another app is written again, the next revision.
+    let signatures = |live: &Live| {
+        (live.records_on_server().into_iter())
+            .find(|(_, header, _)| header.starts_with("signatures;"))
+    };
+    let (id, header, _) = signatures(&a).unwrap();
+    let set = a.call("Email/set", json!({"destroy": [id]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    a.pass();
+    let (again, written, _) = signatures(&a).expect("written again");
+    assert_ne!(again, id);
+    assert_eq!(header, "signatures; rev=2");
+    assert_eq!(written, "signatures; rev=3");
+}
+
+impl Live {
+    /// The address book's cards, as another app sees them: by their uid.
+    fn cards(&self) -> HashMap<String, Value> {
+        let got = self.call("ContactCard/get", json!({"ids": null}));
+        (got["list"].as_array().unwrap().iter())
+            .map(|card| (card["uid"].as_str().unwrap().to_string(), card.clone()))
+            .collect()
+    }
+
+    /// Every card deleted, as a test starts.
+    fn clear_cards(&self) {
+        let ids: Vec<Value> = self
+            .cards()
+            .values()
+            .map(|card| card["id"].clone())
+            .collect();
+        if !ids.is_empty() {
+            let set = self.call("ContactCard/set", json!({"destroy": ids}));
+            assert!(set["notDestroyed"].is_null(), "{set}");
+        }
+    }
+
+    /// A card made on the phone: its id.
+    fn phone_card(&self, uid: &str, name: &str, email: &str) -> String {
+        let books = self.call("AddressBook/get", json!({}));
+        let book = (books["list"].as_array().unwrap().iter())
+            .find(|book| book["isDefault"] == true)
+            .unwrap_or(&books["list"][0])["id"]
+            .clone();
+        let set = self.call(
+            "ContactCard/set",
+            json!({"create": {"p": {"@type": "Card", "version": "1.0", "uid": uid,
+                                    "kind": "individual", "addressBookIds": {book.as_str().unwrap(): true},
+                                    "name": {"full": name},
+                                    "emails": {"e": {"address": email}}}}}),
+        );
+        set["created"]["p"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{set}"))
+            .to_string()
+    }
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
+    use crate::store::cards::NEWS_GROUP;
+    let Some(mut a) = live() else { return };
+    a.clear_cards();
+    // Before the operator says so, nothing is read or written.
+    a.pass();
+    assert!(a.cards().is_empty());
+    a.store.set_cards_wanted(true).unwrap();
+    // A card made on the phone for the stranger, before Waterway reads the address book.
+    let lukas = a.email("Hello from a stranger", "received");
+    let lukas = a.store.sender_of(lukas).unwrap().unwrap().contact_id;
+    assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
+    let phone = a.phone_card("phone-lukas", "Lukas B.", "lukas@example.net");
+    a.pass();
+    assert!(
+        a.store.contact(lukas).unwrap().unwrap().approved,
+        "approved by the card"
+    );
+    // Approved contacts and me: a card each, their record's uid. Lukas has one: no second.
+    let cards = a.cards();
+    let me = a.store.me().unwrap().unwrap().id;
+    let jana = a.store.contact_of("jana@example.sk").unwrap().unwrap();
+    for contact in [me, jana] {
+        let uid = a.uid_of(contact);
+        assert!(cards.contains_key(&uid), "{contact}'s card: {cards:?}");
+    }
+    let janas = &cards[&a.uid_of(jana)];
+    assert_eq!(janas["name"]["full"], "Jana Nováková", "{janas}");
+    assert_eq!(janas["emails"]["e1"]["address"], "jana@example.sk");
+    assert_eq!(
+        cards.len(),
+        4,
+        "me, Jana, Lukas's from the phone, the group: {cards:?}"
+    );
+    let group = &cards[NEWS_GROUP];
+    assert_eq!(group["kind"], "group");
+    assert_eq!(group["name"]["full"], "News");
+
+    // In the news here: the group's member.
+    a.store.set_sender_news(jana, true).unwrap();
+    a.store.set_sender_news(lukas, true).unwrap();
+    a.pass();
+    let members = &a.cards()[NEWS_GROUP]["members"];
+    assert_eq!(members[a.uid_of(jana)], true, "{members}");
+    assert_eq!(members["phone-lukas"], true, "{members}");
+
+    // Her name fixed on the phone: hers here.
+    let janas_id = janas["id"].as_str().unwrap().to_string();
+    let set = a.call(
+        "ContactCard/set",
+        json!({"update": {&janas_id: {"name": {"@type": "Name", "full": "Jana N."}}}}),
+    );
+    assert!(set["notUpdated"].is_null(), "{set}");
+    a.pass();
+    assert_eq!(a.store.contact(jana).unwrap().unwrap().name, "Jana N.");
+    // Her picture here: on her card.
+    let picture = {
+        let image = image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    };
+    let contact = a.store.contact(jana).unwrap().unwrap();
+    a.store
+        .save_contact(&crate::store::ContactEdit {
+            id: Some(jana),
+            name: contact.name,
+            addresses: contact.addresses,
+            picture: crate::store::PictureEdit::Set(picture.clone()),
+            ..crate::store::ContactEdit::default()
+        })
+        .unwrap();
+    a.pass();
+    let card = &a.cards()[&a.uid_of(jana)];
+    let blob = card["media"]["photo"]["blobId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{card}"));
+    let downloaded = a
+        .other
+        .download(
+            blob,
+            "photo",
+            "image/png",
+            &std::sync::atomic::AtomicU64::new(0),
+        )
+        .unwrap();
+    assert_eq!(downloaded, picture);
+    // Read back, it's the picture she has: not written again.
+    a.pass();
+    assert_eq!(a.store.cards_to_write().unwrap().write.len(), 0);
+
+    // Lukas's card deleted on the phone (or by Fastmail's Block): a new sender again.
+    let set = a.call("ContactCard/set", json!({"destroy": [phone]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    a.pass();
+    assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
+    // Jana taken back to New senders here: Waterway's card of hers goes, and from the group.
+    a.store.set_sender_approved(jana, false).unwrap();
+    a.pass();
+    let cards = a.cards();
+    assert!(!cards.contains_key(&a.uid_of(jana)), "{cards:?}");
+    assert!(
+        cards[NEWS_GROUP]["members"]
+            .as_object()
+            .is_none_or(|members| members.is_empty())
+    );
+    // And the next read doesn't approve her again.
+    a.pass();
+    assert!(!a.store.contact(jana).unwrap().unwrap().approved);
+    a.clear_cards();
 }

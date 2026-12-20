@@ -190,6 +190,7 @@ pub fn check_account(server: &str, token: &str) -> anyhow::Result<crate::jmap::A
         username: "me@example.com".to_string(),
         can_send,
         read_only,
+        can_contacts: token == GOOD_TOKEN,
     })
 }
 

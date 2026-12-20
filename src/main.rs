@@ -134,6 +134,8 @@ enum Command {
     RestoreTo(String),
     /// `--vacuum`: vacuumed now.
     Vacuum,
+    /// `--records`: Waterway's records as the server has them (`store/records.rs`), as JSON.
+    Records,
 }
 
 impl Args {
@@ -187,11 +189,12 @@ impl Args {
                 Some("--server") => options.server = Some(path()?.to_string_lossy().into()),
                 Some("--user") => options.user = Some(path()?.to_string_lossy().into()),
                 Some("--into") => options.into = Some(path()?),
-                Some(flag @ ("--restore-points" | "--restore-to" | "--vacuum")) => {
+                Some(flag @ ("--restore-points" | "--restore-to" | "--vacuum" | "--records")) => {
                     anyhow::ensure!(options.command.is_none(), "one of {flag} and the others");
                     options.command = Some(match flag {
                         "--restore-points" => Command::RestorePoints,
                         "--vacuum" => Command::Vacuum,
+                        "--records" => Command::Records,
                         _ => Command::RestoreTo(path()?.to_string_lossy().into()),
                     });
                 }
@@ -210,7 +213,7 @@ impl Args {
                     || options.server.is_some()
                     || options.my_picture.is_some()
                     || options.my_signatures.is_some()),
-            "--restore-points, --restore-to and --vacuum take only --db (and --into)"
+            "--restore-points, --restore-to, --vacuum and --records take only --db (and --into)"
         );
         anyhow::ensure!(
             !options.empty || options.mail.is_none(),
@@ -257,6 +260,18 @@ impl Args {
         match command {
             Command::RestorePoints => recovery::restore_points(&self.database),
             Command::Vacuum => recovery::vacuum_now(&self.database),
+            Command::Records => {
+                anyhow::ensure!(
+                    self.database.exists(),
+                    "there's no database at {}",
+                    self.database.display()
+                );
+                let store = Store::open(&self.database)?;
+                let records: Vec<serde_json::Value> = (store.record_files()?.into_iter())
+                    .map(|(record, message)| serde_json::json!({"message": message, "record": record}))
+                    .collect();
+                Ok(serde_json::to_string_pretty(&records)?)
+            }
             Command::RestoreTo(time) => {
                 let at = recovery::parse_time(time)?;
                 let Some(into) = &self.into else {
