@@ -40,6 +40,16 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-20 — Interface links with no hover effect, a rule (main)
+
+- [x] Asked: "Save all to Downloads" with no underline under the mouse, and a rule in the agents' instructions: an interface link has no hover effect unless the operator asks for one. In the waterway-ui skill (Drawing and motion): nothing underlined, recolored or filled under the mouse, only the pointing hand. Taken off "Save all to Downloads" (an underline, from the mockup, `references/attachments-outline.html`, whose `.save-all:hover` went too) and "Wrote in" over a message held out of its thread (the accent), which nothing asked for. A message's own links had none already.
+- [x] Checks: formatting and both Clippy runs clean, 495 Rust tests, off screen 1849 passed. VM core, attachment and spam 244 passed (`target/e2e-vm/20261220-171930/`); looked at: the box, the mouse over its row.
+
+### 2026-12-20 — HEY's quote around the quoted message's photos is one, hidden whole (main)
+
+- [x] Asked: the reply in "Test attachment" showed its quote's start as the reply's own text. HEY ends the quote before the quoted message's photos (their names, `<IMG_4278.jpg>`, in a gallery of placeholders) and starts another after them for its signature; parts of a quote were one only with blank lines between them, so the quote was the signature alone. Now the quoted message's attachments by name (`is_file_name`) join parts as blank lines do (`quote_at_end`); a line of text between them is still an answer. The list's preview leaves the quote at the end out as it folds (`Rich::preview`, the names with it, after it as well), for mail synced from now on: a preview is kept as the message came in, so that reply's stays "Another one —Róbert Starší <IMG_4278.jpg> <IMG_4282.jpg>". `quote_at_end` on an empty `Rich` (no paragraph for its one line, what's above a forward with nothing written) is `None` now; the preview's new call found it panicking.
+- [x] Checks: formatting and both Clippy runs clean. 495 Rust tests (HEY's HTML, as it came, anonymized: shown "Another one\n\n—Me"; the same in text; a line written between two parts still an answer; the preview without the names, between and after). It failed before the fix with the attribution, "Some files" and the names shown. Off screen 1849 passed; VM core 222 passed (`target/e2e-vm/20261220-171634/`), the sample's reply folding as it did.
+
 ### 2026-12-20 — A phone's photos drawn in the text, made as wide as it is on a Retina display (main)
 
 - [x] Asked: why "Test attachment" (two iPhone photos HEY put in the text, `cid:`) showed chips, not the photos. They were 5712×4284 (24.5 megapixels), and decoding refused anything over 16 (`invalid image size` in the app's log, as they downloaded). Then: fix it, the photos made as wide as the text, for Retina displays.
