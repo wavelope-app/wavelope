@@ -679,3 +679,116 @@ fn a_vacuum_interrupted_as_it_runs_changes_nothing_and_is_due_again() {
     assert_eq!(vacuum_due(&store).unwrap(), None);
     assert_eq!(store.free_pages().unwrap().1, 0);
 }
+
+#[test]
+fn a_restore_writes_the_records_as_they_were_then_after_the_servers() {
+    use crate::address::Address;
+    use crate::rich::TextFormat;
+    use crate::store::records::RecordKind;
+    use crate::store::{ContactEdit, Incoming, Mailbox, Store};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let mail_from = |from: &str| {
+        store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Inbox,
+                seen: false,
+                from: Address::new("", from),
+                reply_to: "",
+                to: "me@example.com",
+                cc: "",
+                subject: "Hello",
+                text: "Hi.",
+                html: "",
+                format: TextFormat::default(),
+                remote_images: 0,
+                received_at: Utc::now(),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+                thread: None,
+            })
+            .unwrap();
+        store.contact_of(from).unwrap().unwrap()
+    };
+    // Each record written as the server takes it, its message named for its revision.
+    let write_all = |store: &Store| {
+        let database = store.database_id().unwrap();
+        let writes = store.records_to_write(&database, Utc::now()).unwrap();
+        for write in &writes {
+            let id = format!("{}-{}", write.row.uid, write.file.revision);
+            store.record_written(write, &id, None).unwrap();
+        }
+        writes.len()
+    };
+    let jana = mail_from("jana@example.com");
+    let ivan = mail_from("ivan@example.com");
+    store.set_sender_approved(ivan, true).unwrap();
+    write_all(&store);
+    let ivan_uid = store.record_of(ivan).unwrap().unwrap().uid;
+    let then = dir.path().join("then.sqlite");
+    Connection::open(&path)
+        .unwrap()
+        .execute("VACUUM INTO ?1", [then.to_str().unwrap()])
+        .unwrap();
+
+    // Since: Jana approved, Ivan's company, Otto a new contact, all on the server.
+    store.set_sender_approved(jana, true).unwrap();
+    store
+        .save_contact(&ContactEdit {
+            id: Some(ivan),
+            name: "Ivan".into(),
+            company: "Acme".into(),
+            addresses: vec!["ivan@example.com".into()],
+            ..ContactEdit::default()
+        })
+        .unwrap();
+    let otto = mail_from("otto@example.com");
+    store.set_sender_approved(otto, true).unwrap();
+    assert_eq!(write_all(&store), 3);
+    let jana_uid = store.record_of(jana).unwrap().unwrap().uid;
+    let otto_uid = store.record_of(otto).unwrap().unwrap().uid;
+    drop(store);
+
+    restore::reconcile(&then, &path).unwrap();
+    let restored = Store::open(&then).unwrap();
+    let database = restored.database_id().unwrap();
+    let writes = restored.records_to_write(&database, Utc::now()).unwrap();
+    let written = |uid: &str| {
+        (writes.iter())
+            .find(|write| write.row.uid == uid)
+            .unwrap_or_else(|| panic!("{uid} written"))
+    };
+    // Each the revision after the server's, replacing it.
+    let ivan_write = written(&ivan_uid);
+    assert_eq!(ivan_write.file.revision, 3);
+    assert_eq!(
+        ivan_write.row.jmap_id.as_deref(),
+        Some(&*format!("{ivan_uid}-2"))
+    );
+    assert_eq!(ivan_write.file.fields["company"], "");
+    // Jana's is hers again, as a new sender.
+    let jana_write = written(&jana_uid);
+    assert_eq!(jana_write.file.revision, 2);
+    assert_eq!(jana_write.file.kind, "contact");
+    assert_eq!(jana_write.file.fields["approved"], false);
+    assert_eq!(restored.record_of(jana).unwrap().unwrap().uid, jana_uid);
+    // Otto wasn't anyone then: a tombstone.
+    let otto_write = written(&otto_uid);
+    assert_eq!(otto_write.file.kind, "tombstone");
+    assert_eq!(otto_write.file.revision, 2);
+    assert_eq!(
+        restored.record_row(&otto_uid).unwrap().unwrap().kind,
+        RecordKind::Tombstone
+    );
+    // The rest is as the server has it.
+    assert_eq!(
+        writes.len(),
+        3,
+        "{:?}",
+        writes.iter().map(|w| &w.row.uid).collect::<Vec<_>>()
+    );
+}

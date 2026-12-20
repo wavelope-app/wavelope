@@ -496,9 +496,8 @@ impl Client {
         Ok(bytes)
     }
 
-    /// Uploads `data` of `kind`, giving its blob's id. (The tests deliver mail with it: what's
-    /// written here has no attachments yet.)
-    #[cfg(test)]
+    /// Uploads `data` of `kind`, giving its blob's id: a record's JSON and picture
+    /// (`sync/records.rs`), and the mail the tests deliver.
     pub fn upload(&self, data: &[u8], kind: &str) -> Result<String> {
         let url = fill(&self.session.upload_url, &[("accountId", &self.account)]);
         let mut response = self

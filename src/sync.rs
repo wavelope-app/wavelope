@@ -39,8 +39,8 @@ use crate::headers;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
-    Change, EmailId, Imported, JmapEmailId, Mailbox, Outgoing, Pending, Role, ServerAttachment,
-    ServerEmail, Store, SyncAccount,
+    Change, EmailId, Imported, JmapEmailId, Mailbox, Origin, Outgoing, Pending, Role,
+    ServerAttachment, ServerEmail, Store, SyncAccount,
 };
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
@@ -300,6 +300,8 @@ struct Engine {
     ours: HashMap<Mailbox, String>,
     /// All the server's mailboxes.
     mailboxes: Vec<jmap::Mailbox>,
+    /// The server's mailbox for Waterway's records, if it has one (`records.rs`).
+    records_mailbox: Option<String>,
     /// The page of the server's mail being brought in (`backfill.rs`): what of it is left.
     page: Option<backfill::Page>,
     /// How many ids such a page lists, and how many messages are brought in at once.
@@ -580,6 +582,7 @@ impl Engine {
             map: HashMap::new(),
             ours: HashMap::new(),
             mailboxes: Vec::new(),
+            records_mailbox: None,
             page: None,
             listing: backfill::PAGE,
             batch: BATCH,
@@ -744,6 +747,11 @@ impl Engine {
             self.tell(Event::Status(Status::Syncing));
             self.initial(&client)?;
         }
+        // The account's records, all of them, before any mail (`records.rs`): once, then as
+        // they change.
+        if self.store().sync_value(RECORDS_READ)?.is_none() {
+            self.read_records(&client)?;
+        }
         self.pull(&client)?;
         self.fetch_headers(&client)?;
         self.send_changes()?;
@@ -799,6 +807,9 @@ impl Engine {
         self.map = (self.ours.iter())
             .map(|(mailbox, id)| (id.clone(), *mailbox))
             .collect();
+        self.records_mailbox = (got.list.iter())
+            .find(|mailbox| mailbox.parent_id.is_none() && mailbox.name == records::MAILBOX)
+            .map(|mailbox| mailbox.id.clone());
         self.mailboxes = got.list;
         let store = self.store();
         store.in_transaction(|store| {
@@ -846,17 +857,17 @@ impl Engine {
     /// (`backfill.rs`): what changed since that state comes next (`pull`), so nothing that
     /// happens while the mail comes in is missed.
     fn initial(&mut self, client: &Client) -> Result<()> {
+        let mut total = json!({"accountId": client.account, "limit": 1, "calculateTotal": true});
+        if let Some(filter) = self.mail_filter() {
+            total["filter"] = filter;
+        }
         let mut calls = vec![
             call(
                 "Email/get",
                 json!({"accountId": client.account, "ids": []}),
                 "s",
             ),
-            call(
-                "Email/query",
-                json!({"accountId": client.account, "limit": 1, "calculateTotal": true}),
-                "q",
-            ),
+            call("Email/query", total, "q"),
         ];
         // Identities are sending's (RFC 8621 §6): a token that can't send has none to read.
         if client.can_submit() {
@@ -996,7 +1007,31 @@ impl Engine {
             }
             got.list
         };
-        let emails = (whole.into_iter())
+        // A record another app moved: back where it was.
+        for state in &states {
+            if let Some(uid) = self.store().record_by_jmap_id(&state.id)? {
+                self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid)?;
+            }
+        }
+        // Waterway's records, by their header wherever they are, are never mail.
+        let mut mail = Vec::new();
+        let mut records = Vec::new();
+        for email in whole {
+            match records::header_of(&email) {
+                Some(header) => records.push((email, header)),
+                None => mail.push(email),
+            }
+        }
+        // Tombstones first: a merge's goes before the contact it went into.
+        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
+        let mut records_changed = false;
+        for (email, header) in &records {
+            records_changed |= self.take_record(client, email, header)?;
+        }
+        if records_changed {
+            self.tell(Event::Changed);
+        }
+        let emails = (mail.into_iter())
             .map(server_email)
             .collect::<Result<Vec<_>>>()?;
         let store = self.store.as_ref().expect("opened");
@@ -1296,7 +1331,8 @@ impl Engine {
         if sent_any {
             self.tell(Event::Changed);
         }
-        sent
+        sent?;
+        self.write_records(&client)
     }
 
     /// The changes due, in batches, till none is left: `sent_any` once a batch is done.
@@ -1408,6 +1444,25 @@ impl Engine {
                     } else if was_junk {
                         keyword(entry, "$junk", false);
                         keyword(entry, "$notjunk", true);
+                    }
+                    // Where its thread was, for a database new to it (`Origin`).
+                    let state = match self.store().thread_of(pending.email)? {
+                        Some(thread) => self.store().thread_state(thread)?,
+                        None => None,
+                    };
+                    let wanted = state
+                        .filter(|state| state.mailbox == Some(*mailbox))
+                        .map(|state| Origin::keywords(&state))
+                        .unwrap_or_default();
+                    let had: Vec<String> = (entry.keywords.iter())
+                        .filter(|keyword| Origin::is_one(keyword))
+                        .cloned()
+                        .collect();
+                    for old in had.iter().filter(|old| !wanted.contains(old)) {
+                        keyword(entry, old, false);
+                    }
+                    for new in wanted.iter().filter(|new| !had.contains(new)) {
+                        keyword(entry, new, true);
                     }
                 }
                 _ => {}
@@ -1858,5 +1913,8 @@ pub fn bringing_in(store: &Store) -> Result<bool> {
 }
 
 mod backfill;
+mod records;
+use crate::store::records::RecordKind;
+use records::RECORDS_READ;
 #[cfg(test)]
 mod tests;

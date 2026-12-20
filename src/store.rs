@@ -25,6 +25,7 @@ mod drafts;
 mod held;
 mod mailbox;
 mod model;
+pub mod records;
 mod rows;
 mod schema;
 mod settings;
@@ -36,7 +37,7 @@ pub use mailbox::Mailbox;
 pub use model::*;
 pub use settings::signature_text;
 pub use sync::{
-    Imported, MailHere, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount,
+    Imported, MailHere, Origin, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount,
     remote_images,
 };
 

@@ -200,7 +200,7 @@ impl Engine {
         self.go_on()?;
         let filter = match progress.pass {
             Pass::Front => self.front_filter(),
-            Pass::All | Pass::Check => None,
+            Pass::All | Pass::Check => self.mail_filter(),
         };
         if progress.pass == Pass::Front && filter.is_none() {
             // A server with none of them.
@@ -212,7 +212,7 @@ impl Engine {
             "sort": [{"property": "receivedAt", "isAscending": false}],
             "position": progress.position,
             "limit": self.listing,
-            "calculateTotal": filter.is_none(),
+            "calculateTotal": progress.pass != Pass::Front,
         });
         if let Some(filter) = filter {
             arguments["filter"] = filter;

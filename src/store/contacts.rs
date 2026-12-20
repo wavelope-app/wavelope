@@ -440,6 +440,8 @@ impl Store {
             for (language, signature) in &edit.signatures {
                 store.set_signature(*language, signature)?;
             }
+            // Edited, they're kept on the server (`records.rs`), a new sender too.
+            store.keep_contact(id)?;
             Ok(id)
         })
     }
@@ -471,8 +473,12 @@ impl Store {
         }
         self.in_transaction(|store| {
             store.contact(*into)?.context("the contact is gone")?;
+            // Merged, they're kept on the server (`records.rs`), and each of the others' records
+            // is a tombstone merged into theirs.
+            let into_uid = store.keep_contact(*into)?;
             for &other in others {
                 store.contact(other)?.context("a contact is gone")?;
+                let other_uid = store.record_of(other)?.map(|row| row.uid);
                 // Its addresses go after the ones it has, in their order, the mail that came
                 // from them with them (it names them).
                 let after: i64 = store.connection.query_row(
@@ -503,6 +509,12 @@ impl Store {
                 store
                     .connection
                     .execute("DELETE FROM contacts WHERE id = ?1", [other])?;
+                if let Some(other_uid) = other_uid {
+                    store.connection.execute(
+                        "UPDATE records SET merged_into = ?2 WHERE uid = ?1",
+                        params![other_uid, into_uid],
+                    )?;
+                }
             }
             store.refile_contact(*into)?;
             Ok(*into)
@@ -538,7 +550,7 @@ impl Store {
     /// again (everyone who has written is one), named as its latest message has it, with the
     /// flags it had: the address goes to it, the mail that came from it with it, staying where
     /// it is. One no mail came from goes.
-    fn split_off(&self, id: ContactId, address: &str) -> Result<()> {
+    pub(super) fn split_off(&self, id: ContactId, address: &str) -> Result<()> {
         let written: Option<(AddressId, String, String)> = self
             .connection
             .prepare_cached(
@@ -590,7 +602,7 @@ impl Store {
 
     /// Gives contact `id` a face no one else has: theirs in the sequence (`Face::candidate`), or,
     /// while that's taken, the next one tried. With every one tried taken, none.
-    fn give_face(&self, id: ContactId) -> Result<()> {
+    pub(super) fn give_face(&self, id: ContactId) -> Result<()> {
         let mut taken = self.connection.prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM contacts WHERE face_background = ?1 AND face_shirt = ?2)",
         )?;

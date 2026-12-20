@@ -1,6 +1,6 @@
 ---
 name: waterway-store
-description: Change or review Waterway's SQLite schema, mail actions, thread filing, contacts, drafts, undo or pending sync changes.
+description: Change or review Waterway's SQLite schema, mail actions, thread filing, contacts, drafts, undo, pending sync changes or the records kept on the server.
 ---
 
 # Change Waterway's mail store
@@ -28,3 +28,11 @@ Start with README.md under Storage. Trace a mail action from `src/mail.rs` throu
 
 - A draft has its own thread. A reply points to its parent via `in_reply_to` and joins the parent's thread on send. Preserve Message-ID and References for sync.
 - `delete_draft` bypasses Trash. Undo via `restore_draft` reuses the ID and withdraws a queued destroy when possible. For other mail, keep `trashed_from` and `trashed_at`. Only `destroy_trash` purges it. Protect queued sends and drop undo entries for purged messages. Permanent deletion replaces pending changes with `destroy=<jmap id>` only for server mail.
+
+## Records on the server
+
+- What isn't mail (contacts worth keeping, signatures, language rules, words, two settings, the Trash's dates) is written to the server as records (`store/records.rs`, `sync/records.rs`, doc/remote-sync.md). Triggers from migration 26 bump `records.changed` for anything a record is made of. A new table or column that belongs in one needs a trigger and a field in `Store::current_record`, and applying it in `apply_record`. A Mac's own settings (theme, window) stay out.
+- `records.fields` is what the server has (last written or read). `records_to_write` writes only a record whose current fields differ from it, and `record_written` clears `changed` only if it's what was read (a change made meanwhile is written next).
+- A contact's record is kept once made: taken back to New senders, they're written as not approved, never left out, or another Mac would approve them again. A contact gone leaves a tombstone (`merged_into` for a merge) kept 90 days; one never written is dropped.
+- Applying a record must leave the database as the record says, so nothing is written back: test a second `Store` reading the first's records and having nothing to write. Records are read before the mail they bring, tombstones first.
+- A restore keeps the server's revisions and ids (`reconcile_records`) and writes the restored state after them. Keep it in step with new columns of `records`.
