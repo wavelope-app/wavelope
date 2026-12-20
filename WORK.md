@@ -33,7 +33,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
-### 2026-12-20 — Phase 7.4: a contact's addresses in an order, no primary; the suggestions' rows alike and larger (branch `phase-7.4`)
+### 2026-12-20 — Phase 7.4: a contact's addresses in an order, no primary; the suggestions' rows alike and larger (branch `phase-7.4`, merged)
 
 - [x] No primary address (c4b0eda). The database needed nothing: `contact_addresses.position` was the order already, the first the primary. "Make primary" and the "primary" by the first address on the editor and the card are gone; `Contact::primary` is `first_address`, and the comments, the merge question ("Their address goes after Jana Nováková's, …") and README.md say the first or their order.
 - [x] Reordering in the editor: each address has a handle, six dots (Lucide's grip-vertical), in the gap on its left, so the fields still line up with the name's and the company's. Dragged (gpui's drag and drop), the address goes under the mouse lifted off the sheet, its place an empty slot, and the others make room as the mouse passes their middle the way it's going (so the row that moved isn't under the mouse to swap back); let go, it stays there. `⌥↑` and `⌥↓` move the address being typed in up or down a place, as a line moves in Zed or VS Code; macOS's text system has commands for them (to a paragraph's start and end), so gpui dispatches them, which the VM confirms. The empty field at the end stays last, and the handles show only with two addresses or more. The tooltip says "Drag to reorder, or ⌥↑ and ⌥↓".
