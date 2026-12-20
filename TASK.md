@@ -346,6 +346,16 @@ In email threads, the popup contact card should only show the email address of t
 
 The app should remember it's window size and position.
 
+## Phase 7.4
+
+Remove "primary" from contacts email addresses. We should just be able to reorder them when editing a contact. They display in that order in the contacts popup in the To:, Cc:, Bcc: fields when search for a contact.
+
+The contacts popup when writing an email: Every row should be the same, i.e. picture, name, email address, including all the rows for the same contact. Increase the font size of this popup.
+
+## Phase 7.5
+
+Remove any optionals from `doc/remote-sync.md`, confirming all the decision with the operator and implement it.
+
 ## Misc ideas
 
 ### Sync all content remotely
