@@ -40,7 +40,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
-### 2026-12-20 — Phase 7.6: "you" in a memo shows my card; ⇧V unmarks (branch `phase-7.6`)
+### 2026-12-20 — Phase 7.6: "you" in a memo shows my card; ⇧V unmarks (branch `phase-7.6`, merged)
 
 - [x] "you" in a memo (fbe4167): in To, Cc and Bcc (a Bcc naming nobody too) and in a forward's memo, linked to my contact as the other names are to theirs. The mouse resting on it shows my card for the address it went to, a click my page; it's bold and turns the accent under the mouse, as a name does. This reverses 2026-12-15's "no card on "you"", at the operator's word (TASK.md).
 - [x] `⇧V` (264eeea): unmarks the row the cursor's on, on a list where `v` marks and on the contacts' index. Marking (after `v`), it stops there, and the rows of the stretch before it stay marked; on a row that isn't marked it does nothing. Logs `unmarked email N` (`unmarked contact N`). In the shortcuts panel and README.md. Decided: `⇧V` doesn't take a count, and the status bar doesn't mention it (the shortcuts panel and README.md cover it).
