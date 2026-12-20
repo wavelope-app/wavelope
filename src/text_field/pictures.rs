@@ -8,13 +8,14 @@ use std::sync::Arc;
 
 use gpui::{Bounds, Pixels, RenderImage, Size, point, px, size};
 
+use crate::images::LoadedImage;
 use crate::rich::{Picture, TINY_IMAGE};
 
 /// Where loading an image has got to.
 #[derive(Clone)]
 pub(super) enum PictureState {
     Loading,
-    Loaded(Arc<RenderImage>),
+    Loaded(LoadedImage),
     Failed,
 }
 
@@ -47,25 +48,18 @@ pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureS
             image: None,
             size: size_of(picture, None),
         },
-        Some(PictureState::Loaded(image)) => {
-            let natural = natural_size(image);
-            if is_tiny(natural) {
+        Some(PictureState::Loaded(loaded)) => {
+            if is_tiny(loaded.natural) {
                 return Shown::Hidden;
             }
             Shown::Drawn {
-                image: Some(image.clone()),
-                size: size_of(picture, Some(natural)),
+                image: Some(loaded.image.clone()),
+                size: size_of(picture, Some(loaded.natural)),
             }
         }
         Some(PictureState::Failed) | None if decoration => Shown::Hidden,
         Some(PictureState::Failed) | None => Shown::Chip,
     }
-}
-
-/// How big an image is, in its own pixels.
-pub(super) fn natural_size(image: &RenderImage) -> Size<Pixels> {
-    let natural = image.size(0);
-    size(px(natural.width.0 as f32), px(natural.height.0 as f32))
 }
 
 /// Too small either way to be a picture, even an icon (`rich::TINY_IMAGE`): a tracking pixel, or

@@ -4350,7 +4350,7 @@ impl Render for TextField {
                 let state = match images::state(request, window, cx) {
                     None => PictureState::Loading,
                     Some(Ok(image)) => {
-                        let natural = pictures::natural_size(&image);
+                        let natural = image.natural;
                         if pictures::is_tiny(natural) && self.skipped.insert(source.clone()) {
                             let width = natural.width.as_f32() as u32;
                             let height = natural.height.as_f32() as u32;

@@ -5,7 +5,9 @@
 //!
 //! An image is a gpui asset (`MailImage`): loaded once, in the background, and the view that asked
 //! for it drawn again when it's there. It stays loaded while a field shows it (`hold`, `release`),
-//! and a while after (`RECENT`), so going back to a message doesn't load its images again.
+//! and a while after (`RECENT`), so going back to a message doesn't load its images again. One
+//! wider than a message's text can show on a Retina display is made that wide as it loads
+//! (`WIDEST`): a phone's photo is 24 or 48 megapixels.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -14,10 +16,11 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use gpui::{App, Asset, Global, ImageFormat, RenderImage, SharedString, Window};
+use gpui::{App, Asset, Global, ImageFormat, Pixels, RenderImage, SharedString, Size, Window, px};
 
-use crate::debug_log;
-use image::{ImageDecoder, ImageReader, RgbaImage};
+use crate::{debug_log, email_view, layout};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 
 /// Where an image comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,7 +80,16 @@ fn decode_data_url(url: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 /// An image loaded for a message's text, or why it isn't.
-pub type Loaded = Result<Arc<RenderImage>, SharedString>;
+pub type Loaded = Result<LoadedImage, SharedString>;
+
+/// An image loaded: its pixels, no wider than `WIDEST`, and how big it is as it came.
+#[derive(Clone)]
+pub struct LoadedImage {
+    pub image: Arc<RenderImage>,
+    /// Its size as it came, upright, its pixels as the page's (as a browser has them): what it's
+    /// laid out by, and what tells a tracking pixel.
+    pub natural: Size<Pixels>,
+}
 
 /// The asset an image in a message's text is: its bytes fetched (or read) and decoded off the
 /// main thread.
@@ -103,15 +115,21 @@ async fn load_image(source: ImageRequest) -> Loaded {
     }
     .and_then(|bytes| decode(&bytes));
     match result {
-        Ok(image) => {
-            let size = image.size(0);
+        Ok(loaded) => {
+            let natural = loaded.natural;
+            let drawn = loaded.image.size(0);
+            let narrowed = if drawn.width.0 as f32 == natural.width.as_f32() {
+                String::new()
+            } else {
+                format!(", drawn from {}×{}", drawn.width.0, drawn.height.0)
+            };
             debug_log(format_args!(
-                "loaded image {}: {}×{}",
+                "loaded image {}: {}×{}{narrowed}",
                 source.describe(),
-                size.width.0,
-                size.height.0
+                natural.width.as_f32(),
+                natural.height.as_f32(),
             ));
-            Ok(image)
+            Ok(loaded)
         }
         Err(error) => {
             let error = format!("{error:#}");
@@ -182,7 +200,18 @@ fn read_limited(reader: impl Read) -> anyhow::Result<Vec<u8>> {
 }
 
 const MAX_SIDE: u32 = 8192;
-const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+/// A 48-megapixel phone camera's photo (8064×6048) and a little more.
+const MAX_PIXELS: u64 = 50 * 1024 * 1024;
+/// Decoded whole before it's made smaller: 8-bit RGBA at the most pixels, or fewer at 16 bits a
+/// channel.
+const MAX_BYTES: u64 = MAX_PIXELS * 4;
+
+/// How many of a display's pixels a point is at most on a Mac: a Retina display's 2.
+const RETINA: f32 = 2.;
+/// The most pixels across an image is drawn from: a message's text at its widest (the sheet's
+/// width less its padding, 792 points) on a Retina display. Drawn smaller (a narrower window, a
+/// display that isn't Retina, a size its HTML gives), it's scaled down as it's drawn.
+const WIDEST: u32 = ((layout::SHEET_WIDTH - 2. * email_view::SHEET_PADDING) * RETINA) as u32;
 
 fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -194,9 +223,19 @@ fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The size an image `width` × `height` is drawn from: no wider than `WIDEST`, its shape kept,
+/// at least a pixel high.
+fn narrowed(width: u32, height: u32) -> (u32, u32) {
+    if width <= WIDEST {
+        return (width, height);
+    }
+    let height = (u64::from(height) * u64::from(WIDEST) + u64::from(width) / 2) / u64::from(width);
+    (WIDEST, (height as u32).max(1))
+}
+
 /// Sheets paint frame zero. Decode only that frame and bound the expanded pixel buffer.
-fn decode(bytes: &[u8]) -> anyhow::Result<Arc<RenderImage>> {
-    let mut pixels = match format_of(bytes) {
+fn decode(bytes: &[u8]) -> anyhow::Result<LoadedImage> {
+    let (mut pixels, (width, height)) = match format_of(bytes) {
         None => anyhow::bail!("not an image"),
         Some(ImageFormat::Svg) => render_svg(bytes)?,
         Some(_) => {
@@ -204,27 +243,52 @@ fn decode(bytes: &[u8]) -> anyhow::Result<Arc<RenderImage>> {
             let mut limits = image::Limits::default();
             limits.max_image_width = Some(MAX_SIDE);
             limits.max_image_height = Some(MAX_SIDE);
-            limits.max_alloc = Some(MAX_PIXELS * 8);
+            limits.max_alloc = Some(MAX_BYTES);
             reader.limits(limits);
             let mut decoder = reader.into_decoder()?;
             let (width, height) = decoder.dimensions();
             check_size(width, height)?;
-            anyhow::ensure!(decoder.total_bytes() <= MAX_PIXELS * 8, "oversized image");
+            anyhow::ensure!(decoder.total_bytes() <= MAX_BYTES, "oversized image");
             let orientation = decoder.orientation()?;
-            let mut image = image::DynamicImage::from_decoder(decoder)?;
+            let mut image = DynamicImage::from_decoder(decoder)?;
+            // Its sides as it's shown, upright.
+            let turned = matches!(
+                orientation,
+                Orientation::Rotate90
+                    | Orientation::Rotate270
+                    | Orientation::Rotate90FlipH
+                    | Orientation::Rotate270FlipH
+            );
+            let natural = if turned {
+                (height, width)
+            } else {
+                (width, height)
+            };
+            let drawn = narrowed(natural.0, natural.1);
+            if drawn != natural {
+                // Made smaller before it's turned upright, which copies it. Each pixel the
+                // average of those it covers: a filter's resize holds the image again as floats.
+                let (width, height) = if turned { (drawn.1, drawn.0) } else { drawn };
+                image = image.thumbnail_exact(width, height);
+            }
             image.apply_orientation(orientation);
-            image.into_rgba8()
+            (image.into_rgba8(), natural)
         }
     };
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2); // gpui uses BGRA.
     }
-    Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+    Ok(LoadedImage {
+        image: Arc::new(RenderImage::new([image::Frame::new(pixels)])),
+        natural: gpui::size(px(width as f32), px(height as f32)),
+    })
 }
 
+/// An SVG drawn no wider than `WIDEST`, and its own size.
+///
 /// The default SVG resolver reads file paths. Mail must be self-contained, including
 /// nested images, which would otherwise bypass the size checks above.
-fn render_svg(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
+fn render_svg(bytes: &[u8]) -> anyhow::Result<(RgbaImage, (u32, u32))> {
     use resvg::{tiny_skia, usvg};
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
@@ -237,19 +301,23 @@ fn render_svg(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
     let size = tree.size().to_int_size();
     let (width, height) = (size.width(), size.height());
     check_size(width, height)?;
-    let mut pixmap =
-        tiny_skia::Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("invalid SVG size"))?;
+    let (drawn_width, drawn_height) = narrowed(width, height);
+    let mut pixmap = tiny_skia::Pixmap::new(drawn_width, drawn_height)
+        .ok_or_else(|| anyhow::anyhow!("invalid SVG size"))?;
     resvg::render(
         &tree,
-        tiny_skia::Transform::identity(),
+        tiny_skia::Transform::from_scale(
+            drawn_width as f32 / width as f32,
+            drawn_height as f32 / height as f32,
+        ),
         &mut pixmap.as_mut(),
     );
-    let mut image = RgbaImage::new(width, height);
+    let mut image = RgbaImage::new(drawn_width, drawn_height);
     for (out, pixel) in image.pixels_mut().zip(pixmap.pixels()) {
         let color = pixel.demultiply();
         *out = image::Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
     }
-    Ok(image)
+    Ok((image, (width, height)))
 }
 
 /// What kind of image `bytes` are, by how they start (a server's Content-Type is often wrong).
@@ -293,10 +361,10 @@ impl Global for InUse {}
 /// it's there.
 pub fn state(request: &ImageRequest, window: &mut Window, cx: &mut App) -> Option<Loaded> {
     let loaded = window.use_asset::<MailImage>(request, cx);
-    if let Some(Ok(image)) = &loaded {
+    if let Some(Ok(loaded)) = &loaded {
         let in_use = cx.default_global::<InUse>();
         if !in_use.loaded.contains_key(request) {
-            in_use.loaded.insert(request.clone(), image.clone());
+            in_use.loaded.insert(request.clone(), loaded.image.clone());
         }
     }
     loaded
@@ -378,9 +446,89 @@ mod tests {
             file.display()
         );
         assert_eq!(
-            render_svg(svg.as_bytes()).unwrap().get_pixel(0, 0).0,
+            render_svg(svg.as_bytes()).unwrap().0.get_pixel(0, 0).0,
             [0; 4]
         );
+    }
+
+    /// A JPEG `width` × `height`, its left half red and its right half blue, and its EXIF
+    /// orientation `exif` (1 upright, 6 to be turned a quarter clockwise), if any.
+    fn jpeg(width: u32, height: u32, exif: Option<u16>) -> Vec<u8> {
+        use image::ImageEncoder;
+        // A row, repeated: built pixel by pixel, unoptimized, it takes seconds.
+        let row: Vec<u8> = (0..width)
+            .flat_map(|x| {
+                if x < width / 2 {
+                    [255, 0, 0]
+                } else {
+                    [0, 0, 255]
+                }
+            })
+            .collect();
+        let pixels = image::RgbImage::from_raw(width, height, row.repeat(height as usize)).unwrap();
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 60);
+        if let Some(exif) = exif {
+            // Big-endian TIFF: one IFD with one entry, the orientation (0x0112), a SHORT.
+            let mut tiff = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01".to_vec();
+            tiff.extend_from_slice(&exif.to_be_bytes());
+            tiff.extend_from_slice(&[0; 6]);
+            encoder.set_exif_metadata(tiff).unwrap();
+        }
+        (encoder.write_image(&pixels, width, height, image::ExtendedColorType::Rgb8)).unwrap();
+        bytes
+    }
+
+    /// What's drawn (its pixels' width and height) and the size it's laid out by.
+    fn sizes(loaded: &LoadedImage) -> ((i32, i32), (f32, f32)) {
+        let drawn = loaded.image.size(0);
+        let natural = loaded.natural;
+        (
+            (drawn.width.0, drawn.height.0),
+            (natural.width.as_f32(), natural.height.as_f32()),
+        )
+    }
+
+    #[test]
+    fn a_phones_photo_is_drawn_as_wide_as_the_text_on_a_retina_display() {
+        assert_eq!(WIDEST, 1584, "792 points, twice");
+        // A 48-megapixel camera's photo is let in, and nothing much bigger.
+        assert!(check_size(8064, 6048).is_ok());
+        assert!(check_size(8192, 7000).is_err());
+        assert!(check_size(8193, 100).is_err());
+
+        // A 24-megapixel phone's photo, as it came in a message (5712×4284): made 1584 across,
+        // its shape kept; laid out by its own size.
+        let photo = decode(&jpeg(5712, 4284, None)).unwrap();
+        assert_eq!(sizes(&photo), ((1584, 1188), (5712., 4284.)));
+        // Its halves where they were (gpui's BGRA): red on the left, blue on the right.
+        let pixels = &photo.image.as_bytes(0).unwrap();
+        let at = |x: usize| &pixels[x * 4..x * 4 + 3];
+        assert!(at(10)[2] > 200 && at(10)[0] < 60, "red: {:?}", at(10));
+        assert!(
+            at(1570)[0] > 200 && at(1570)[2] < 60,
+            "blue: {:?}",
+            at(1570)
+        );
+
+        // Turned upright (as it was taken, held up), it's its height that's across.
+        let held_up = decode(&jpeg(4000, 1000, Some(6))).unwrap();
+        assert_eq!(sizes(&held_up), ((1000, 4000), (1000., 4000.)));
+        let held_up = decode(&jpeg(1000, 4000, Some(6))).unwrap();
+        assert_eq!(sizes(&held_up), ((1584, 396), (4000., 1000.)));
+
+        // One no wider than that stays as it is; a thin strip keeps a pixel.
+        let narrow = decode(&jpeg(1584, 300, None)).unwrap();
+        assert_eq!(sizes(&narrow), ((1584, 300), (1584., 300.)));
+        assert_eq!(narrowed(8000, 2), (1584, 1));
+
+        // An SVG is drawn at that width, not drawn big and made smaller.
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="3168" height="100">
+            <rect width="1584" height="100" fill="red"/></svg>"#;
+        let (pixels, natural) = render_svg(svg).unwrap();
+        assert_eq!((pixels.dimensions(), natural), ((1584, 50), (3168, 100)));
+        assert_eq!(pixels.get_pixel(780, 25).0, [255, 0, 0, 255]);
+        assert_eq!(pixels.get_pixel(800, 25).0[3], 0);
     }
 
     #[test]
