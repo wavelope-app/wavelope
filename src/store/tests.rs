@@ -1074,6 +1074,124 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
 }
 
 #[test]
+fn a_drafts_files_are_copied_here_removed_kept_through_a_discard_and_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("mail.sqlite")).unwrap();
+    let draft = Draft {
+        to: "Jana <jana@example.com>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plán".into(),
+        body: "Posielam.".into(),
+        rich: None,
+        language: Language::Slovak,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(1)).unwrap();
+    store
+        .connection
+        .execute("DELETE FROM pending_changes", [])
+        .unwrap();
+    // A file attached is copied at once, beside the database: the draft doesn't depend on it.
+    let source = dir.path().join("floor-plan.pdf");
+    std::fs::write(&source, b"%PDF plan").unwrap();
+    let plan = store.attach_file(id, &source).unwrap();
+    std::fs::remove_file(&source).unwrap();
+    let copy = plan.path.clone().unwrap();
+    assert!(copy.starts_with(store.attachments_dir()));
+    assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF plan");
+    assert_eq!(
+        (plan.name.as_str(), plan.mime_type.as_str(), plan.size),
+        ("floor-plan.pdf", "application/pdf", 9)
+    );
+    assert_eq!(plan.blob_id, None, "to upload");
+    assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
+    // A picture pasted, as data.
+    let image = store
+        .attach_data(id, "Image.png", "image/png", b"png")
+        .unwrap();
+    // A folder is refused.
+    let error = store.attach_file(id, dir.path()).unwrap_err();
+    assert_eq!(error.to_string(), "A folder can't be attached");
+    // A forward's: the same blob, no file of its own.
+    let original = Attachment {
+        id: 0,
+        email_id: EmailId(0),
+        name: "faktura.pdf".into(),
+        mime_type: "application/pdf".into(),
+        size: 84_000,
+        blob_id: Some("B9".into()),
+        path: None,
+        content_id: None,
+    };
+    let carried = store.carry_attachments(id, &[original]).unwrap();
+    assert_eq!(carried[0].blob_id.as_deref(), Some("B9"));
+    assert_eq!(carried[0].path, None);
+    let names = |store: &Store| -> Vec<String> {
+        let rows = store.attachments(id).unwrap();
+        rows.into_iter().map(|row| row.name).collect()
+    };
+    assert_eq!(
+        names(&store),
+        ["floor-plan.pdf", "Image.png", "faktura.pdf"]
+    );
+    // Removed: the row and its copy.
+    store.remove_attachment(id, image.id).unwrap();
+    assert!(!image.path.unwrap().exists());
+    assert_eq!(names(&store), ["floor-plan.pdf", "faktura.pdf"]);
+
+    // Discarded, the rows and the copies are kept for ⌘Z, which brings them back.
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert!(store.attachments(id).unwrap().is_empty());
+    assert!(copy.exists());
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(names(&store), ["floor-plan.pdf", "faktura.pdf"]);
+    // Gone for good (the app quit with its undo), the copy's cleared as the app starts.
+    let gone = store.delete_draft(id).unwrap().unwrap();
+    assert_eq!(store.sweep_attachments().unwrap(), 1);
+    assert!(!copy.exists());
+    store.restore_draft(&gone).unwrap();
+    // Nothing named is ever cleared.
+    let again = store
+        .attach_file(id, &dir.path().join("mail.sqlite"))
+        .unwrap();
+    assert_eq!(store.sweep_attachments().unwrap(), 0);
+    assert!(again.path.unwrap().exists());
+
+    // Uploaded: its blob kept, unless the file was replaced meanwhile.
+    assert!(
+        !store
+            .set_uploaded(again.id, Path::new("/elsewhere"), "B1")
+            .unwrap()
+    );
+    let path = store.attachment(again.id).unwrap().unwrap().path.unwrap();
+    assert!(store.set_uploaded(again.id, &path, "B1").unwrap());
+    store.forget_blob(again.id).unwrap();
+    assert_eq!(store.attachment(again.id).unwrap().unwrap().blob_id, None);
+
+    // Sent, they're the sent message's; no longer a draft, nothing more is attached.
+    store.send_draft(id, "Ja", at(5)).unwrap();
+    assert_eq!(store.attachments(id).unwrap().len(), 3);
+    let error = store
+        .attach_data(id, "late.txt", "text/plain", b"x")
+        .unwrap_err();
+    assert_eq!(error.to_string(), "it isn't in Drafts any more");
+}
+
+#[test]
+fn a_files_type_goes_by_its_name() {
+    assert_eq!(super::attaching::mime_type_of("IMG_1234.JPG"), "image/jpeg");
+    assert_eq!(
+        super::attaching::mime_type_of("zmluva.pdf"),
+        "application/pdf"
+    );
+    assert_eq!(
+        super::attaching::mime_type_of("README"),
+        "application/octet-stream"
+    );
+}
+
+#[test]
 fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
     let store = Store::open_in_memory().unwrap();
     store

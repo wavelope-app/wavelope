@@ -48,6 +48,7 @@ use gpui::{
 };
 
 mod band;
+mod files;
 
 use crate::LogErr;
 use crate::address::{self, Address};
@@ -70,7 +71,7 @@ use crate::rich::Rich;
 use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Contact, Draft, Email, EmailId, Role, Sender, Store};
+use crate::store::{Attachment, Contact, Draft, Email, EmailId, Role, Sender, Store};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
@@ -141,7 +142,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", PickSuggestion, context),
         KeyBinding::new("escape", DismissSuggestions, context),
     ]);
+    files::bind_keys(cx);
 }
+
+#[cfg(feature = "ui-tests")]
+pub use files::PanelFiles;
 
 /// Contacts suggested under an address field, for what's being typed there.
 struct Suggesting {
@@ -281,6 +286,9 @@ struct Start {
     language_fixed: bool,
     /// Where the cursor goes.
     focus: Field,
+    /// Its files: a draft's rows, or a forward's to carry (`carrying`) as it's first saved.
+    files: Vec<Attachment>,
+    carrying: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -410,6 +418,8 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
             },
             language_fixed: false,
             focus: Field::To,
+            files: Vec::new(),
+            carrying: false,
         },
         ComposeKind::Reply(id) => {
             let email = original(id)?;
@@ -436,10 +446,13 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                 },
                 language_fixed: false,
                 focus: Field::Body,
+                files: Vec::new(),
+                carrying: false,
             }
         }
         ComposeKind::Forward(id) => {
             let email = original(id)?;
+            let forwarded = format::forward_body(&email);
             Start {
                 draft_id: None,
                 draft: Draft {
@@ -448,12 +461,14 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                     bcc: String::new(),
                     subject: format::forward_subject(&email.subject),
                     body: String::new(),
-                    rich: Some(format::forward_body(&email).to_json()),
+                    rich: Some(forwarded.to_json()),
                     language: default,
                     in_reply_to: None,
                 },
                 language_fixed: false,
                 focus: Field::To,
+                files: files::carried(&email, &forwarded),
+                carrying: true,
             }
         }
         ComposeKind::Draft(id) => {
@@ -472,6 +487,8 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
                 },
                 language_fixed: true,
                 focus: Field::Body,
+                files: email.attachments,
+                carrying: false,
             }
         }
     })
@@ -571,6 +588,19 @@ pub struct ComposeView {
     closed_menu: Option<(BandMenu, gpui::Point<Pixels>)>,
     /// The band stuck to the page's bottom, as last logged.
     band_stuck: Rc<Cell<bool>>,
+    /// The message's files (`files.rs`): the draft's rows, or a forward's, still the original's
+    /// (`carrying`), kept as the draft's as it's first saved.
+    files: Vec<Attachment>,
+    carrying: bool,
+    /// The box, with the keys on a row of it (`file_row`).
+    files_focus: FocusHandle,
+    file_row: usize,
+    /// Files dragged over the sheet: how many.
+    dropping: Option<usize>,
+    /// What attaching, removing or opening a file said, under the rows.
+    files_notice: Option<SharedString>,
+    /// Draws the box again while its files wait to upload.
+    _uploads: Option<Task<()>>,
     _save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -702,8 +732,10 @@ impl ComposeView {
                     TextFieldEvent::ExitDown => {
                         if let Some(below) = this.step_shown(field, true, cx) {
                             this.focus_field(below, false, window, cx)
-                        } else if field == Field::Body {
+                        } else if field == Field::Body && this.under_signature.is_some() {
                             this.focus_under_signature(window, cx);
+                        } else if field == Field::Body {
+                            this.focus_files(window, cx);
                         }
                     }
                     TextFieldEvent::ExitUp => {
@@ -778,10 +810,18 @@ impl ComposeView {
             band_menu: None,
             closed_menu: None,
             band_stuck: Rc::default(),
+            files: start.files,
+            carrying: start.carrying,
+            files_focus: cx.focus_handle(),
+            file_row: 0,
+            dropping: None,
+            files_notice: None,
+            _uploads: None,
             _save_task: None,
             _subscriptions: subscriptions,
         };
         this.show_placeholder(cx);
+        this.watch_uploads(cx);
         if let Some(forwarded) = forwarded {
             this.show_under_signature(&forwarded, window, cx);
         }
@@ -1500,6 +1540,11 @@ impl ComposeView {
         recipients
     }
 
+    /// Nothing written, and no file: not kept.
+    fn is_empty(&self, draft: &Draft) -> bool {
+        Self::is_blank(draft) && !self.has_files()
+    }
+
     fn is_blank(draft: &Draft) -> bool {
         draft.to.is_empty()
             && draft.cc.is_empty()
@@ -1575,7 +1620,7 @@ impl ComposeView {
         }
         let draft = self.draft(cx);
         if self.saved.as_ref() == Some(&draft)
-            || (self.draft_id.is_none() && (Self::is_blank(&draft) || !self.touched))
+            || (self.draft_id.is_none() && (self.is_empty(&draft) || !self.touched))
         {
             return Ok(());
         }
@@ -1588,6 +1633,7 @@ impl ComposeView {
         }
         self.draft_id = Some(id);
         self.saved = Some(draft);
+        self.carry_files(id, cx);
         self.error = None;
         mail::draft_changed(cx);
         Ok(())
@@ -1601,7 +1647,7 @@ impl ComposeView {
             return Ok(());
         }
         let draft = self.draft(cx);
-        if Self::is_blank(&draft) {
+        if self.is_empty(&draft) {
             if let Some(id) = self.draft_id {
                 cx.global::<Store>()
                     .delete_draft(id)
@@ -1706,6 +1752,14 @@ impl ComposeView {
             return;
         }
         let draft = self.draft(cx);
+        // A file the server won't take, or that's gone from here before it was uploaded.
+        self.reload_files(cx);
+        if let Some(why) = self.files_refusal(cx) {
+            log::info!("refused sending: its attachments");
+            self.error = Some(why.into());
+            cx.notify();
+            return;
+        }
         if let Err(error) = address::validate_recipients(&draft.to, &draft.cc, &draft.bcc) {
             self.error = Some(error.into());
             cx.notify();
@@ -1970,7 +2024,7 @@ impl ComposeView {
     /// The sheet: the addresses and the subject, the text, the signature under it, a reply's
     /// quote under that (or the button that shows it), and the band at its foot.
     fn render_sheet(
-        &self,
+        &mut self,
         theme: &Theme,
         suggesting: Option<Field>,
         shaken: Option<(Field, f32)>,
@@ -1993,6 +2047,9 @@ impl ComposeView {
             .bg(theme.sheet)
             .shadow(theme::sheet_shadow(theme))
             .cursor_text()
+            // Files dropped on it are attached; dragged over it, the box shows where they'll go.
+            .on_drop(cx.listener(Self::drop_files))
+            .on_drag_move(cx.listener(|this, event, _, cx| this.drag_files(event, cx)))
             // A click on the sheet away from the fields goes to the end of the text.
             .on_mouse_down(
                 MouseButton::Left,
@@ -2071,6 +2128,7 @@ impl ComposeView {
                     .line_height(px(BODY_LINE_HEIGHT))
                     .child(field.clone())
             }))
+            .children(self.render_files(theme, window, cx))
             .child(self.render_band(theme, window, cx))
             .into_any_element()
     }
@@ -2117,6 +2175,9 @@ impl ComposeView {
             cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
                 TextFieldEvent::Changed => this.edited(cx),
                 TextFieldEvent::ExitUp => this.focus_field(Field::Body, true, window, cx),
+                TextFieldEvent::ExitDown => {
+                    this.focus_files(window, cx);
+                }
                 _ => {}
             });
         self.under_signature = Some((field, subscription));
@@ -2272,6 +2333,8 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::pill_right))
             .on_action(cx.listener(Self::pill_escape))
             .on_action(cx.listener(Self::pill_undo))
+            .on_action(cx.listener(Self::attach_files))
+            .on_action(cx.listener(Self::paste_files))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             // Escape closes the band's menu first.
             .on_action(

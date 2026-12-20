@@ -119,10 +119,15 @@ Opening, saving and scanning files is [attachment-security.md](attachment-securi
 - Off screen: the box while writing, a file attached (the panel can't open there: a test hook adds paths), a drop (`ExternalPaths`), removing from the keyboard, a forward of the sample's newsletter with its images drawn.
 - In the VM: `⇧⌘A` and the real panel, a drop from Finder, `⌘V` after copying a file in Finder.
 
-## Open questions
+## Decided
 
-- An image pasted or dropped while writing: a file in the box (as proposed for now), or an image in the text, as Apple Mail does? In the text needs images in an editable field and inline parts for what's written, not only forwarded.
-- Removing: should ⌘Z bring a removed file back, or is attaching it again enough?
-- With no account yet the limits are unknown: refuse nothing until they are, or assume a common one (25 MB)?
-- A file too large for the server: refuse it, or offer a link instead (Fastmail's file storage, if its API allows)?
-- Should a forward ask whether to carry its attachments, or always carry them, a remove away (as proposed)?
+The operator's picks in `references/compose-attachments.html` and after it:
+
+- The box while writing: Rows, a remove on each (the reading box's rows, a × at each row's right, always there).
+- An image pasted or dropped while writing: a file in the box (`Image.png`), not an image in the text.
+- Removing is for good: ⌘Z doesn't bring a file back; attaching it again does.
+- With no account yet, or before the sync has read them, the limits are unknown: nothing's refused until they're known. Then a file over them is refused as it's attached, one attached before turns red, and Send is refused until it's removed.
+- A file too large for the server is refused; no link is offered instead.
+- A forward always carries its files, a remove away; it doesn't ask.
+
+Left for later: a forward's inline images drawn in its text while it's written. They're chips there still: an editable field would have to treat a drawn image as one character (the cursor stepping over it, ⌫ taking it whole, a click beside it), which it doesn't.

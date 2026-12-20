@@ -140,24 +140,24 @@ const SETTLE_FRAMES: u8 = 4;
 /// line `BOX_INSET` in from the sheet's sides (halfway, where the gold dot is), the forward's text
 /// where the message's is; the room over the first box and between boxes; its corners; inside
 /// it, over its first line.
-const BOX_INSET: f32 = 22.;
-const BOX_LINE: f32 = 1.;
-const BOX_ABOVE: f32 = 36.;
+pub(crate) const BOX_INSET: f32 = 22.;
+pub(crate) const BOX_LINE: f32 = 1.;
+pub(crate) const BOX_ABOVE: f32 = 36.;
 const BOX_BETWEEN: f32 = 28.;
 const BOX_RADIUS: f32 = 10.;
-const BOX_TOP: f32 = 26.;
+pub(crate) const BOX_TOP: f32 = 26.;
 /// "Forwarded" on the box's top line, parting it, its icon over the text's edge.
-const LABEL_HEIGHT: f32 = 20.;
-const LABEL_PADDING: f32 = 8.;
+pub(crate) const LABEL_HEIGHT: f32 = 20.;
+pub(crate) const LABEL_PADDING: f32 = 8.;
 /// A box in a forward's (its attachments'): its line this far in from the forward's, and from
 /// its bottom.
 const NESTED_INSET: f32 = 12.;
 /// An attachment's row: over and under its text; the download at its right, square, its glyph,
 /// and how far out it goes so the glyph's edge is the text's.
-const ROW_PADDING: f32 = 9.;
-const ROW_BUTTON: f32 = 32.;
-const ROW_GLYPH: f32 = 18.;
-const ROW_BUTTON_OUT: f32 = (ROW_BUTTON - ROW_GLYPH) / 2.;
+pub(crate) const ROW_PADDING: f32 = 9.;
+pub(crate) const ROW_BUTTON: f32 = 32.;
+pub(crate) const ROW_GLYPH: f32 = 18.;
+pub(crate) const ROW_BUTTON_OUT: f32 = (ROW_BUTTON - ROW_GLYPH) / 2.;
 /// An attachment's row, for its download to come up under the mouse (`group_hover`).
 const ATTACHMENT_ROW: &str = "attachment row";
 
@@ -2646,7 +2646,7 @@ impl EmailView {
 
 /// A box's hairline, round what's in it (`references/forwarded-outline.html`, Bead): drawn
 /// before what's on it, as a div's own border is drawn over its children.
-fn box_line(theme: &Theme) -> gpui::Div {
+pub(crate) fn box_line(theme: &Theme) -> gpui::Div {
     div()
         .absolute()
         .top_0()
@@ -2659,7 +2659,7 @@ fn box_line(theme: &Theme) -> gpui::Div {
 
 /// What a box is, on its top line at the left, parting it: its icon and `words`, in the
 /// forward's ink, the icon over the text's edge (`inside` in from the box's).
-fn box_label(
+pub(crate) fn box_label(
     path: &'static str,
     words: impl Into<SharedString>,
     inside: f32,
