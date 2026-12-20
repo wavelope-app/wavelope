@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: attachments in an outline, as a forward is</title>
+<!--
+  A message's attachments are listed under its text today (email_view.rs's `render_attachments`):
+  "1 attachment" with a paperclip, in grey, then a row for each file with an edge of its own
+  (`separator`, rounded 9), its icon, name, size and state, and "Download and open" (or "Open")
+  in the accent at its right. A forward is set apart in a hairline box let out into the sheet's
+  padding, "Forwarded" on its top line (references/forwarded-outline.html, Bead, as built). These
+  are ways to give the attachments the same box, Now first, to compare:
+
+  1. Now: as built, no box.
+  2. Rows: the box, "2 attachments" on its line; a row a file, no edge of its own, hairlines
+     between them, as the memo's under it.
+  3. Manifest: the box, the files laid out as a memo is, a column of kinds (PDF, ZIP), the names,
+     the sizes at the right.
+  4. Tiles: the box, a tile a file, three across, a downloaded picture showing itself.
+  5. Chips: the box, a pill a file, as many on a line as fit.
+
+  With them, in the header:
+  - Case: one file (the accountant's invoice), several in a thread (Maria's moodboard, its files
+    in each state: downloaded, downloading, not downloaded, a name too long for its line), with
+    a forward (Jana passes on the invoice that reached her), one that couldn't be opened.
+  - With a forward: the attachments' box inside the forward's, at its end (where the files are
+    today, 12 in, as a forward in a forward), or after it, a box of its own at the same width.
+  - Label: "N attachments" in the forward's ink, as "Forwarded" is, or in grey, as today.
+  - Actions: "Download and open" always shown, or only on the file the mouse is over.
+  J and K move the gold dot from message to message (case 2): neither a forward nor the
+  attachments' box is a stop; the dot stays beside the message's own first row.
+
+  What's real: theme.rs's colours (light, and Warm graphite), as oklch; the sizes as points (CSS
+  px): the sheet 880 with its padding 44 and 34, body 20/31, memo.rs's 16/23 rows (x1.05,
+  UI_SCALE), margin.rs's picture 52, the gold dot 8 in the middle of the left padding; the box as
+  Bead is built: its line 22 in from the sheet's sides, 26 inside over its first row, 36 under
+  the text, 28 between boxes, rounded 10, its label 13 semibold on its line with a 15 icon over
+  the text's edge, `forward_line` and `forward_ink`. The rows of Now are render_attachments'.
+  New here: everything inside the box, and the file kinds' icons (Lucide's file-text,
+  file-archive, file-image: not in assets/icons yet). What's picked is kept in localStorage and
+  in the link (#way=rows&case=several&theme=dark&place=inside&label=ink&actions=hover).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.4; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 13px 9px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 16px; }
+  .item .name { flex: 1; font-size: 14.5px; line-height: 20px; font-weight: 600; }
+  .item p { margin: 2px 0 0 24px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 2px 0; }
+  #caption code { font-size: 12px; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar-top { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar-top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 92px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 19px; height: 19px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab-top { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab-top.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .icons { position: absolute; right: 14px; top: 0; bottom: 0; display: flex; align-items: center; gap: 12px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; padding: 20px 0 140px; }
+  .subject { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); text-wrap: balance; }
+
+  /* A message: who wrote it in the margin, its sheet (margin.rs, layout.rs) */
+  .sw { position: relative; margin-bottom: 16px; cursor: default; }
+  .who { position: absolute; z-index: 2; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22.05px; font-weight: 600; color: var(--heading); }
+  .who.cur b { color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+
+  .sheet {
+    position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--shadow);
+    font-size: 20px; line-height: 31px; color: var(--text);
+  }
+  .sheet p { margin: 0 0 16px; }
+  .sheet p:last-child { margin-bottom: 0; }
+  .sheet .sig { color: var(--secondary); white-space: pre-line; }
+  /* The current message: the gold dot in the middle of the sheet's left padding, level with its
+     first row (placed after layout). Never on a forward, nor on the attachments. */
+  .dot-at { position: absolute; z-index: 5; left: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+
+  /* Pictures: a contact's (a stand-in: a head and shoulders on a colour), or the silhouette */
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; background: var(--picture); color: var(--placeholder); display: grid; place-items: center; }
+  .face > svg { width: 58%; height: 58%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+
+  /* The memo (memo.rs) */
+  .memo { margin: -10px 0 24px; padding-bottom: 17px; position: relative; font-size: 16.8px; line-height: 24.15px; }
+  .memo::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
+  }
+  .memo .rows { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px; align-items: baseline; }
+  .memo .k { display: flex; flex-direction: column; font-size: 14.7px; color: var(--secondary); white-space: nowrap; }
+  .memo .k .ghost { height: 0; overflow: hidden; visibility: hidden; }
+  .memo .v { min-width: 0; }
+  .memo .v .addr { color: var(--secondary); margin-left: 6px; }
+  .you { font-weight: 700; }
+
+  /* ---- The box, as a forward's is built (Bead): its line 22 in from the sheet's sides, the
+     text 22 inside it on the message's column; 36 under the text, 28 between boxes; a box in a
+     box 12 in, ending 12 above the outer one's line. ---- */
+  .box { position: relative; border: 1px solid var(--fwd-line); border-radius: 10px; margin: 36px -22px 0; padding: 26px 21px 21px; }
+  .box + .box { margin-top: 28px; }
+  .box .box { margin: 32px -10px -9px; }
+  .box > .memo { margin-top: -10px; }
+  .legend { position: absolute; z-index: 1; top: -10.5px; left: 13px; padding: 0 8px; background: var(--sheet); line-height: 0; }
+  .lbl { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--lbl); white-space: nowrap; }
+  .lbl svg { flex: none; width: 15px; height: 15px; }
+  .lbl.fwd { color: var(--fwd-ink); }
+
+  /* ---- 1. Now: render_attachments, as built ---- */
+  .now { margin-top: 28px; display: flex; flex-direction: column; gap: 8px; }
+  .now .title { display: flex; align-items: center; gap: 6px; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--secondary); }
+  .now .title svg { width: 14px; height: 14px; color: var(--icon); }
+  .att { position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--separator); border-radius: 9px; background: var(--sheet); cursor: pointer; overflow: hidden; }
+  .att:hover { background: var(--hover); }
+  .att > svg { flex: none; width: 20px; height: 20px; color: var(--icon); }
+  .att .t { flex: 1; min-width: 0; }
+  .n { font-size: 14.7px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { font-size: 12.6px; line-height: 17px; color: var(--secondary); white-space: nowrap; }
+  .go { flex: none; font-size: 13.65px; color: var(--accent); white-space: nowrap; }
+  .notice { font-size: 13.65px; line-height: 20px; color: var(--danger); }
+
+  /* Actions on hover only: the file the mouse is over says what a click does. */
+  .hover-actions .rw .go, .hover-actions .mf .go, .hover-actions .tl .go, .hover-actions .ch .go { visibility: hidden; }
+  .hover-actions .rw:hover .go, .hover-actions .mf:hover .go, .hover-actions .tl:hover .go, .hover-actions .ch:hover .go { visibility: visible; }
+
+  /* Downloading: a hairline of the accent along the file's foot, as far as it's come. */
+  .prog { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p); background: var(--accent); border-radius: 1px; }
+
+  /* ---- 2. Rows: a row a file, no edge of its own, a fading hairline between them ---- */
+  .rws { display: flex; flex-direction: column; }
+  .rw { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 -12px; padding: 9px 12px; border-radius: 8px; cursor: pointer; }
+  .rw:hover { background: var(--hover); }
+  .rw > svg { flex: none; width: 20px; height: 20px; color: var(--icon); }
+  .rw .t { flex: 1; min-width: 0; }
+  .rw + .rw::before {
+    content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
+  }
+  .rw:hover::before, .rw:hover + .rw::before { opacity: 0; }
+  .rw .prog { left: 12px; width: calc((100% - 24px) * var(--f)); }
+  .rws + .notice, .mfs + .notice, .tls + .notice, .chs + .notice { margin-top: 12px; }
+
+  /* ---- 3. Manifest: as a memo, a column of kinds, the names, the sizes at the right ---- */
+  .mfs { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; margin: -10px 0 0; font-size: 16.8px; line-height: 24.15px; }
+  .mf { display: contents; cursor: pointer; }
+  .mf > * { padding: 2.5px 0; }
+  .mf .k { font-size: 14.7px; color: var(--secondary); white-space: nowrap; align-self: baseline; }
+  .mf .v { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .mf .v .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mf .v .go { font-size: 14.7px; }
+  .mf .sz { position: relative; font-size: 14.7px; color: var(--secondary); text-align: right; white-space: nowrap; }
+  .mf .sz.done::before { content: "✓ "; color: var(--icon); }
+  .mf .sz.dl { color: var(--accent); }
+  .mf:hover .nm { text-decoration: underline; text-decoration-color: var(--separator); text-underline-offset: 4px; }
+
+  /* ---- 4. Tiles: three across, a downloaded picture showing itself ---- */
+  .tls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .tl { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--separator); border-radius: 9px; cursor: pointer; overflow: hidden; }
+  .tl:hover { background: var(--hover); }
+  .tl .thumb { height: 92px; margin: -12px -12px 0; border-bottom: 1px solid var(--separator); background: var(--thumb); }
+  .tl .kind { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; background: var(--hover); color: var(--icon); }
+  .tl:hover .kind { background: var(--sheet); }
+  .tl .kind svg { width: 22px; height: 22px; }
+  .tl .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tl .foot { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: auto; }
+
+  /* ---- 5. Chips: a pill a file, as many on a line as fit ---- */
+  .chs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ch { position: relative; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 11px; border: 1px solid var(--separator); border-radius: 999px; cursor: pointer; overflow: hidden; }
+  .ch:hover { background: var(--hover); }
+  .ch > svg { flex: none; width: 17px; height: 17px; color: var(--icon); }
+  .ch .n { max-width: 280px; }
+  .ch .s { flex: none; }
+  .ch .go { margin-left: 2px; }
+  .ch .prog { left: 14px; width: calc((100% - 28px) * var(--f)); }
+
+  /* ---- The drawers (root/drawers.rs), along the bottom ---- */
+  .mist {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--background) 62%);
+  }
+  .drawers { position: absolute; z-index: 7; left: 0; right: 12px; bottom: 11px; height: 34px; }
+  .dr {
+    position: absolute; top: 0; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px 0 18px; border-radius: 999px;
+    white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text);
+    background: var(--drawer-field); box-shadow: 0 1px 2px var(--pill-shadow);
+  }
+  .dr.open { background: var(--tab-pill); color: var(--text); box-shadow: 0 1px 3px var(--pill-shadow), 0 0 0 0.5px var(--pill-shadow); }
+  .dr.ic { padding: 0 9px 0 13px; }
+  .dr.ic > svg { width: 19px; height: 19px; color: var(--icon); }
+  .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; }
+  .dr .cnt.yellow { background: var(--sort-front); color: var(--sort-on); }
+  .dr .cnt.red { background: var(--later-front); color: var(--later-on); }
+  .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Attachments in an outline</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group" id="place-group"><span class="label">With a forward:</span><span class="segmented" id="place"><button data-v="inside">Inside its box</button><button data-v="after">After it</button></span></span>
+  <span class="group" id="label-group"><span class="label">Label:</span><span class="segmented" id="label"><button data-v="ink">Forward's ink</button><button data-v="grey">Grey</button></span></span>
+  <span class="group" id="actions-group"><span class="label">Actions:</span><span class="segmented" id="actions"><button data-v="always">Always</button><button data-v="hover">On hover</button></span></span>
+  <span class="hint">
+    <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>4</kbd> cases <i>·</i>
+    <kbd>J</kbd><kbd>K</kbd> the current message <i>·</i> <kbd>T</kbd> light, dark <i>·</i> <kbd>F</kbd> with a forward <i>·</i> <kbd>L</kbd> label <i>·</i> <kbd>A</kbd> actions
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="cases" id="cases"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<script>
+// MARK: Icons (Lucide; file and paperclip as assets/icons has them)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  paperclip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
+  pdf: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  zip: '<path d="M10 12v-1"/><path d="M10 18v-2"/><path d="M10 7V6"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M15.5 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"/><circle cx="10" cy="20" r="2"/>',
+  image: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><circle cx="10" cy="12" r="2"/><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and Warm graphite
+
+const shadow = (color, alpha) => [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]]
+  .map(([a, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px oklch(${color} / ${(a * alpha).toFixed(4)})`).join(', ');
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)',
+    icon: 'oklch(0.560 0.012 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)',
+    hover: 'oklch(0.945 0.012 88)', danger: 'oklch(0.560 0.190 25)',
+    picture: 'oklch(0.923 0.012 88)', accent: 'oklch(0.580 0.160 250)', 'selection-dot': 'oklch(0.760 0.150 82)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-on': 'oklch(0.360 0.080 75)',
+    'later-front': 'oklch(0.635 0.195 27)', 'later-on': 'oklch(0.990 0.010 25)',
+    shadow: shadow('0.300 0.040 88', 0.11),
+    'fwd-line': 'oklch(0.850 0.014 88)', 'fwd-ink': 'oklch(0.520 0.070 80)',
+    // A stand-in for a downloaded picture's thumbnail: dusk over a river.
+    thumb: 'linear-gradient(180deg in oklab, oklch(0.78 0.08 60), oklch(0.66 0.10 20) 55%, oklch(0.42 0.06 250) 56%, oklch(0.32 0.05 250))',
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)',
+    icon: 'oklch(0.680 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)',
+    hover: 'oklch(0.265 0.006 70)', danger: 'oklch(0.720 0.165 25)',
+    picture: 'oklch(0.320 0.007 70)', accent: 'oklch(0.720 0.130 240)', 'selection-dot': 'oklch(0.820 0.140 86)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'pill-shadow': 'oklch(0 0 0 / 0.40)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-on': 'oklch(0.240 0.045 80)',
+    'later-front': 'oklch(0.580 0.140 27)', 'later-on': 'oklch(0.950 0.012 25)',
+    shadow: shadow('0 0 0', 0.45),
+    'fwd-line': 'oklch(0.405 0.008 70)', 'fwd-ink': 'oklch(0.780 0.075 85)',
+    thumb: 'linear-gradient(180deg in oklab, oklch(0.62 0.07 60), oklch(0.52 0.09 20) 55%, oklch(0.32 0.05 250) 56%, oklch(0.24 0.04 250))',
+  },
+};
+
+// MARK: People (stand-in pictures; none for those who aren't contacts)
+
+const PEOPLE = {
+  me: { name: 'Me', p1: 'oklch(0.78 0.08 200)', p2: 'oklch(0.62 0.10 230)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.38 0.06 250)' },
+  maria: { name: 'Maria Chen', p1: 'oklch(0.74 0.10 290)', p2: 'oklch(0.58 0.12 280)', skin: 'oklch(0.88 0.04 65)', shirt: 'oklch(0.36 0.05 120)' },
+  tom: { name: 'Tom Baker', p1: 'oklch(0.80 0.09 150)', p2: 'oklch(0.60 0.11 170)', skin: 'oklch(0.80 0.06 55)', shirt: 'oklch(0.40 0.08 30)' },
+  jana: { name: 'Jana Nováková', p1: 'oklch(0.82 0.09 70)', p2: 'oklch(0.66 0.13 45)', skin: 'oklch(0.87 0.04 60)', shirt: 'oklch(0.42 0.10 15)' },
+  office: { name: 'Účtovníctvo Kováč', addr: 'faktury@kovac-uctovnictvo.sk', stranger: true },
+};
+
+const face = (who, size = 52) => {
+  const p = PEOPLE[who];
+  const style = p.stranger ? `--s:${size}px` :
+    `--s:${size}px;--p1:${p.p1};--p2:${p.p2};--skin:${p.skin};--shirt:${p.shirt}`;
+  return `<span class="face ${p.stranger ? '' : 'photo'}" style="${style}">${svg('user')}</span>`;
+};
+const named = who => who === 'me' ? '<span class="you">you</span>' : PEOPLE[who].name;
+const youFirst = list => [...list].sort((a, b) => (b === 'me') - (a === 'me'));
+
+// MARK: The cases
+
+// A file: its name, kind (its icon; the manifest's label), size, and state: not downloaded,
+// downloading (how far), downloaded.
+const INVOICE = { name: 'faktura-2026-11.pdf', kind: 'pdf', size: '84 KB', state: 'none' };
+const INVOICE_TEXT = [['p', 'Dobrý deň,'], ['p', 'v prílohe Vám posielame faktúru za november so splatnosťou 14 dní.'], ['sig', 'S pozdravom,\nÚčtovníctvo Kováč']];
+
+const CASES = {
+  one: {
+    label: 'One file', subject: 'Faktúra 2026/11',
+    thread: [{ who: 'office', when: 'Today', to: ['me'], body: INVOICE_TEXT, files: [INVOICE] }],
+  },
+  several: {
+    label: 'Several, in a thread', subject: 'Moodboard for the new site',
+    thread: [
+      { who: 'me', when: 'Yesterday', to: ['maria'], body: [['p', 'Hi Maria,'], ['p', 'Could you send me the moodboard and the logo’s variants before Friday’s call?'], ['sig', 'Best regards,\nMe']] },
+      { who: 'maria', when: '2 hours ago', to: ['me'], cc: ['tom'], body: [['p', 'Hi,'], ['p', 'Here they are. The wave is on its own as an SVG, for the divider Tom suggested, and the hero photo is the retouched one.'], ['p', 'Maria']],
+        files: [
+          { name: 'moodboard-v3.pdf', kind: 'pdf', size: '4.2 MB', state: 'done' },
+          { name: 'logo-variants.zip', kind: 'zip', size: '12.8 MB', state: 'dl', p: 42 },
+          { name: 'wave-divider.svg', kind: 'image', size: '18 KB', state: 'none' },
+          { name: 'Hero photo, the Danube embankment at dusk (retouched, full resolution).jpg', kind: 'image', size: '6.1 MB', state: 'done', thumb: true },
+        ] },
+    ],
+  },
+  forward: {
+    label: 'With a forward', subject: 'Faktúra 2026/11',
+    thread: [{ who: 'jana', when: 'Today', to: ['me'], body: [['p', 'This came to me, but it’s yours: they mixed up our addresses.'], ['p', 'Jana']],
+      forward: { who: 'office', sent: 'Monday, 14 December 2026 at 08:00', to: ['jana'], body: INVOICE_TEXT }, files: [INVOICE] }],
+  },
+  failed: {
+    label: 'Couldn’t open', subject: 'Faktúra 2026/11',
+    thread: [{ who: 'office', when: 'Today', to: ['me'], body: INVOICE_TEXT,
+      files: [INVOICE, { name: 'zmluva-2027.pdf', kind: 'pdf', size: '212 KB', state: 'none' }],
+      notice: 'Couldn’t open faktura-2026-11.pdf: the server can’t be reached.' }],
+  },
+};
+
+// MARK: The ways
+
+const WAYS = [
+  { key: 'now', name: 'Now', boxed: false,
+    blurb: 'As built: “1 attachment” in grey, a row a file with an edge of its own, under the text.',
+    caption: '<b>Now.</b> As <code>render_attachments</code> draws it: 28 under the text, “N attachments” with a paperclip in grey, 13 semibold, then a row for each file, 8 apart, each with an edge of its own (<code>separator</code>, rounded 9, 9 and 12 inside): its icon, its name (14 medium) over its size and state (12), “Download and open” (or “Open”) in the accent at its right. With a forward, at the end of the last forward’s box. To compare.' },
+  { key: 'rows', name: 'Rows', boxed: true,
+    blurb: 'The forward’s box, “2 attachments” on its line; a row a file with no edge, hairlines between them.',
+    caption: '<b>Rows.</b> The forward’s box (Bead, as built): its line 22 in from the sheet’s sides, the label on its top line with its icon over the text’s edge, 36 under the text. Inside, Now’s rows without their edges: the box is the edge. A fading hairline between them, as under a memo; the mouse over one fills it with <code>hover</code> (rounded 8, out 12 either side, so its text doesn’t move) and the hairlines round it give way. Downloading, a 2-point line of the accent along its foot, as far as it’s come.' },
+  { key: 'manifest', name: 'Manifest', boxed: true,
+    blurb: 'The box, the files set out as a memo is: a column of kinds, the names, the sizes at the right.',
+    caption: '<b>Manifest.</b> The box, its files laid out as the forward’s memo is over it: a column of kinds in grey (PDF, ZIP, SVG, JPG, as wide as the widest, 14), the names in the memo’s 16, their sizes at the right in grey, 5 between rows, pulled up 10 as a memo is. Downloaded, a tick before the size; downloading, how far, in the accent. No icons: the kind is the label. The mouse over a name underlines it faintly. The densest: a file a line, 29 a row.' },
+  { key: 'tiles', name: 'Tiles', boxed: true,
+    blurb: 'The box, a tile a file, three across; a downloaded picture shows itself.',
+    caption: '<b>Tiles.</b> The box, its files three across (240 wide each, 12 apart), each a tile with an edge (<code>separator</code>, rounded 9): its kind’s icon on a <code>hover</code> square, or, a picture that’s downloaded, the picture itself across its top; the name in two lines at most, then the size and state, the action under them (a tile is too narrow for “Download and open” beside them). The roomiest, and the only one that shows what a picture is; four files take two rows.' },
+  { key: 'chips', name: 'Chips', boxed: true,
+    blurb: 'The box, a pill a file, as many on a line as fit: icon, name, size.',
+    caption: '<b>Chips.</b> The box, each file a pill (36 high, rounded all the way, an edge in <code>separator</code>): its icon, its name (up to 280, then an ellipsis), its size; the state and action after it where they’re shown. As many on a line as fit, wrapping. The most compact for a few small files; the state is the weakest here, a word after the size.' },
+];
+
+// MARK: State
+
+const DEFAULTS = { way: 'rows', theme: 'light', place: 'inside', label: 'ink', actions: 'always', case: 'several', cur: -1 };
+const KEY = 'waterway-attachments-outline';
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) state[k] = decodeURIComponent(v);
+}
+const CHOICES = { way: WAYS.map(w => w.key), theme: ['light', 'dark'], place: ['inside', 'after'], label: ['ink', 'grey'], actions: ['always', 'hover'], case: Object.keys(CASES) };
+for (const [k, list] of Object.entries(CHOICES)) if (!list.includes(state[k])) state[k] = DEFAULTS[k];
+const save = () => {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  history.replaceState(null, '', '#' + ['way', 'case', 'theme', 'place', 'label', 'actions', 'cur'].map(k => `${k}=${state[k]}`).join('&'));
+};
+
+// MARK: Pieces
+
+function body(parts) {
+  return parts.map(([kind, v]) => kind === 'sig' ? `<p class="sig">--\n${v}</p>` : `<p>${v}</p>`).join('');
+}
+
+const rows = (list, widest) => list.map(([k, v], n) =>
+  `<span class="k">${k}${n === 0 ? `<span class="ghost">${widest}</span>` : ''}</span><span class="v">${v}</span>`).join('');
+
+function memo(m) {
+  const list = [['To', youFirst(m.to).map(named).join(', ')]];
+  if (m.cc && m.cc.length) list.push(['Cc', youFirst(m.cc).map(named).join(', ')]);
+  return `<div class="memo own-memo"><div class="rows">${rows(list, 'Bcc')}</div></div>`;
+}
+
+function fwdMemo(f) {
+  const p = PEOPLE[f.who];
+  const list = [['From', `${p.name}${p.stranger ? `<span class="addr">${p.addr}</span>` : ''}`], ['Sent', f.sent],
+    ['To', youFirst(f.to).map(named).join(', ')]];
+  return `<div class="memo"><div class="rows">${rows(list, 'Subject')}</div></div>`;
+}
+
+const count = n => n === 1 ? '1 attachment' : `${n} attachments`;
+const stateWord = f => f.state === 'done' ? 'Downloaded' : f.state === 'dl' ? `Downloading… ${f.p}%` : 'Not downloaded';
+const action = f => f.state === 'done' ? 'Open' : f.state === 'dl' ? '' : 'Download and open';
+const go = f => action(f) ? `<span class="go">${action(f)}</span>` : '';
+const prog = f => f.state === 'dl' ? `<span class="prog" style="--p:${f.p}%;--f:${f.p / 100}"></span>` : '';
+const KIND = { pdf: 'PDF', zip: 'ZIP', image: null };
+const kindLabel = f => KIND[f.kind] || f.name.split('.').pop().toUpperCase();
+const notice = m => m.notice ? `<div class="notice">${m.notice}</div>` : '';
+
+// What each way puts inside the box (Now: no box).
+const INSIDE = {
+  rows: list => `<div class="rws">${list.map(f => `<div class="rw">${svg(f.kind, 1.8)}
+      <div class="t"><div class="n">${f.name}</div><div class="s">${f.size} · ${stateWord(f)}</div></div>${go(f)}${prog(f)}</div>`).join('')}</div>`,
+  manifest: list => `<div class="mfs">${list.map(f => `<div class="mf">
+      <span class="k">${kindLabel(f)}</span>
+      <span class="v"><span class="nm">${f.name}</span>${go(f)}</span>
+      <span class="sz ${f.state}">${f.state === 'dl' ? `${f.p}% of ${f.size}` : f.size}</span></div>`).join('')}</div>`,
+  tiles: list => `<div class="tls">${list.map(f => `<div class="tl">
+      ${f.thumb && f.state === 'done' ? '<div class="thumb"></div>' : `<div class="kind">${svg(f.kind, 1.8)}</div>`}
+      <div class="n">${f.name}</div>
+      <div class="foot"><span class="s">${f.size} · ${stateWord(f)}</span>${go(f)}</div>${prog(f)}</div>`).join('')}</div>`,
+  chips: list => `<div class="chs">${list.map(f => `<div class="ch">${svg(f.kind, 1.8)}
+      <span class="n">${f.name}</span><span class="s">${f.size}${f.state === 'none' ? '' : ` · ${stateWord(f)}`}</span>${go(f)}${prog(f)}</div>`).join('')}</div>`,
+};
+
+function attachments(m) {
+  if (!m.files) return '';
+  if (state.way === 'now') {
+    return `<div class="now"><div class="title">${svg('paperclip')}${count(m.files.length)}</div>
+      ${m.files.map(f => `<div class="att">${svg('file', 1.8)}<div class="t"><div class="n">${f.name}</div><div class="s">${f.size} · ${stateWord(f)}</div></div>${go(f)}${prog(f)}</div>`).join('')}
+      ${notice(m)}</div>`;
+  }
+  const ink = state.label === 'ink' ? 'fwd' : '';
+  return `<div class="box att-box"><span class="legend"><span class="lbl ${ink}">${svg('paperclip', 2.2)}${count(m.files.length)}</span></span>
+    ${INSIDE[state.way](m.files)}${notice(m)}</div>`;
+}
+
+function who(person, when, current) {
+  return `<div class="who ${current ? 'cur' : ''}">${face(person)}<b>${PEOPLE[person].name}</b><span>${when}</span></div>`;
+}
+
+// MARK: The thread
+
+function message(m, i, current) {
+  const mine = m.who === 'me';
+  let sheet = memo(m) + body(m.body);
+  if (m.forward) {
+    // The forward's box, as built; the attachments at its end (Now, and Inside), or after it.
+    const inside = state.way === 'now' || state.place === 'inside';
+    const label = `<span class="legend"><span class="lbl fwd">${svg('forward', 2.2)}Forwarded</span></span>`;
+    sheet += `<div class="box">${label}${fwdMemo(m.forward)}${body(m.forward.body)}${inside ? attachments(m) : ''}</div>`;
+    if (!inside) sheet += attachments(m);
+  } else {
+    sheet += attachments(m);
+  }
+  return `<div class="sw ${mine ? 'mine' : ''}" data-stop="${i}">${who(m.who, m.when, current)}<div class="sheet">${sheet}</div></div>`;
+}
+
+function render() {
+  const c = CASES[state.case];
+  // The stops j and k make: the messages, and nothing in them.
+  let cur = Number(state.cur);
+  if (!(cur >= 0 && cur < c.thread.length)) cur = c.thread.length - 1;
+  state.cur = cur;
+  return c.thread.map((m, i) => message(m, i, i === cur)).join('');
+}
+
+// MARK: The window
+
+function windowHtml() {
+  const c = CASES[state.case];
+  const [w, h] = [1280, 1050];
+  const bar = `<div class="lights"><i></i><i></i><i></i></div>
+     <span class="back">${svg('chevronLeft')}Inbox</span>
+     <div class="tabs"><span class="tab-top open">Inbox</span><span class="tab-top">Writings</span><span class="tab-top">News</span><span class="tab-top">Contacts</span></div>
+     <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>`;
+  const drawers = `<div class="mist"></div><div class="drawers">
+      <span class="dr" style="left:404px">Archive <kbd>A</kbd></span>
+      <span class="dr open" style="left:521px">Sort through <span class="cnt yellow">10</span><kbd>S</kbd></span>
+      <span class="dr" style="left:709px">Get back to <span class="cnt red">1</span><kbd>D</kbd></span>
+      <span class="dr ic" style="right:156px">${svg('ban')}<kbd>E</kbd></span>
+      <span class="dr ic" style="right:78px">${svg('shield')}<kbd>X</kbd></span>
+      <span class="dr ic" style="right:0">${svg('trash')}<kbd>T</kbd></span></div>`;
+  return { w, h, html: `<div class="win ${state.actions === 'hover' ? 'hover-actions' : ''}" style="width:${w}px;height:${h}px">
+    <div class="bar-top">${bar}</div>
+    <div class="page"><div class="scroll"><div class="col" style="width:880px">
+      <h1 class="subject">${c.subject}</h1>${render()}</div></div>${drawers}</div></div>` };
+}
+
+// MARK: After layout: the gold dot, beside the current message's first row; only in a thread
+// (with one message there's nowhere for j and k to go)
+
+const ROW = 24.15;
+
+function afterLayout(win) {
+  const scale = win.getBoundingClientRect().width / win.offsetWidth;
+  const thread = CASES[state.case].thread;
+  if (thread.length < 2) return;
+  const current = win.querySelector(`.sw[data-stop="${state.cur}"]`);
+  const sheet = current.querySelector(':scope > .sheet');
+  const row = sheet.querySelector('.own-memo .rows');
+  const top = (row.getBoundingClientRect().top - sheet.getBoundingClientRect().top) / scale;
+  const dot = document.createElement('span');
+  dot.className = 'dot-at';
+  dot.style.top = `${top + ROW / 2 - 4}px`;
+  sheet.appendChild(dot);
+}
+
+function apply() {
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const { w, h, html } = windowHtml();
+  const fit = document.getElementById('fit');
+  fit.innerHTML = html;
+  const win = fit.firstElementChild;
+  for (const [k, v] of Object.entries(t)) win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--lbl', t.secondary);
+  const scale = Math.min(1, fit.clientWidth / w);
+  win.style.transform = `scale(${scale})`;
+  fit.style.height = `${h * scale}px`;
+  afterLayout(win);
+  // The attachments a little above the middle of the page.
+  const scroll = win.querySelector('.scroll');
+  const files = win.querySelector('.sw:last-child .att-box, .sw:last-child .now');
+  if (files) {
+    const top = (files.getBoundingClientRect().top - scroll.getBoundingClientRect().top) / scale;
+    scroll.scrollTop = Math.max(0, scroll.scrollTop + top - 420);
+  }
+
+  const way = WAYS.find(x => x.key === state.way);
+  for (const id of ['theme', 'place', 'label', 'actions'])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('place-group').classList.toggle('off', !way.boxed || state.case !== 'forward');
+  document.getElementById('label-group').classList.toggle('off', !way.boxed);
+  document.getElementById('actions-group').classList.toggle('off', !way.boxed);
+  document.getElementById('nav').innerHTML = `<p class="intro">A message’s attachments <b>in a hairline box</b>, as a forward is (Bead, as built): its label on the box’s line. Four ways inside it, and Now to compare.</p>` +
+    WAYS.map((x, n) => `<button class="item ${x.key === state.way ? 'on' : ''}" data-way="${x.key}">
+      <div class="top"><span class="num">${n + 1}</span><span class="name">${x.name}</span></div><p>${x.blurb}</p></button>`).join('');
+  document.getElementById('cases').innerHTML = `<span class="label">Case:</span><span class="segmented" id="case">${Object.entries(CASES).map(([k, c], n) =>
+    `<button data-v="${k}" class="${k === state.case ? 'on' : ''}">${n + 1} ${c.label}</button>`).join('')}</span>`;
+  document.getElementById('caption').innerHTML = way.caption + NOTES;
+  save();
+}
+
+const NOTES = `<ul>
+  <li><b>The box</b> is the forward’s, as built (Bead): its line (<code>forward_line</code>) 22 in from the sheet’s sides, the files on the text’s column 22 inside it, rounded 10, 36 under the text (28 under a forward’s box), 26 inside over the first file, and the sheet’s 44 under it. Its label, on the line with its icon over the text’s edge: “1 attachment”, “4 attachments”, in the forward’s ink as “Forwarded” is, or in grey as today (Label).</li>
+  <li><b>With a forward</b> (case 3): Inside, the attachments’ box at the end of the forward’s, 12 in from its line, as a forward in a forward is: the files came with it. After, a box of its own under the forward’s, at the same width, 28 apart: the files are the message’s, whoever wrote them.</li>
+  <li><b>The gold dot</b> (case 2, J and K) is beside the current message’s first row, in the sheet’s padding; the attachments’ box is no stop, as a forward isn’t: the mouse over a file makes its message the current one, and a click opens the file. With one message in a thread there’s no dot.</li>
+  <li><b>States</b> (case 2): downloaded (Open), downloading (no action; a line along its foot in the accent, as far as it’s come), not downloaded (Download and open); a name too long for its line ends in an ellipsis (two lines on a tile). A file that couldn’t be opened (case 4) says so under the files, in <code>danger</code>, inside the box.</li>
+  <li><b>Actions</b> (A): Always, as today, or only on the file the mouse is over, the state then saying what a click will do.</li>
+</ul>`;
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const group = b.parentElement.id;
+  if (group in DEFAULTS) { state[group] = b.dataset.v; apply(); }
+});
+document.getElementById('cases').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) { state.case = b.dataset.v; state.cur = -1; apply(); }
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-way]');
+  if (b) { state.way = b.dataset.way; apply(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const ways = WAYS.map(w => w.key), cases = Object.keys(CASES);
+  const k = e.key.toLowerCase();
+  if (k === 'arrowright' || k === 'arrowleft') {
+    const n = ways.indexOf(state.way) + (k === 'arrowright' ? 1 : -1);
+    state.way = ways[(n + ways.length) % ways.length];
+  } else if (/^[1-4]$/.test(k)) { state.case = cases[Number(k) - 1]; state.cur = -1; }
+  else if (k === 'j' || k === 'k') {
+    const n = CASES[state.case].thread.length;
+    state.cur = Math.max(0, Math.min(n - 1, Number(state.cur) + (k === 'j' ? 1 : -1)));
+  } else if (k === 't') state.theme = state.theme === 'light' ? 'dark' : 'light';
+  else if (k === 'f') state.place = state.place === 'inside' ? 'after' : 'inside';
+  else if (k === 'l') state.label = state.label === 'ink' ? 'grey' : 'ink';
+  else if (k === 'a') state.actions = state.actions === 'always' ? 'hover' : 'always';
+  else return;
+  e.preventDefault();
+  apply();
+});
+// A click on a sheet makes its message the current one (a file on it too).
+document.getElementById('fit').addEventListener('click', e => {
+  const stop = e.target.closest('.sw');
+  if (!stop) return;
+  const n = Number(stop.dataset.stop);
+  if (n !== Number(state.cur)) { state.cur = n; apply(); }
+});
+addEventListener('resize', apply);
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`)).observe(document.querySelector('header'));
+document.fonts.ready.then(apply);
+apply();
+</script>
+</body>
+</html>
