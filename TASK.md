@@ -356,6 +356,12 @@ The contacts popup when writing an email: Every row should be the same, i.e. pic
 
 Remove any optionals from `doc/remote-sync.md`, confirming all the decision with the operator and implement it. Integrate changes from Phase 7.4 in the doc.
 
+## Phase 7.4
+
+Import email from HEY archive. It should properly create the Waterway entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
+
+First analyze the content in `references/mail`, create the import script and launch a preview with all the email imported in that preview, ensuring the preview doesn't connect to the real servers like the installed app does.
+
 ## Misc ideas
 
 ### Sync all content remotely

@@ -154,7 +154,10 @@ struct Suggesting {
 }
 
 /// A contact's picture in the suggestions, across.
-const SUGGESTION_PICTURE: f32 = 24.;
+pub const SUGGESTION_PICTURE: f32 = 28.;
+/// The suggestions' text: as large as what's typed in the field they're under.
+const SUGGESTION_SIZE: f32 = 16.;
+const SUGGESTION_LINE_HEIGHT: f32 = 22.;
 
 /// Me, writing `what` ("Reply", "New message"), for the margin beside the sheet: my name and my
 /// picture (`Contact::me`).
@@ -1249,7 +1252,7 @@ impl ComposeView {
             "suggested for \"{query}\": {}",
             shown.join(", ")
         ));
-        // An address typed whole is the one highlighted, whoever's primary comes first.
+        // An address typed whole is the one highlighted, whatever comes before it.
         let selected = items
             .iter()
             .position(|item| item.address.eq_ignore_ascii_case(query))
@@ -1297,9 +1300,9 @@ impl ComposeView {
         }
     }
 
-    /// The suggestions, under the field they're for: each contact's picture and name by their
-    /// primary address, their other addresses that match under it. The one Return picks is
-    /// highlighted; the mouse highlights the one under it.
+    /// The suggestions, under the field they're for: a row for each address, all alike, the
+    /// contact's picture, their name and the address (a contact's in their order). The one Return
+    /// picks is highlighted; the mouse highlights the one under it.
     fn render_suggestions(&self, suggesting: &Suggesting, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx).clone();
         let rows = suggesting.items.iter().enumerate().map(|(index, item)| {
@@ -1310,38 +1313,54 @@ impl ComposeView {
                 (theme.text, theme.secondary_text)
             };
             let picture = avatars::of(item.contact, cx);
-            // Beside their name, `<address>`, as a name and its address go together.
-            let bracketed = item.primary && !item.name.is_empty();
-            let address = div().text_color(faint).child(if bracketed {
-                format!("<{}>", item.address)
-            } else {
-                item.address.to_string()
-            });
+            // Beside their name, `<address>`, as a name and its address go together; with no
+            // name, the address alone, as their name.
+            let named = !item.name.is_empty();
+            let address = div()
+                .min_w_0()
+                .when(named, |address| address.text_color(faint))
+                .child(match named {
+                    true => format!("<{}>", item.address),
+                    false => item.address.to_string(),
+                });
             div()
                 .id(("suggestion", index))
                 .relative()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(10.))
                 .px(px(8.))
-                .py(px(4.))
-                .rounded(px(6.))
+                .py(px(5.))
+                .rounded(px(7.))
                 .cursor_pointer()
                 .text_color(text)
                 .when(selected, |row| row.bg(theme.accent))
-                .when(item.primary, |row| {
-                    row.child(margin::picture_of(SUGGESTION_PICTURE, picture, &theme))
-                        .when(!item.name.is_empty(), |row| {
-                            row.child(
-                                div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(item.name.clone()),
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .child(margin::picture_of(SUGGESTION_PICTURE, picture, &theme))
+                        .child(
+                            canvas(
+                                move |bounds, _, _| {
+                                    let what = format!("suggestion {index} picture");
+                                    layout::log_position(what, bounds.center())
+                                },
+                                |_, _, _, _| {},
                             )
-                        })
-                })
-                // Another address of theirs: under the primary, past its picture.
-                .when(!item.primary, |row| {
-                    row.pl(px(8. + SUGGESTION_PICTURE + 8.))
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        ),
+                )
+                .when(named, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(item.name.clone()),
+                    )
                 })
                 .child(address)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -1373,7 +1392,9 @@ impl ComposeView {
                 )
         });
         theme::menu_panel(cx)
-            .min_w(px(320.))
+            .min_w(px(380.))
+            .text_size(ui_px(SUGGESTION_SIZE))
+            .line_height(ui_px(SUGGESTION_LINE_HEIGHT))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_suggestions(cx)))
             .children(rows)
             .into_any_element()

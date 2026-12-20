@@ -62,9 +62,9 @@ impl Store {
     }
 
     /// The language rule that gives mail to `contact` its language (`languages::rule_for`): the
-    /// one for their primary address. None: none does, the default.
+    /// one for their first address. None: none does, the default.
     pub fn contact_language(&self, contact: &Contact) -> Result<Option<Rule>> {
-        Ok(languages::rule_for(contact.primary(), &self.language_rules()?).cloned())
+        Ok(languages::rule_for(contact.first_address(), &self.language_rules()?).cloned())
     }
 
     /// Mail to any of `addresses` (a contact's) starts in `language`: each address's own rule
@@ -115,14 +115,14 @@ impl Store {
         Ok(())
     }
 
-    /// Who mail is sent as: me (`Contact::me`), by my name and my primary address. (Phase 6
+    /// Who mail is sent as: me (`Contact::me`), by my name and my first address. (Phase 6
     /// takes it from the server's identities.)
     pub fn identity(&self) -> Result<Address> {
         let me = self.me()?.context("there's no contact for me")?;
-        Ok(Address::new(me.name.trim(), me.primary()))
+        Ok(Address::new(me.name.trim(), me.first_address()))
     }
 
-    /// Sends mail as `identity` (a mail file's: `mail_file.rs`): my name, and my primary address,
+    /// Sends mail as `identity` (a mail file's: `mail_file.rs`): my name, and my first address,
     /// in place of the one I had (one mail came from stays a contact of its own). Not someone
     /// else's address.
     pub fn set_identity(&self, identity: &Address) -> Result<()> {

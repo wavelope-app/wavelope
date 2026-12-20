@@ -1,8 +1,9 @@
 //! Contacts suggested as recipients are written, in To, Cc and Bcc: known ones only (not a new
-//! sender, the lookalike of a known one, nor a blocked one), a contact's primary address first
-//! and their other addresses that match under it; ↓ and ↑ through them, Return, Tab (going on to
-//! the next field) or a click picking one, Escape closing them, ⌘Z taking a pick back; an
-//! address typed whole picked as it is.
+//! sender, the lookalike of a known one, nor a blocked one), each address of theirs that matches
+//! on a row of its own, all alike (their picture, name and the address), in the order the
+//! contact has them; ↓ and ↑ through them, Return, Tab (going on to the next field) or a click
+//! picking one, Escape closing them, ⌘Z taking a pick back; an address typed whole picked as it
+//! is.
 
 use std::time::Duration;
 
@@ -23,18 +24,27 @@ pub fn run(ui: &mut Ui) -> Checked {
     )
     .unwrap();
 
-    ui.step("In To, a known contact is suggested as their name is typed: the primary first");
+    ui.step(
+        "In To, a known contact is suggested as their name is typed: each of their addresses, \
+         in their order, a row alike for each",
+    );
     ui.key_logs("cmd-n", "⌘N starts a new message", "opened compose (New)")?;
     ui.wait(ms(500));
     ui.type_text("jan");
     let suggested =
         ui.log_since("suggested for \"jan\": jana.novakova@zoznam.sk, jana@praca.example");
-    ui.check(
-        "jan: Jana's addresses, her primary first, the other under it",
-        suggested,
-    )?;
+    ui.check("jan: Jana's addresses, in her order", suggested)?;
     ui.wait(ms(300));
     ui.shot("suggested");
+    let size = crate::compose::SUGGESTION_PICTURE;
+    for index in 0..2 {
+        let what = format!("suggestion {index} picture");
+        let face = ui.at(&what).is_some_and(|at| ui.is_face(at, size));
+        ui.check(&format!("row {index}: her face before her name"), face)?;
+    }
+    let (first, second) = (ui.at("suggestion 0"), ui.at("suggestion 1"));
+    let alike = matches!((first, second), (Some(a), Some(b)) if a.0 == b.0 && b.1 > a.1);
+    ui.check("the two rows alike, one under the other", alike)?;
     ui.key_logs("down", "↓ goes down them", "key down: compose::SuggestNext")?;
     ui.key_logs("up", "↑ back up", "key up: compose::SuggestPrevious")?;
     ui.key_logs(
@@ -45,7 +55,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("praca");
     let other = ui.log_since("suggested for \"praca\": jana@praca.example");
     ui.check(
-        "her other address alone: the primary's in the field already",
+        "her other address alone: the first's in the field already",
         other,
     )?;
     ui.key_logs(
@@ -97,13 +107,11 @@ pub fn run(ui: &mut Ui) -> Checked {
         "picked suggestion peter@horvath.sk",
     )?;
 
-    ui.step("Bcc: Jana's other address typed whole is the one picked, not her primary");
+    ui.step("Bcc: Jana's other address typed whole is the one picked, not her first");
     ui.key_logs("alt-cmd-b", "⌥⌘B shows Bcc", "showed the bcc row")?;
     ui.type_text("jana@praca.example");
-    let both = ui.log_since(
-        "suggested for \"jana@praca.example\": jana.novakova@zoznam.sk, jana@praca.example",
-    );
-    ui.check("both of hers suggested, the primary first", both)?;
+    let one = ui.log_since("suggested for \"jana@praca.example\": jana@praca.example");
+    ui.check("that one of hers suggested, alone", one)?;
     ui.key_logs(
         "tab",
         "Tab picks the one typed",
@@ -119,5 +127,24 @@ pub fn run(ui: &mut Ui) -> Checked {
         kept.as_str(),
         "Jana Nováková <jana.novakova@zoznam.sk>, Maria Chen <maria@acme-design.com>|\
          Peter Horváth <peter@horvath.sk>|Jana Nováková <jana@praca.example>",
+    )?;
+
+    ui.step("Her addresses in another order (as the editor saves them): suggested in that one");
+    db.execute(
+        &format!("update contact_addresses set position = 1 - position where contact_id = {jana}"),
+        [],
     )
+    .unwrap();
+    ui.key_logs("cmd-n", "⌘N starts another", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("jan");
+    let suggested =
+        ui.log_since("suggested for \"jan\": jana@praca.example, jana.novakova@zoznam.sk");
+    ui.check("jan: her work address first now", suggested)?;
+    ui.key_logs(
+        "enter",
+        "Return picks the first",
+        "picked suggestion jana@praca.example",
+    )?;
+    Ok(())
 }

@@ -167,7 +167,10 @@ mod tests {
         give_me(&store, &path).unwrap();
         let me = store.me().unwrap().unwrap();
         assert!(me.has_picture);
-        assert_eq!((me.name.as_str(), me.primary()), ("Me", "me@example.com"));
+        assert_eq!(
+            (me.name.as_str(), me.first_address()),
+            ("Me", "me@example.com")
+        );
         let picture = store.contact_picture(me.id).unwrap().unwrap();
         let picture = image::load_from_memory(&picture).unwrap();
         let side = contact_picture::SIDE;

@@ -1,5 +1,5 @@
 //! Contacts: everyone who has written (each a contact as their first message comes), and anyone
-//! added by hand. A contact has a name and one address or more, its primary first, and what was a
+//! added by hand. A contact has a name and one address or more, in their order, and what was a
 //! sender's: approved, in the news, blocked. An address is a row of `contact_addresses`, one
 //! contact's; a message that came in names the one it came from (`emails.from_address_id`), so its
 //! sender is that address's contact (`schema.rs`, 16). A new sender whose mail I marked spam
@@ -24,7 +24,7 @@ use crate::faces::Face;
 /// unreachable while there are fewer contacts than faces.
 const FACE_ATTEMPTS: u64 = 4096;
 
-/// A contact (`contact_row`), as `c`, with its addresses (the primary first), but not its picture
+/// A contact (`contact_row`), as `c`, with its addresses (in their order), but not its picture
 /// (`Store::contact_picture`), which can be large.
 static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
     "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.spam, c.first_seen_at,
@@ -150,7 +150,7 @@ impl Store {
             .optional()?)
     }
 
-    /// My addresses, the primary first (`Contact::me`): mail to any of them is to me.
+    /// My addresses, in their order (`Contact::me`): mail to any of them is to me.
     pub fn my_addresses(&self) -> Result<Vec<String>> {
         Ok(self.me()?.map(|me| me.addresses).unwrap_or_default())
     }
@@ -358,7 +358,7 @@ impl Store {
     }
 
     /// Saves a contact as edited, or a new one (known: approved). Its addresses are tidied
-    /// (`contacts::clean_addresses`: an error says what's wrong with them), the first its primary.
+    /// (`contacts::clean_addresses`: an error says what's wrong with them), kept in their order.
     /// An address is one contact's: another's is refused, and nothing saved (merging makes two
     /// contacts one: `merge_contacts`). One taken off, that has written, is a contact of its own
     /// again, as this one was. A language picked, mail to each of their addresses starts in it
@@ -446,7 +446,7 @@ impl Store {
 
     /// Merges contacts `ids` into the first of them, which keeps its name, company, picture and
     /// flags (where it has no name, company or picture, the first of the others' that has one)
-    /// and its primary address. Me among them, it's me they're merged into, wherever I am: their
+    /// and its addresses, first. Me among them, it's me they're merged into, wherever I am: their
     /// addresses are mine then. The others' addresses are its own after it, in their order, their
     /// mail with them, filed as its is (`refile_contact`: into News, Sort through or Blocked);
     /// its first message is the earliest of theirs. The others go. Returns its id.

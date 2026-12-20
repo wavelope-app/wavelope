@@ -1,5 +1,5 @@
 //! A contact's card: their picture, their name, the company they're with (if it's written on
-//! them) and their addresses (the primary first; text to select and copy, read-only
+//! them) and their addresses (in their order; text to select and copy, read-only
 //! `TextField`s), what they are (known, a new sender, blocked), the language mail to them starts
 //! in, and where their mail goes, the Inbox or News, a switch; Edit (`contact_editor.rs`). Mine
 //! (`Contact::me`) says it's me, and has my signatures in place of the switch and the language.
@@ -184,7 +184,7 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
         return (
             "icons/user-round.svg",
             "Me",
-            "Your mail is sent from your primary address.",
+            "Your mail is sent from your first address.",
             theme.accent,
         );
     }
@@ -226,8 +226,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Which of `contact`'s addresses a card of this kind shows: all of them on their page, the
-    /// primary first; over a page the one it's for, as they have it (its case), and as it was
+    /// Which of `contact`'s addresses a card of this kind shows: all of them on their page, in
+    /// their order; over a page the one it's for, as they have it (its case), and as it was
     /// given if they don't (no longer) have it.
     fn addresses<'a>(&'a self, contact: &'a Contact) -> Vec<&'a str> {
         match self {
@@ -248,7 +248,7 @@ pub struct ContactCard {
     contact: Contact,
     name: Entity<TextField>,
     company: Entity<TextField>,
-    /// One for each of their addresses shown (`Kind::addresses`), the primary first.
+    /// One for each of their addresses shown (`Kind::addresses`), in their order.
     addresses: Vec<Entity<TextField>>,
     /// Mine, on my page: my signatures, in `Language::ALL`'s order.
     signatures: Vec<(Language, String)>,
@@ -406,8 +406,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(start(card.spot("company on the card", "company"))),
             )
     });
-    // "primary" by the first of several (over a page, the one shown is alone).
-    let several = card.addresses.len() > 1;
     let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
         div()
             .h(px(size.address_line_height))
@@ -429,15 +427,6 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                         &format!("address {index}"),
                     ))),
             )
-            .when(several && index == 0, |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .text_size(ui_px(12.))
-                        .text_color(theme.placeholder)
-                        .child("primary"),
-                )
-            })
     });
     // Over a page, the word alone: no room for what it means.
     let status_line = div()

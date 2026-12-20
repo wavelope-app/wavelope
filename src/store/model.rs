@@ -338,11 +338,11 @@ id_type!(
 pub struct Contact {
     pub id: ContactId,
     /// As they're called: the name their mail first came with, or as it was edited. Can be
-    /// empty: then they go by their primary address (`Contact::shown_name`).
+    /// empty: then they go by their first address (`Contact::shown_name`).
     pub name: String,
     /// The company they're with, as it was written on them: empty, none.
     pub company: String,
-    /// Its addresses, its primary first: never none.
+    /// Its addresses, in the order they're put in (the editor's): never none.
     pub addresses: Vec<String>,
     pub approved: bool,
     /// Their mail goes to News, not Sort through.
@@ -357,7 +357,7 @@ pub struct Contact {
     pub first_seen_at: Option<DateTime<Utc>>,
     /// It has a picture (`Store::contact_picture`).
     pub has_picture: bool,
-    /// Me: who mail is sent as (`Store::identity`, its name and primary address), first in
+    /// Me: who mail is sent as (`Store::identity`, its name and first address), first in
     /// Approved. Never a new sender, blocked, a spammer or in the news; their page is their card,
     /// with my signatures, and no mail.
     pub me: bool,
@@ -374,15 +374,16 @@ pub enum ContactStatus {
 }
 
 impl Contact {
-    /// The address mail to them goes to first.
-    pub fn primary(&self) -> &str {
+    /// The first of their addresses: the one their card on the index shows, their language's,
+    /// and mine, the one mail is sent from.
+    pub fn first_address(&self) -> &str {
         self.addresses.first().map_or("", String::as_str)
     }
 
-    /// Their name, or with none their primary address.
+    /// Their name, or with none their first address.
     pub fn shown_name(&self) -> &str {
         match self.name.trim() {
-            "" => self.primary(),
+            "" => self.first_address(),
             name => name,
         }
     }
@@ -406,7 +407,7 @@ pub struct ContactEdit {
     pub id: Option<ContactId>,
     pub name: String,
     pub company: String,
-    /// Its addresses as typed, the primary first (`contacts::clean_addresses` tidies them).
+    /// Its addresses as typed, in their order (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
     pub picture: PictureEdit,
     /// The language mail to them starts in, picked: a rule for each of their addresses

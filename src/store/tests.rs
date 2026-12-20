@@ -1956,7 +1956,7 @@ fn a_version_20_database_has_me_as_a_contact_from_its_identity() {
             .unwrap();
         Store::with_connection(connection, None).unwrap()
     };
-    // Mine, an address mail came from: that contact is me, known, the address my primary.
+    // Mine, an address mail came from: that contact is me, known, the address my first.
     let store = open(
         "INSERT INTO settings (key, value)
          VALUES ('identity_name', 'Robo'), ('identity_email', 'Robo@Example.sk');",
@@ -1978,7 +1978,10 @@ fn a_version_20_database_has_me_as_a_contact_from_its_identity() {
     // No identity: Me <me@example.com>, a contact of its own.
     let store = open("");
     let me = store.me().unwrap().unwrap();
-    assert_eq!((me.name.as_str(), me.primary()), ("Me", "me@example.com"));
+    assert_eq!(
+        (me.name.as_str(), me.first_address()),
+        ("Me", "me@example.com")
+    );
     assert_eq!(store.contacts().unwrap().len(), 3);
     assert!(!store.contact(ContactId(1)).unwrap().unwrap().me);
     // Only one is me.
@@ -2015,13 +2018,13 @@ fn i_am_never_blocked_moved_out_of_approved_or_put_in_the_news_and_merging_makes
     );
     assert!(store.contact(jana).unwrap().is_none());
     assert_eq!(store.identity().unwrap().header(), "Me <me@example.com>");
-    // A mail file's identity: my name and primary address, the old one gone (no mail from it).
+    // A mail file's identity: my name and first address, the old one gone (no mail from it).
     store
         .set_identity(&Address::new("Robo", "Robo@Example.sk"))
         .unwrap();
     let me = store.me().unwrap().unwrap();
     assert_eq!(me.name, "Robo");
-    assert_eq!(me.primary(), "robo@example.sk");
+    assert_eq!(me.first_address(), "robo@example.sk");
     assert!(!me.addresses.contains(&"me@example.com".to_string()));
     assert!(store.contact_of("me@example.com").unwrap().is_none());
 }
@@ -2041,7 +2044,7 @@ fn a_language_picked_for_a_contact_is_where_mail_to_each_of_their_addresses_star
         })
         .unwrap();
     let jana = store.contact(id).unwrap().unwrap();
-    // Her primary's, .sk.
+    // Her first address's, .sk.
     let rule = store.contact_language(&jana).unwrap().unwrap();
     assert_eq!(
         (rule.pattern.as_str(), rule.language),
@@ -2580,7 +2583,13 @@ fn a_version_10_database_has_a_contact_for_each_sender() {
     let contacts = store.contacts().unwrap();
     let summary: Vec<_> = contacts
         .iter()
-        .map(|contact| (contact.shown_name(), contact.primary(), contact.status()))
+        .map(|contact| {
+            (
+                contact.shown_name(),
+                contact.first_address(),
+                contact.status(),
+            )
+        })
         .collect();
     assert_eq!(
         summary,
@@ -2702,7 +2711,7 @@ fn edit_of(contact: &Contact) -> ContactEdit {
 }
 
 #[test]
-fn a_contact_edited_keeps_its_name_and_addresses_the_primary_first() {
+fn a_contact_edited_keeps_its_name_and_its_addresses_in_their_order() {
     let store = sample_store();
     let jana = contact_of(&store, "jana.novakova@zoznam.sk");
     let mut edit = edit_of(&jana);
@@ -2718,7 +2727,7 @@ fn a_contact_edited_keeps_its_name_and_addresses_the_primary_first() {
         saved.addresses,
         ["jana@work.example", "jana.novakova@zoznam.sk"]
     );
-    assert_eq!(saved.primary(), "jana@work.example");
+    assert_eq!(saved.first_address(), "jana@work.example");
     // Her mail goes by her name now, wherever it is; mail coming in doesn't rename her.
     let dinner = store.contact_emails_after(jana.id, None, 10).unwrap()[0].id;
     assert_eq!(store.email(dinner).unwrap().unwrap().from.name, "Jana N.");
@@ -2798,7 +2807,7 @@ fn contacts_merged_are_the_first_with_all_their_addresses_and_mail() {
     assert!(store.merge_contacts(&[jana.id, jana.id]).is_err());
     assert!(store.merge_contacts(&[]).is_err());
 
-    // Into Jana, the first: her name and primary address, the others' addresses after hers in
+    // Into Jana, the first: her name and her addresses first, the others' after hers in
     // their order, and what she has none of (a picture, a company) theirs.
     let into = store
         .merge_contacts(&[jana.id, digest.id, kevin.id])
@@ -2862,7 +2871,7 @@ fn a_contact_merged_into_one_with_no_name_names_it_and_takes_its_flags() {
     store.merge_contacts(&[nameless, digest.id]).unwrap();
     let merged = store.contact(nameless).unwrap().unwrap();
     assert_eq!(merged.name, "Rust Digest");
-    assert_eq!(merged.primary(), "someone@example.org");
+    assert_eq!(merged.first_address(), "someone@example.org");
     // Known, not in the news (the first's): Rust Digest's issue out of News.
     assert!(merged.approved && !merged.news);
     assert_eq!(place(&store, issue), Mailbox::Inbox);
@@ -3400,7 +3409,7 @@ fn a_version_15_database_names_the_address_each_message_came_from() {
     assert_eq!(sender(3).unwrap().contact_id, ContactId(2));
     assert_eq!(sender(4), None, "mine is from no contact");
     assert!(store.is_senders_thread(ThreadId(1), ContactId(1)).unwrap());
-    // Her addresses as they were, the primary first.
+    // Her addresses as they were, in their order.
     let addresses = store.contact(ContactId(1)).unwrap().unwrap().addresses;
     assert_eq!(addresses, ["jana@example.sk", "jana@work.example"]);
     let views: i64 = store
