@@ -970,10 +970,11 @@ scenario_compose() {
 scenario_contacts() {
   # The index and its drawers, a contact's page, editing, pictures, the suggestions under To and the
   # card over a page are tested off screen (src/ui_tests/contacts.rs, contact_moves.rs, edit_contact.rs,
-  # recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, the arrow keys under a
-  # picture's circle, and ↓, ↑ and Escape in the suggestions (keys with no character of their
-  # own), the open panel Choose… opens, and a contact's card over the page as macOS moves the
-  # mouse onto their name.
+  # recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, ⌥↑ and
+  # ⌥↓ in an address's, the arrow keys under a picture's circle, and ↓, ↑ and Escape in the
+  # suggestions (keys with no character of their own), an address dragged by its handle, the open
+  # panel Choose… opens, and a contact's card over the page as macOS moves the mouse onto their
+  # name.
   step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D and ⇧X open them"
   key $KEY_4 shift
   check "⇧4 shows the contacts" wait_for 3 log_has "showed tab contacts"
@@ -1034,6 +1035,32 @@ scenario_contacts() {
   check "⇧Tab: the one before" wait_for 3 log_since "contact_editor::PreviousField"
   sleep 0.3
   shot 19a-editing-contact
+
+  step "An address typed in the empty field: ⌥↑ moves it up, ⌥↓ down; a drag on its handle moves it"
+  # From the name, the third field down: the empty one after my address.
+  for field in company address "empty field"; do
+    log_mark
+    key $KEY_TAB
+    check "Tab: the $field" wait_for 3 log_since "contact_editor::NextField"
+  done
+  type_text "work@example.org"
+  check "another field comes under it" wait_for 3 log_has "address field 2 at "
+  # Keys with no character of their own: macOS's text system has to let them through.
+  key $KEY_UP alt
+  check "⌥↑ moves it up" wait_for 3 log_since "moved address 1 to 0"
+  key $KEY_DOWN alt
+  check "⌥↓ back down" wait_for 3 log_since "moved address 0 to 1"
+  sleep 0.3
+  check "the first's handle is on screen" wait_for 3 log_has "address handle 0 at "
+  handle=$(at "address handle 0") second=$(at "address field 1")
+  log_mark
+  drag "${handle%,*}" "${handle#*,}" "${handle%,*}" "$((${handle#*,} + 20))" \
+    "${handle%,*}" "$((${second#*,} + 8))"
+  check "dragged by its handle" wait_for 3 log_since "dragging address 0"
+  check "past the second's middle, it's second" wait_for 3 log_since "moved address 0 to 1"
+  check "let go, it stays there" wait_for 3 log_since "dropped address 0 at 1"
+  sleep 0.3
+  shot 19a-address-dragged
 
   step "Choose… opens macOS's open panel; Escape closes it, nothing taken"
   check "Choose… is on screen" wait_for 3 log_has "choose picture at "

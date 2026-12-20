@@ -108,7 +108,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let saved = ui.sql(&addresses);
     ui.equals(
-        "my new address, after the primary",
+        "my new address, after the first",
         saved.as_str(),
         "me@example.com me@work.example",
     )?;

@@ -121,7 +121,7 @@ pub struct Suggestion {
     pub contact: ContactId,
     pub name: String,
     pub address: String,
-    /// Their primary address; the others are under it.
+    /// Their first address; the others that match are under it.
     pub primary: bool,
 }
 
@@ -136,8 +136,8 @@ pub const SUGGESTIONS: usize = 8;
 
 /// The addresses to suggest for `query`, what's typed where a recipient goes: known contacts'
 /// (not a new sender's, nor a blocked one's) whose name, or this address, has every word of it,
-/// case and diacritics aside. Each contact's primary address first, and under it the others that
-/// match; first those whose name has a word, or an address, starting with what's typed, then
+/// case and diacritics aside. Each contact's first address, and under it the others that
+/// match, in their order; first those whose name has a word, or an address, starting with what's typed, then
 /// in `contacts`' order (alphabetical). An address `taken` (in the field already) isn't
 /// suggested.
 pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Suggestion> {
@@ -203,7 +203,7 @@ pub fn someone_elses(address: &str, name: &str) -> String {
 }
 
 /// A contact's addresses as typed, as they're saved: trimmed, in lowercase, each once (where it's
-/// first), the empty ones dropped, in their order (the primary first). Or what's wrong with them,
+/// first), the empty ones dropped, in their order. Or what's wrong with them,
 /// to say: one that isn't an address, or none at all.
 pub fn clean_addresses(typed: &[String]) -> Result<Vec<String>, String> {
     let mut addresses: Vec<String> = Vec::new();
@@ -309,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn addresses_are_saved_trimmed_in_lowercase_each_once_the_primary_first() {
+    fn addresses_are_saved_trimmed_in_lowercase_each_once_in_their_order() {
         let typed = |list: &[&str]| -> Vec<String> { list.iter().map(|a| a.to_string()).collect() };
         assert_eq!(
             clean_addresses(&typed(&[

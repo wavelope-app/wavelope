@@ -1,5 +1,6 @@
 //! Editing a contact: `i` on their page (or the card's Edit, or on the index), their name, another
-//! address (the empty field at the end grows another), the primary made another, one taken off,
+//! address (the empty field at the end grows another), one dragged by its handle above another and
+//! moved with ⌥↓ and ⌥↑ (the empty field staying last), one taken off,
 //! what's wrong said and nothing saved, Escape leaving it; an address that's someone else's
 //! refused (an address is one contact's: merging is `merge`'s); her language, on her card and
 //! picked in the editor; her picture, an image dropped on it (choosing one is macOS's panel,
@@ -48,8 +49,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text("Acme s.r.o.");
     ui.key("tab tab");
     ui.type_text("jana@work.example");
-    let fields = ui.at("make primary 1").is_some();
-    ui.check("the address typed can be made the primary", fields)?;
+    let handles = ui.at("address handle 0").is_some() && ui.at("address handle 1").is_some();
+    ui.check("two addresses: each has a handle to move it by", handles)?;
+    let none = ui.at("address handle 2").is_none();
+    ui.check("the empty field at the end none", none)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("editing-typed");
     ui.key_logs("enter", "Return saves it", &format!("saved contact {jana}"))?;
@@ -59,7 +62,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("her company", saved.as_str(), "Acme s.r.o.")?;
     let saved = ui.sql(&addresses);
     ui.equals(
-        "her new address, after the primary",
+        "her new address, after the first",
         saved.as_str(),
         "jana.novakova@zoznam.sk jana@work.example",
     )?;
@@ -75,23 +78,74 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(300));
     ui.shot("edited");
 
-    ui.step("The card's Edit: another made the primary, then the first taken off");
+    ui.step("The card's Edit: the second dragged by its handle above the first, then saved");
     let edit = ui.at("edit contact button").expect("the card's Edit");
     ui.log_mark();
     ui.click(edit);
     let editing = ui.log_since(&format!("editing contact {jana}"));
     ui.check("a click on Edit edits her too", editing)?;
-    let primary = ui.at("make primary 1").expect("Make primary");
-    ui.click(primary);
+    ui.wait(Duration::from_millis(300));
+    let handle = ui.at("address handle 1").expect("the second's handle");
+    let first = ui.at("address field 0").expect("the first's field");
+    // Past the first's middle, going up: it makes room.
+    let over = (handle.0, first.1 - 6);
+    ui.log_mark();
+    ui.hold_and_drag(handle, over);
+    let dragging = ui.log_since("dragging address 1");
+    ui.check("the handle takes it", dragging)?;
+    let moved = ui.log_since("moved address 1 to 0");
+    ui.check("past the first's middle, it's first", moved)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("dragging");
+    ui.release(over);
+    let dropped = ui.log_since("dropped address 1 at 0");
+    ui.check("let go, it stays there", dropped)?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("dropped");
     ui.key_logs("cmd-s", "⌘S saves it", &format!("saved contact {jana}"))?;
     let saved = ui.sql(&addresses);
     ui.equals(
-        "the work address her primary",
+        "the work address her first",
         saved.as_str(),
         "jana@work.example jana.novakova@zoznam.sk",
     )?;
+
+    ui.step("⌥↓ and ⌥↑ move the address being typed in; the empty field at the end stays there");
+    ui.key_logs("i", "i edits her", &format!("editing contact {jana}"))?;
+    ui.key("tab tab");
+    ui.key_logs(
+        "alt-down",
+        "⌥↓ moves the first down",
+        "moved address 0 to 1",
+    )?;
+    ui.log_mark();
+    ui.key("alt-down");
+    let stays = !ui.log_since("moved address");
+    ui.check("again, nothing: the empty field stays last", stays)?;
+    ui.key_logs(
+        "alt-up",
+        "⌥↑ back up, the keyboard with it",
+        "moved address 1 to 0",
+    )?;
+    ui.log_mark();
+    ui.key("alt-up");
+    let top = !ui.log_since("moved address");
+    ui.check("again, nothing: it's first", top)?;
+    ui.key_logs(
+        "escape",
+        "Escape leaves it",
+        &format!("cancelled editing contact {jana}"),
+    )?;
+    let saved = ui.sql(&addresses);
+    ui.equals(
+        "as it was",
+        saved.as_str(),
+        "jana@work.example jana.novakova@zoznam.sk",
+    )?;
+
+    ui.step("The first taken off");
     ui.key("i");
-    let remove = ui.at("remove address 0").expect("the primary's ×");
+    let remove = ui.at("remove address 0").expect("the first's ×");
     ui.click(remove);
     ui.key_logs(
         "cmd-enter",

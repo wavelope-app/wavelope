@@ -4,7 +4,7 @@
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
 //! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`),
 //! and New contact (`n`) at the right end of its title's line. Each is on a card: their picture,
-//! their name (or address, without one) and their primary address under it, and on its right
+//! their name (or address, without one) and their first address under it, and on its right
 //! whether their mail goes to News, and in a search's results, what they are if not simply known: a
 //! new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside
 //! the selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space
@@ -838,7 +838,7 @@ impl ContactList {
         )
     }
 
-    /// A contact's card: picture, name and primary address, and what they are on the right.
+    /// A contact's card: picture, name and first address, and what they are on the right.
     fn render_contact(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let id = self.contacts[index].id;
         let selected = self.selected == Some(id);
@@ -904,7 +904,7 @@ impl ContactList {
                 .text_size(px(ADDRESS_SIZE))
                 .line_height(px(ADDRESS_LINE_HEIGHT))
                 .text_color(theme.secondary_text)
-                .child(SharedString::from(contact.primary().to_string()))
+                .child(SharedString::from(contact.first_address().to_string()))
         });
         div()
             .relative()

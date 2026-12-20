@@ -1,5 +1,5 @@
 //! Merging contacts: on the index, contacts marked with `v` (or a count's), `m` merges them into
-//! the first, once asked (Escape at the question first): its name and primary address, the
+//! the first, once asked (Escape at the question first): its name and its addresses first, the
 //! others' addresses its own after them, their mail with them, filed as its is. One alone has
 //! nothing to merge with.
 
@@ -80,7 +80,7 @@ pub fn run(ui: &mut Ui) -> Checked {
          where contact_id = {jana} order by position)"
     ));
     ui.equals(
-        "after her own, the primary",
+        "after her own",
         addresses.as_str(),
         "jana.novakova@zoznam.sk digest@rustdigest.org",
     )?;

@@ -750,6 +750,7 @@ icons!(
     "eye-off",
     "file",
     "forward",
+    "grip-vertical",
     "heading",
     "heading-1",
     "heading-2",

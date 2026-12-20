@@ -1,6 +1,7 @@
 //! Editing a contact (`i` on their page or on the index), or adding one: their name and their
-//! addresses, the primary first (another made the primary, one taken off, one added in the empty
-//! field at the end), and the language mail to them starts in (a click picks the next one). Return,
+//! addresses in their order (one dragged by its handle to another place, or moved with ⌥↑ and
+//! ⌥↓; one taken off, one added in the empty field at the end), and the language mail to them
+//! starts in (a click picks the next one). Return,
 //! ⌘S or ⌘Return saves it (or Save); Escape (or Cancel) leaves it, nothing saved. An address
 //! that's someone else's says so as it's typed, and isn't saved: an address is one contact's
 //! (merging makes two contacts one: `m` on the index). Mine (`Contact::me`) has my signatures in
@@ -9,13 +10,16 @@
 //! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
 //! square (`contact_picture.rs`) as they're saved; Remove takes it off.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable, Image, ImageFormat, KeyBinding, MouseButton, PathPromptOptions,
-    ScrollHandle, SharedString, Subscription, Window, actions, canvas, div, prelude::*, px,
+    AnyElement, App, AppContext, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, EntityId,
+    EventEmitter, ExternalPaths, FocusHandle, Focusable, Image, ImageFormat, KeyBinding,
+    MouseButton, PathPromptOptions, Pixels, ScrollHandle, SharedString, Subscription, Window,
+    actions, canvas, div, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -36,7 +40,16 @@ use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
-actions!(contact_editor, [NextField, PreviousField, Save]);
+actions!(
+    contact_editor,
+    [
+        NextField,
+        PreviousField,
+        Save,
+        MoveAddressUp,
+        MoveAddressDown
+    ]
+);
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some("ContactEditor");
@@ -47,6 +60,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-s", Save, context),
         // In a field, its own Return (`Newline`) comes here and saves too.
         KeyBinding::new("enter", Save, context),
+        // In an address's field: it goes up or down a place, as a line does in an editor.
+        KeyBinding::new("alt-up", MoveAddressUp, context),
+        KeyBinding::new("alt-down", MoveAddressDown, context),
     ]);
 }
 
@@ -57,6 +73,10 @@ pub enum ContactEditorEvent {
 
 const PICTURE: f32 = 88.;
 const PICTURE_GAP: f32 = 24.;
+/// An address's handle, in the gap left of its field (`PICTURE_GAP`), so the fields line up with
+/// the name's and the company's: across, and its room to the field.
+const HANDLE: f32 = 20.;
+const HANDLE_GAP: f32 = 3.;
 
 /// An address's field, and what it says as it changes.
 struct AddressField {
@@ -69,12 +89,16 @@ pub struct ContactEditor {
     contact: Option<Contact>,
     name: Entity<TextField>,
     company: Entity<TextField>,
-    /// Its addresses, the primary first, and an empty field at the end for another.
+    /// Its addresses, in their order, and an empty field at the end for another.
     addresses: Vec<AddressField>,
+    /// The address being dragged by its handle (its field's), its place left empty meanwhile.
+    dragging: Option<EntityId>,
+    /// How wide an address's field is, as it was drawn last: the one dragged is as wide.
+    field_width: Rc<Cell<Pixels>>,
     /// What's done to their picture as it's saved, and the picture shown (as it is, or chosen).
     picture: PictureEdit,
     /// The language mail to them starts in, picked (a click on it); none, as the rules have it
-    /// for their primary address (as it's typed).
+    /// for their first address (as it's typed).
     language: Option<Language>,
     /// The language rules, as they were as it opened.
     rules: Vec<languages::Rule>,
@@ -182,6 +206,8 @@ impl ContactEditor {
             name,
             company,
             addresses: Vec::new(),
+            dragging: None,
+            field_width: Rc::new(Cell::new(px(0.))),
             picture: PictureEdit::Keep,
             language: None,
             rules,
@@ -246,15 +272,15 @@ impl ContactEditor {
     }
 
     /// The language mail to them starts in, as it's shown: the one picked, or the rules' for
-    /// their primary address as it's typed (`None`: no rule has one, the default).
+    /// their first address as it's typed (`None`: no rule has one, the default).
     fn language(&self, cx: &App) -> (Language, Option<&languages::Rule>) {
         if let Some(language) = self.language {
             return (language, None);
         }
-        let primary = (self.addresses.first())
+        let first = (self.addresses.first())
             .map(|address| address.field.read(cx).text().to_string())
             .unwrap_or_default();
-        match languages::rule_for(&primary, &self.rules) {
+        match languages::rule_for(&first, &self.rules) {
             Some(rule) => (rule.language, Some(rule)),
             None => (spelling::default_language(cx), None),
         }
@@ -291,11 +317,85 @@ impl ContactEditor {
         self.step_field(false, window, cx);
     }
 
-    /// Address `index` first: the primary.
-    fn make_primary(&mut self, index: usize, cx: &mut Context<Self>) {
-        let address = self.addresses.remove(index);
-        self.addresses.insert(0, address);
+    /// How many addresses can move: all but the empty field at the end, which stays there.
+    fn movable(&self) -> usize {
+        self.addresses.len().saturating_sub(1)
+    }
+
+    /// Where the address with field `field` is.
+    fn index_of(&self, field: EntityId) -> Option<usize> {
+        (self.addresses.iter()).position(|address| address.field.entity_id() == field)
+    }
+
+    /// Address `from` to place `to`, the others between them making room (its field keeps the
+    /// keyboard, if it has it).
+    fn move_address(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from == to || from >= self.movable() || to >= self.movable() {
+            return;
+        }
+        let address = self.addresses.remove(from);
+        self.addresses.insert(to, address);
+        debug_log(format_args!("moved address {from} to {to}"));
         cx.notify();
+    }
+
+    /// ⌥↑ (`step` -1) or ⌥↓ (1) in an address's field: it goes up or down a place.
+    fn step_address(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = (self.addresses.iter())
+            .position(|address| address.field.focus_handle(cx).is_focused(window));
+        let Some(from) = focused.filter(|&from| from < self.movable()) else {
+            return;
+        };
+        let to = from as isize + step;
+        if (0..self.movable() as isize).contains(&to) {
+            self.move_address(from, to as usize, cx);
+        }
+    }
+
+    fn move_address_up(&mut self, _: &MoveAddressUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_address(-1, window, cx);
+    }
+
+    fn move_address_down(
+        &mut self,
+        _: &MoveAddressDown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_address(1, window, cx);
+    }
+
+    /// The mouse dragging an address by its handle has moved over address `over`'s row: the one
+    /// dragged takes its place once the mouse is past its middle, the way it's going, so the
+    /// row that made room isn't under the mouse to be passed back.
+    fn drag_over(
+        &mut self,
+        over: EntityId,
+        event: &DragMoveEvent<DraggedAddress>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dragged = event.drag(cx).field;
+        if self.dragging != Some(dragged) {
+            self.dragging = Some(dragged);
+            cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+            debug_log(format_args!("dragging address {}", event.drag(cx).index));
+            cx.notify();
+        }
+        let (y, bounds) = (event.event.position.y, event.bounds);
+        if over == dragged || y < bounds.top() || y >= bounds.bottom() {
+            return;
+        }
+        let (Some(from), Some(to)) = (self.index_of(dragged), self.index_of(over)) else {
+            return;
+        };
+        let past = match from < to {
+            true => y > bounds.center().y,
+            false => y < bounds.center().y,
+        };
+        if past {
+            self.move_address(from, to, cx);
+        }
     }
 
     /// Takes address `index` off (not the empty one at the end).
@@ -495,29 +595,22 @@ impl ContactEditor {
 
     fn render_addresses(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let count = self.addresses.len();
+        // A handle on each but the empty field at the end, once there are two to put in order.
+        let handles = self.movable() > 1;
         let rows = self.addresses.iter().enumerate().map(|(index, address)| {
             let text = address.field.read(cx).text().to_string();
             let empty = text.trim().is_empty();
             let last = index + 1 == count;
-            let hint = self.someone_elses(&text, cx);
-            let side: AnyElement =
-                if index == 0 && !last {
-                    div()
-                        .flex_none()
-                        .text_size(ui_px(12.))
-                        .text_color(theme.placeholder)
-                        .child("primary")
-                        .into_any_element()
-                } else if !last && !empty {
-                    small_button(format!("make primary {index}"), "Make primary", theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.make_primary(index, cx)
-                        }))
-                        .into_any_element()
-                } else {
-                    div().into_any_element()
-                };
-            let remove = (!last).then(|| {
+            let id = address.field.entity_id();
+            // Being dragged: its place, empty, the address under the mouse.
+            let dragged = self.dragging == Some(id);
+            let hint = match dragged {
+                true => None,
+                false => self.someone_elses(&text, cx),
+            };
+            let handle = (handles && !last && !dragged && !empty)
+                .then(|| self.render_handle(index, id, &text, theme));
+            let remove = (!last && !dragged).then(|| {
                 div()
                     .id(SharedString::from(format!("remove address {index}")))
                     .relative()
@@ -532,18 +625,65 @@ impl ContactEditor {
                     .child(icon("icons/x.svg", 14., theme.icon))
                     .child(position(format!("remove address {index}")))
             });
+            let width = self.field_width.clone();
+            let field = div()
+                .flex_1()
+                .min_w_0()
+                .relative()
+                .flex()
+                .child(match dragged {
+                    true => slot_box(address.field.clone().into_any_element(), theme),
+                    false => field_box(address.field.clone().into_any_element(), theme),
+                })
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            width.set(bounds.size.width);
+                            layout::log_position(format!("address field {index}"), bounds.center())
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                );
             div()
                 .flex()
                 .flex_col()
                 .gap(px(4.))
+                // Another address dragged over it: it makes room as the mouse passes its middle.
+                .when(!last, |row| {
+                    row.on_drag_move::<DraggedAddress>(cx.listener(
+                        move |this, event: &DragMoveEvent<DraggedAddress>, window, cx| {
+                            this.drag_over(id, event, window, cx)
+                        },
+                    ))
+                })
                 .child(
+                    // Its handle in the gap left of the fields, so they line up with the
+                    // name's: as tall as the field (stretched), as the one dragged has it.
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(field_box(address.field.clone().into_any_element(), theme))
-                        .child(div().w(px(96.)).flex().child(side))
-                        .child(div().w(px(24.)).children(remove)),
+                        .ml(px(-(HANDLE + HANDLE_GAP)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(HANDLE))
+                                .mr(px(HANDLE_GAP))
+                                .flex()
+                                .children(handle),
+                        )
+                        .child(field)
+                        .child(
+                            div()
+                                .flex_none()
+                                .ml(px(10.))
+                                .w(px(24.))
+                                .flex()
+                                .items_center()
+                                .children(remove),
+                        ),
                 )
                 .children(hint.map(|hint| {
                     div()
@@ -556,6 +696,39 @@ impl ContactEditor {
             .flex_col()
             .gap(px(8.))
             .children(rows)
+            .into_any_element()
+    }
+
+    /// Address `index`'s handle (its field `field`, `text` in it): dragged, the address goes
+    /// with the mouse, the others making room for it (`drag_over`); under the mouse, a tooltip
+    /// says so, and that ⌥↑ and ⌥↓ move it too.
+    fn render_handle(
+        &self,
+        index: usize,
+        field: EntityId,
+        text: &str,
+        theme: &Theme,
+    ) -> AnyElement {
+        let dragged = DraggedAddress {
+            field,
+            index,
+            text: text.to_string().into(),
+            width: self.field_width.get(),
+        };
+        div()
+            .id(SharedString::from(format!("address handle {index}")))
+            .relative()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_grab()
+            .hover(|style| style.bg(theme.hover))
+            .tooltip(ui::tooltip_text("Drag to reorder, or ⌥↑ and ⌥↓"))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .child(icon("icons/grip-vertical.svg", 16., theme.placeholder))
+            .child(position(format!("address handle {index}")))
             .into_any_element()
     }
 
@@ -660,6 +833,54 @@ impl ContactEditor {
     }
 }
 
+/// An address dragged by its handle (`ContactEditor::render_handle`): its field's, and its
+/// place as the drag started; drawn under the mouse meanwhile, lifted off the sheet.
+#[derive(Clone)]
+struct DraggedAddress {
+    field: EntityId,
+    index: usize,
+    text: SharedString,
+    /// Its field's.
+    width: Pixels,
+}
+
+impl Render for DraggedAddress {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme(cx).clone();
+        // As its row has it, the handle where the mouse took it, the field in a box.
+        div()
+            .flex()
+            .font_family(theme::SANS)
+            .text_color(theme.text)
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(HANDLE))
+                    .mr(px(HANDLE_GAP))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon("icons/grip-vertical.svg", 16., theme.icon)),
+            )
+            .child(
+                div()
+                    .w(self.width)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .px(px(12.))
+                    .py(px(7.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.surface)
+                    .shadow(theme::card_shadow(&theme))
+                    .text_size(ui_px(15.))
+                    .line_height(ui_px(22.))
+                    .child(self.text.clone()),
+            )
+    }
+}
+
 /// A field on the editor's sheet, in a box.
 fn field_box(field: AnyElement, theme: &Theme) -> AnyElement {
     div()
@@ -674,6 +895,24 @@ fn field_box(field: AnyElement, theme: &Theme) -> AnyElement {
         .text_size(ui_px(15.))
         .line_height(ui_px(22.))
         .child(field)
+        .into_any_element()
+}
+
+/// Where an address being dragged was, and goes if it's let go: its box as large, empty and
+/// sunk into the sheet (its field kept, unseen, so it keeps the keyboard).
+fn slot_box(field: AnyElement, theme: &Theme) -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px(px(12.))
+        .py(px(7.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.hover)
+        .bg(theme.hover)
+        .text_size(ui_px(15.))
+        .line_height(ui_px(22.))
+        .child(div().opacity(0.).child(field))
         .into_any_element()
 }
 
@@ -724,6 +963,10 @@ impl Focusable for ContactEditor {
 impl Render for ContactEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
+        // An address let go: in the place it was dragged to.
+        if self.dragging.is_some() && !cx.has_active_drag() {
+            self.dragging = None;
+        }
         let mine = self.mine();
         let title = match &self.contact {
             Some(_) if mine => "Edit my card",
@@ -778,9 +1021,9 @@ impl Render for ContactEditor {
                     .child(div().h(px(20.)))
                     .child(label(
                         if mine {
-                            "Addresses, the primary first: mail is sent from it"
+                            "Addresses: mail is sent from the first"
                         } else {
-                            "Addresses, the primary first"
+                            "Addresses"
                         },
                         &theme,
                     ))
@@ -802,6 +1045,18 @@ impl Render for ContactEditor {
             .on_action(cx.listener(Self::save))
             .on_action(cx.listener(Self::next_field))
             .on_action(cx.listener(Self::previous_field))
+            .on_action(cx.listener(Self::move_address_up))
+            .on_action(cx.listener(Self::move_address_down))
+            .on_drop(cx.listener(|this, dragged: &DraggedAddress, _, cx| {
+                this.dragging = None;
+                let at = this.index_of(dragged.field);
+                debug_log(format_args!(
+                    "dropped address {} at {}",
+                    dragged.index,
+                    at.map_or("nowhere".into(), |at| at.to_string())
+                ));
+                cx.notify();
+            }))
             // Return in a field saves it.
             .on_action(
                 cx.listener(|this, _: &text_field::Newline, window, cx| {

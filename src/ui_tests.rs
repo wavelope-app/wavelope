@@ -660,6 +660,13 @@ impl Ui {
 
     /// Drags with the mouse from `from` to `to`, its button down all the way, in a few moves.
     pub fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.hold_and_drag(from, to);
+        self.release(to);
+    }
+
+    /// Presses the mouse's button at `from` and drags to `to` in a few moves, holding it there
+    /// (`release` lets it go).
+    pub fn hold_and_drag(&mut self, from: (i32, i32), to: (i32, i32)) {
         let at = |(x, y): (i32, i32)| point(px(x as f32), px(y as f32));
         let modifiers = Modifiers::default();
         self.cx
@@ -678,8 +685,13 @@ impl Ui {
             );
             self.settle();
         }
+    }
+
+    /// Lets the mouse's button go at `at`, after `hold_and_drag`.
+    pub fn release(&mut self, (x, y): (i32, i32)) {
+        let at = point(px(x as f32), px(y as f32));
         self.cx
-            .simulate_mouse_up(self.window, at(to), MouseButton::Left, modifiers);
+            .simulate_mouse_up(self.window, at, MouseButton::Left, Modifiers::default());
         self.settle();
     }
 

@@ -392,7 +392,7 @@ impl Words {
     /// Blocked.
     pub fn block_contact(contact: &Contact) -> Self {
         let name = contact.shown_name();
-        let email = contact.primary();
+        let email = contact.first_address();
         Words {
             title: format!("Block {name}?"),
             detail: format!(
@@ -502,12 +502,12 @@ impl Words {
     }
 
     /// Whether to merge `count` contacts (`m` on the index) into `into`, the first: `addresses`
-    /// of theirs join its own, after its primary.
+    /// of theirs go after its own.
     pub fn merge_contacts(into: &Contact, count: usize, addresses: usize) -> Self {
         let name = into.shown_name();
         let theirs = match addresses {
-            1 => "Their address joins".to_string(),
-            addresses => format!("Their {addresses} addresses join"),
+            1 => "Their address goes".to_string(),
+            addresses => format!("Their {addresses} addresses go"),
         };
         let others = match count {
             2 => "The other contact goes".to_string(),
@@ -516,9 +516,8 @@ impl Words {
         Words {
             title: format!("Merge {count} contacts into {name}?"),
             detail: format!(
-                "{theirs} {}, which stays the primary, and their mail goes where {name}'s goes. \
-                 {others}. It can't be undone.",
-                into.primary()
+                "{theirs} after {name}'s, and their mail where {name}'s goes. {others}. It \
+                 can't be undone."
             ),
             yes: "Merge",
         }
@@ -599,12 +598,12 @@ mod tests {
         assert_eq!(two.title, "Merge 2 contacts into Jana Nováková?");
         assert_eq!(
             two.detail,
-            "Their address joins jana@example.sk, which stays the primary, and their mail goes \
-             where Jana Nováková's goes. The other contact goes. It can't be undone."
+            "Their address goes after Jana Nováková's, and their mail where Jana Nováková's goes. \
+             The other contact goes. It can't be undone."
         );
         assert_eq!(two.yes, "Merge");
         let three = Words::merge_contacts(&jana, 3, 4).detail;
-        assert!(three.starts_with("Their 4 addresses join"));
+        assert!(three.starts_with("Their 4 addresses go after"));
         assert!(three.contains("The other 2 contacts go."));
     }
 
