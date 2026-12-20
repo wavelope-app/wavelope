@@ -360,6 +360,8 @@ Remove any optionals from `doc/remote-sync.md`, confirming all the decision with
 
 Hover on "you" in the memo section should show my contact card.
 
+shift+v should deselect the currently selected email.
+
 ## Phase 7.7
 
 Import email from HEY archive. It should properly create the Waterway entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
