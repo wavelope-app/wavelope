@@ -131,6 +131,7 @@ impl Live {
             self.engine.read_records(&client).unwrap();
         }
         self.engine.read_cards(&client).unwrap();
+        self.engine.fetch_threads(&client).unwrap();
         self.engine.pull(&client).unwrap();
         self.engine.fetch_headers(&client).unwrap();
         self.engine.send_changes().unwrap();
@@ -958,6 +959,93 @@ fn mail_sent_here_is_sent_once_with_its_reply_headers() {
     let once = live.only_on_server("Once only");
     assert_eq!(live.jmap_id(id), once["id"].as_str().unwrap(), "adopted");
     assert_eq!(delivered_to_friend(&once["messageId"]), 1, "sent once");
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn a_reply_to_mail_started_here_comes_in_to_its_thread() {
+    let Some(mut live) = live() else { return };
+    let inbox = live.mailbox("inbox");
+    let send = |live: &mut Live, subject: &str| -> EmailId {
+        let draft = draft("Friend <friend@example.com>", subject, "Shall we?", None);
+        let id = live.store.save_draft(None, &draft, Utc::now()).unwrap();
+        live.store.send_draft(id, "", Utc::now()).unwrap();
+        live.pass();
+        assert_eq!(live.store.pending_count().unwrap(), 0, "{subject} sent");
+        id
+    };
+    // Answered as HEY answers, with In-Reply-To alone.
+    let reply = |live: &Live, subject: &str, answers: EmailId| {
+        let message_id: String = live
+            .db()
+            .query_row(
+                "SELECT message_id FROM emails WHERE id = ?1",
+                [answers],
+                |row| row.get(0),
+            )
+            .unwrap();
+        live.deliver(
+            &format!(
+                "From: Friend <friend@example.com>\nTo: test@example.com\n\
+                 Subject: Re: {subject}\nMessage-ID: <re-{answers}@example.com>\n\
+                 In-Reply-To: {message_id}\nDate: Mon, 14 Dec 2026 10:00:00 +0000\n\nYes.\n"
+            ),
+            &inbox,
+        );
+    };
+    let server_thread = |live: &Live, id: EmailId| -> Option<String> {
+        live.db()
+            .query_row(
+                "SELECT jmap_thread_id FROM emails WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    // The server's thread is kept as it's sent, and the reply comes in to it.
+    let plans = send(&mut live, "Plans for spring");
+    let on_server = live.only_on_server("Plans for spring");
+    assert_eq!(
+        server_thread(&live, plans).as_deref(),
+        on_server["threadId"].as_str()
+    );
+    reply(&live, "Plans for spring", plans);
+    live.pass();
+    let answer = live.email("Re: Plans for spring", "received");
+    assert_eq!(
+        live.store.thread_of(answer).unwrap(),
+        live.store.thread_of(plans).unwrap(),
+        "in the thread it answers"
+    );
+
+    // Sent by an older Waterway, which didn't keep it: the reply came in to a thread of its own.
+    // The sync asks the server, and mine joins the reply's.
+    let lunch = send(&mut live, "Lunch on Friday");
+    let alone = live.store.thread_of(lunch).unwrap().unwrap();
+    live.db()
+        .execute(
+            "UPDATE emails SET jmap_thread_id = NULL WHERE id = ?1",
+            [lunch],
+        )
+        .unwrap();
+    live.db()
+        .execute("UPDATE threads SET jmap_id = NULL WHERE id = ?1", [alone])
+        .unwrap();
+    reply(&live, "Lunch on Friday", lunch);
+    let client = live.engine.connect().unwrap();
+    live.engine.pull(&client).unwrap();
+    let answer = live.email("Re: Lunch on Friday", "received");
+    let theirs = live.store.thread_of(answer).unwrap().unwrap();
+    assert_ne!(theirs, alone, "a thread of its own");
+    assert_eq!(
+        live.store.sent_without_server_thread().unwrap(),
+        [(lunch, live.jmap_id(lunch).parse().unwrap())]
+    );
+    live.pass();
+    assert_eq!(live.store.thread_of(lunch).unwrap(), Some(theirs));
+    assert_eq!(live.store.sent_without_server_thread().unwrap(), []);
+    assert_eq!(live.place(answer), Mailbox::Inbox);
 }
 
 #[test]

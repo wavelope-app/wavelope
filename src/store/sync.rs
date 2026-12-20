@@ -698,6 +698,33 @@ impl Store {
         Ok(())
     }
 
+    /// Message `id`, mine sent from here, is in the server's `thread` there, as the server said
+    /// as it was sent, or when asked after (`sent_without_server_thread`): kept, and its thread
+    /// here is that one (`adopt_thread`), so a reply to it comes in to it. A thread of only mine
+    /// whose reply came in first, to a thread of its own, joins the reply's.
+    pub fn set_server_thread(&self, id: EmailId, thread: &str) -> Result<()> {
+        self.in_transaction(|store| {
+            store.adopt_thread(id, thread)?;
+            store
+                .connection
+                .prepare_cached("UPDATE emails SET jmap_thread_id = ?2 WHERE id = ?1")?
+                .execute(params![id, thread])?;
+            Ok(())
+        })
+    }
+
+    /// The messages of mine sent from here that the server has, whose thread there isn't kept
+    /// (sent by an older Waterway, or the server didn't say), by their ids here and there.
+    pub fn sent_without_server_thread(&self) -> Result<Vec<(EmailId, JmapEmailId)>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, jmap_id FROM emails
+             WHERE role = 'sent' AND jmap_id IS NOT NULL AND jmap_thread_id IS NULL
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     fn thread_email_ids(&self, thread: ThreadId) -> Result<Vec<EmailId>> {
         let mut statement = self
             .connection

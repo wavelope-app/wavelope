@@ -755,6 +755,8 @@ impl Engine {
         }
         // The address book (`cards.rs`), after the records it's written from.
         self.read_cards(&client)?;
+        // Before the server's changes, so a reply comes in to the thread of what it answers.
+        self.fetch_threads(&client)?;
         self.pull(&client)?;
         self.fetch_headers(&client)?;
         self.send_changes()?;
@@ -1169,6 +1171,55 @@ impl Engine {
                 self.tell(Event::Changed);
             }
         }
+    }
+
+    /// Asks the server which of its threads the mail sent from here is in, where that isn't kept
+    /// (`Store::sent_without_server_thread`: sent by an older Waterway, or the server didn't
+    /// say), so a reply comes in to its thread here: before the server's changes bring one in.
+    /// Mine whose reply came first, to a thread of its own, joins it (`Store::set_server_thread`).
+    /// One the server doesn't have is asked for again next time, unless its changes delete it.
+    fn fetch_threads(&mut self, client: &Client) -> Result<()> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fetched {
+            id: String,
+            thread_id: Option<String>,
+        }
+        let missing = self.store().sent_without_server_thread()?;
+        for batch in missing.chunks(self.batch.min(client.max_get()).max(1)) {
+            self.go_on()?;
+            let ids: Vec<String> = (batch.iter())
+                .map(|(_, jmap_id)| jmap_id.to_string())
+                .collect();
+            let responses = client.request(vec![call(
+                "Email/get",
+                json!({"accountId": client.account, "ids": ids,
+                       "properties": ["id", "threadId"]}),
+                "t",
+            )])?;
+            let got: jmap::Got<Fetched> = responses.get("t")?;
+            let mut kept = Vec::new();
+            self.store().in_transaction(|store| {
+                for (id, jmap_id) in batch {
+                    let jmap_id = jmap_id.to_string();
+                    let thread = (got.list.iter())
+                        .find(|fetched| fetched.id == jmap_id)
+                        .and_then(|fetched| fetched.thread_id.as_deref());
+                    if let Some(thread) = thread {
+                        store.set_server_thread(*id, thread)?;
+                        kept.push((*id, thread));
+                    }
+                }
+                Ok(())
+            })?;
+            for (id, thread) in &kept {
+                log::info!("sync: email {id} is in thread {thread} on the server");
+            }
+            if !kept.is_empty() {
+                self.tell(Event::Changed);
+            }
+        }
+        Ok(())
     }
 
     /// What changed on the server since the state kept: mailboxes (all read again), then mail,
@@ -1954,14 +2005,19 @@ impl Engine {
         });
         calls.push(call("EmailSubmission/set", submission_args, "s"));
         let responses = client.request(calls)?;
-        let created_id = match &existing {
-            Some((id, true)) => Some(id.clone()),
+        // The message's id there, and the thread it's in (the server says as it makes one; an
+        // existing one's is asked for before the next changes: `fetch_threads`).
+        let (created_id, server_thread) = match &existing {
+            Some((id, true)) => (Some(id.clone()), None),
             _ => {
                 // Refused: the message (`notCreated`), or the method (its error).
                 let created = match refusal(responses.get::<jmap::Set>("e"))? {
                     Err(error) => Err(error),
                     Ok(set) => match (set.created.get("m"), set.not_created.get("m")) {
-                        (Some(created), _) => Ok(created["id"].as_str().map(String::from)),
+                        (Some(created), _) => Ok((
+                            created["id"].as_str().map(String::from),
+                            created["threadId"].as_str().map(String::from),
+                        )),
                         // A blob it doesn't have: uploaded again next time if it's here.
                         (None, Some(refused)) => {
                             let gone = self.lost_blobs(&outgoing, refused)?;
@@ -1974,7 +2030,7 @@ impl Engine {
                     },
                 };
                 match created {
-                    Ok(id) => id,
+                    Ok(made) => made,
                     Err(error) => {
                         log::warn!("sync: the server refused email {}: {error}", pending.email);
                         return self.store().postpone(
@@ -2005,6 +2061,9 @@ impl Engine {
                         std::slice::from_ref(&place),
                         &["$seen".into()],
                     )?;
+                    if let Some(thread) = &server_thread {
+                        store.set_server_thread(pending.email, thread)?;
+                    }
                     if let Some(old) = &old_draft {
                         store.retire_draft(pending.email, old)?;
                     }

@@ -291,6 +291,75 @@ fn mine_sent_from_here_is_found_on_the_server_by_its_message_id() {
 }
 
 #[test]
+fn a_reply_to_mail_i_started_here_comes_in_to_its_thread() {
+    let (store, map) = store();
+    let draft = Draft {
+        to: "Peter <peter@example.org>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Shall we?".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    // Sent, the server says which of its threads it's in, and Peter's reply comes in to it.
+    let mine = store.save_draft(None, &draft, at(0)).unwrap();
+    store.send_draft(mine, "", at(1)).unwrap();
+    let s1: JmapEmailId = "S1".parse().unwrap();
+    store
+        .set_server_copy(mine, &s1, &ids(&["S"]), &ids(&["$seen"]))
+        .unwrap();
+    assert_eq!(store.sent_without_server_thread().unwrap(), [(mine, s1)]);
+    store.set_server_thread(mine, "Y").unwrap();
+    assert_eq!(store.sent_without_server_thread().unwrap(), []);
+    let peter = import(
+        &store,
+        &map,
+        &server("M1", "Y", &["I"], "peter@example.org", 5),
+    );
+    assert_eq!(
+        store.thread_of(peter).unwrap(),
+        store.thread_of(mine).unwrap()
+    );
+
+    // Sent by an older Waterway, its thread there not kept: the reply came in to a thread of
+    // its own. Once the server says, mine joins it, and the reply stays where it is.
+    let lunch = Draft {
+        subject: "Lunch".into(),
+        ..draft
+    };
+    let older = store.save_draft(None, &lunch, at(10)).unwrap();
+    store.send_draft(older, "", at(11)).unwrap();
+    store
+        .set_server_copy(
+            older,
+            &"S2".parse().unwrap(),
+            &ids(&["S"]),
+            &ids(&["$seen"]),
+        )
+        .unwrap();
+    let reply = import(
+        &store,
+        &map,
+        &server("M2", "Z", &["I"], "peter@example.org", 15),
+    );
+    let theirs = store.thread_of(reply).unwrap().unwrap();
+    let alone = store.thread_of(older).unwrap().unwrap();
+    assert_ne!(alone, theirs);
+    store.set_server_thread(older, "Z").unwrap();
+    assert_eq!(store.thread_of(older).unwrap(), Some(theirs));
+    assert_eq!(
+        store.thread_state(alone).unwrap(),
+        None,
+        "the empty one gone"
+    );
+    assert_eq!(place(&store, reply), Mailbox::Inbox);
+    assert_eq!(place(&store, older), Mailbox::Sent);
+    assert_eq!(store.sent_without_server_thread().unwrap(), []);
+}
+
+#[test]
 fn those_i_write_to_are_known_when_mail_comes_from_the_server() {
     let (store, map) = store();
     // Peter wrote first, and is new; then mail I sent him comes from the server: he's known.
