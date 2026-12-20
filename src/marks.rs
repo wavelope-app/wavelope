@@ -8,7 +8,8 @@
 //!
 //! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
 //! cursor is marked as the cursor moves (j and k, a count, the mouse); `v` again stops, those rows
-//! staying marked, so another stretch can be marked elsewhere. Escape unmarks them all. A key that
+//! staying marked, so another stretch can be marked elsewhere. `⇧V` unmarks the row the cursor's
+//! on (marking, it stops there, the rest staying marked). Escape unmarks them all. A key that
 //! does something to a message then does it to every row marked (`MailList::targets`), and they're
 //! unmarked. A marked row's sheet is gold.
 
@@ -58,6 +59,20 @@ impl<K: Clone + PartialEq> Marks<K> {
             }
             None => self.from = cursor.cloned(),
         }
+    }
+
+    /// `⇧V`: the row the cursor's on unmarked; marking, it stops there, the rest of the stretch
+    /// staying marked. Whether that row was marked.
+    pub fn unmark(&mut self, cursor: Option<&K>, order: &[K]) -> bool {
+        let Some(cursor) = cursor else {
+            return false;
+        };
+        if self.marking() {
+            self.toggle(Some(cursor), order);
+        }
+        let marked = self.marked.contains(cursor);
+        self.marked.retain(|key| key != cursor);
+        marked
     }
 
     /// Only those of `keep` marked (now, with the stretch the cursor's at), `v` off.
@@ -192,6 +207,34 @@ mod tests {
         assert!(marks.clear());
         assert!(marks.all(Some(&5), &order).is_empty());
         assert!(!marks.clear());
+    }
+
+    #[test]
+    fn shift_v_unmarks_the_cursors_row_and_stops_marking_there() {
+        let order = [1, 2, 3, 4, 5, 6];
+        let mut marks = Marks::default();
+        // Marking from 2 down to 4: 4 unmarked, the rest kept, marking stopped.
+        marks.toggle(Some(&2), &order);
+        assert!(marks.unmark(Some(&4), &order));
+        assert!(!marks.marking());
+        assert_eq!(marks.all(Some(&6), &order), [2, 3]);
+        // One in the middle of what's kept; then one that isn't marked: nothing.
+        marks.toggle(Some(&5), &order);
+        marks.toggle(Some(&6), &order);
+        assert!(marks.unmark(Some(&5), &order));
+        assert_eq!(marks.all(Some(&5), &order), [2, 3, 6]);
+        assert!(!marks.unmark(Some(&4), &order));
+        assert!(!marks.unmark(None, &order));
+        assert_eq!(marks.all(Some(&4), &order), [2, 3, 6]);
+        // The last one unmarked: none are, as after Escape.
+        for key in [2, 3, 6] {
+            assert!(marks.unmark(Some(&key), &order));
+        }
+        assert!(marks.is_empty());
+        // Marking from where the cursor is, not moved yet: nothing left.
+        marks.toggle(Some(&1), &order);
+        assert!(marks.unmark(Some(&1), &order));
+        assert!(marks.is_empty());
     }
 
     #[test]

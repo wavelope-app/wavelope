@@ -1,7 +1,7 @@
 //! Vim's combos in a list (`marks.rs`): a count before j, k, g and G goes that far, and before a
 //! key that does something to a message (`4a`) does it to as many rows from the cursor down; `v`
-//! marks rows as the cursor moves, `v` again keeps them for another stretch, Escape unmarks them;
-//! a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
+//! marks rows as the cursor moves, `v` again keeps them for another stretch, `⇧V` unmarks the row
+//! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
 //! for all of them (Escape keeping them marked); refused for all, they stay marked. In the
 //! Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
 
@@ -101,6 +101,43 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("v");
     ui.wait(ms(100));
     ui.shot("marked");
+
+    ui.step("⇧V unmarks the row the cursor's on; marking, it stops there");
+    ui.key_logs(
+        "shift-v",
+        "⇧V: the row the cursor's on",
+        &format!("unmarked email {}", rows[5]),
+    )?;
+    let left = ui.log_has(&marked(&[rows[0], rows[1], rows[2], rows[4]]));
+    ui.check("the others still marked", left)?;
+    ui.key("k k k");
+    ui.key_logs(
+        "shift-v",
+        "⇧V on one in the middle of a stretch",
+        &marked(&[rows[0], rows[1], rows[4]]),
+    )?;
+    ui.key("j");
+    ui.log_mark();
+    ui.key("shift-v");
+    ui.wait(ms(100));
+    let nothing = !ui.log_since("unmarked email") && !ui.log_since("marked emails:");
+    ui.check("on a row not marked, nothing", nothing)?;
+    ui.key_logs(
+        "v j j",
+        "marking from it, two down",
+        &marked(&[rows[0], rows[1], rows[3], rows[4], rows[5]]),
+    )?;
+    ui.key_logs(
+        "shift-v",
+        "⇧V while marking: that row unmarked",
+        &marked(&[rows[0], rows[1], rows[3], rows[4]]),
+    )?;
+    ui.log_mark();
+    ui.key("j");
+    ui.wait(ms(100));
+    let stopped = !ui.log_since("marked emails:");
+    ui.check("marking stopped there: j marks nothing", stopped)?;
+    ui.shot("unmarked");
     ui.key_logs("escape", "Escape unmarks them all", "marked emails: none")?;
     let mailbox = ui.mailbox_of(rows[0]);
     ui.equals("and does nothing else", mailbox.as_str(), "inbox")?;
@@ -256,6 +293,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("v j j marks three", three)?;
     ui.wait(ms(100));
     ui.shot("contacts-marked");
+    ui.log_mark();
+    ui.key("shift-v");
+    let unmarked = ui.log_since("unmarked contact ");
+    let two = (ui.lines_since().iter().rev())
+        .find_map(|line| line.strip_prefix("marked contacts: "))
+        .is_some_and(|ids| ids.split(", ").count() == 2);
+    ui.check(
+        "⇧V unmarks the card the cursor's on, two left",
+        unmarked && two,
+    )?;
     ui.key_logs("escape", "Escape unmarks them", "marked contacts: none")?;
 
     ui.step("In a search's results");
