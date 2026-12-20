@@ -453,6 +453,47 @@ pub fn key_button(
         .child(label.into())
 }
 
+/// A button with no key of its own, as wide as its label: Settings' answers.
+pub fn text_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: ButtonKind,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let (background, border, color, hover) = match kind {
+        ButtonKind::Plain => (theme.sheet, theme.border, theme.text, theme.hover),
+        ButtonKind::Danger => (theme.sheet, theme.border, theme.danger, theme.hover),
+        ButtonKind::Primary => (
+            theme.accent,
+            theme.accent,
+            theme.accent_text,
+            theme.accent.opacity(0.88),
+        ),
+    };
+    div()
+        .id(id.into())
+        .flex_none()
+        .h(ui_px(30.))
+        .flex()
+        .items_center()
+        .px(px(12.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .cursor_pointer()
+        .text_size(ui_px(14.))
+        .line_height(ui_px(20.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(color)
+        .hover(move |style| style.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .child(label.into())
+}
+
 /// A key, drawn like a keycap: `A`, `⌘Z`.
 pub fn key_hint(key: &'static str, theme: &Theme) -> AnyElement {
     div()

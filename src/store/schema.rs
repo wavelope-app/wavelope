@@ -755,6 +755,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
      BEGIN
          UPDATE records SET changed = changed + 1 WHERE uid = 'trash';
      END;",
+    // 27: the cards in the account's address book (`store/cards.rs`, doc/remote-sync.md):
+    // each as the sync last saw it, by its id on the server: its uid, a person's or a group's,
+    // whether Waterway made it (a record's contact's, or the News group), whose it is, its
+    // addresses then, and what Waterway last wrote of what it owns on it.
+    "CREATE TABLE cards (
+         id TEXT PRIMARY KEY,
+         uid TEXT NOT NULL,
+         kind TEXT NOT NULL DEFAULT 'individual',
+         ours INTEGER NOT NULL DEFAULT 0,
+         contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+         emails TEXT NOT NULL DEFAULT '[]',
+         written TEXT
+     );
+     CREATE INDEX cards_contact ON cards(contact_id);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

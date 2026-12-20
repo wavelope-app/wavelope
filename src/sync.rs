@@ -266,6 +266,14 @@ pub fn poke(cx: &App) {
     }
 }
 
+/// Has the sync look at the server at once, as a push would: what it reads changed here (the
+/// address book allowed).
+pub fn look(cx: &App) {
+    if let Some(sync) = cx.try_global::<Sync>() {
+        sync.wake.send(Wake::Server).ok();
+    }
+}
+
 /// The connected session, for a download (`None` before it has connected, or without an
 /// account).
 pub fn client(cx: &App) -> Option<Arc<Client>> {
@@ -752,6 +760,8 @@ impl Engine {
         if self.store().sync_value(RECORDS_READ)?.is_none() {
             self.read_records(&client)?;
         }
+        // The address book (`cards.rs`), after the records it's written from.
+        self.read_cards(&client)?;
         self.pull(&client)?;
         self.fetch_headers(&client)?;
         self.send_changes()?;
@@ -1275,7 +1285,11 @@ impl Engine {
             .name("sync push".into())
             .spawn(move || {
                 let result = (|| -> Result<()> {
-                    let Some(mut events) = client.events("Email,Mailbox", PING)? else {
+                    let types = match client.session.contacts_account() {
+                        Some(_) => "Email,Mailbox,ContactCard",
+                        None => "Email,Mailbox",
+                    };
+                    let Some(mut events) = client.events(types, PING)? else {
                         return Ok(());
                     };
                     log::info!("sync: listening for the server's changes");
@@ -1286,8 +1300,10 @@ impl Engine {
                         }
                         thread_heard.store(Utc::now().timestamp(), Ordering::Relaxed);
                         if let Some(change) = event
-                            && change.changed.get(&client.account).is_some_and(|types| {
-                                types.contains_key("Email") || types.contains_key("Mailbox")
+                            && change.changed.values().any(|types| {
+                                types.contains_key("Email")
+                                    || types.contains_key("Mailbox")
+                                    || types.contains_key("ContactCard")
                             })
                             && wake.send(Wake::Server).is_err()
                         {
@@ -1332,7 +1348,8 @@ impl Engine {
             self.tell(Event::Changed);
         }
         sent?;
-        self.write_records(&client)
+        self.write_records(&client)?;
+        self.write_cards(&client)
     }
 
     /// The changes due, in batches, till none is left: `sent_any` once a batch is done.
@@ -1913,6 +1930,7 @@ pub fn bringing_in(store: &Store) -> Result<bool> {
 }
 
 mod backfill;
+mod cards;
 mod records;
 use crate::store::records::RecordKind;
 use records::RECORDS_READ;

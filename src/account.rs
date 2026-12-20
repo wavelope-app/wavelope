@@ -184,10 +184,22 @@ pub fn limits(access: &Access) -> Option<&'static str> {
              written here is sent. Make one without read-only access, with Email and Email \
              submission.",
         )
+    } else if !access.can_send && !access.can_contacts {
+        Some(
+            "This token can't send mail or reach your contacts: what's written here stays in \
+             Sent, not sent, and who you approve isn't in your address book. Make one with \
+             Email submission and Contacts too.",
+        )
     } else if !access.can_send {
         Some(
             "This token can't send mail: what's written here stays in Sent, not sent. Make \
              one with Email submission too.",
+        )
+    } else if !access.can_contacts {
+        Some(
+            "This token can't reach your contacts: who you approve isn't in your address \
+             book, so its spam filter and your phone don't know them. Make one with Contacts \
+             too.",
         )
     } else {
         None

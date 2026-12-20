@@ -19,6 +19,7 @@ use crate::query::{self, Query};
 use crate::rich;
 
 mod cache;
+pub mod cards;
 mod changes;
 mod contacts;
 mod drafts;

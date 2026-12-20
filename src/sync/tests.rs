@@ -130,6 +130,7 @@ impl Live {
         if self.store.sync_value(RECORDS_READ).unwrap().is_none() {
             self.engine.read_records(&client).unwrap();
         }
+        self.engine.read_cards(&client).unwrap();
         self.engine.pull(&client).unwrap();
         self.engine.fetch_headers(&client).unwrap();
         self.engine.send_changes().unwrap();
@@ -1642,4 +1643,163 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
         .expect("back in its mailbox");
     assert_eq!(email["mailboxIds"].as_object().unwrap().len(), 1);
     assert!(not_mail(&a));
+}
+
+impl Live {
+    /// The address book's cards, as another app sees them: by their uid.
+    fn cards(&self) -> HashMap<String, Value> {
+        let got = self.call("ContactCard/get", json!({"ids": null}));
+        (got["list"].as_array().unwrap().iter())
+            .map(|card| (card["uid"].as_str().unwrap().to_string(), card.clone()))
+            .collect()
+    }
+
+    /// Every card deleted, as a test starts.
+    fn clear_cards(&self) {
+        let ids: Vec<Value> = self
+            .cards()
+            .values()
+            .map(|card| card["id"].clone())
+            .collect();
+        if !ids.is_empty() {
+            let set = self.call("ContactCard/set", json!({"destroy": ids}));
+            assert!(set["notDestroyed"].is_null(), "{set}");
+        }
+    }
+
+    /// A card made on the phone: its id.
+    fn phone_card(&self, uid: &str, name: &str, email: &str) -> String {
+        let books = self.call("AddressBook/get", json!({}));
+        let book = (books["list"].as_array().unwrap().iter())
+            .find(|book| book["isDefault"] == true)
+            .unwrap_or(&books["list"][0])["id"]
+            .clone();
+        let set = self.call(
+            "ContactCard/set",
+            json!({"create": {"p": {"@type": "Card", "version": "1.0", "uid": uid,
+                                    "kind": "individual", "addressBookIds": {book.as_str().unwrap(): true},
+                                    "name": {"full": name},
+                                    "emails": {"e": {"address": email}}}}}),
+        );
+        set["created"]["p"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{set}"))
+            .to_string()
+    }
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
+    use crate::store::cards::NEWS_GROUP;
+    let Some(mut a) = live() else { return };
+    a.clear_cards();
+    // Before the operator says so, nothing is read or written.
+    a.pass();
+    assert!(a.cards().is_empty());
+    a.store.set_cards_wanted(true).unwrap();
+    // A card made on the phone for the stranger, before Waterway reads the address book.
+    let lukas = a.email("Hello from a stranger", "received");
+    let lukas = a.store.sender_of(lukas).unwrap().unwrap().contact_id;
+    assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
+    let phone = a.phone_card("phone-lukas", "Lukas B.", "lukas@example.net");
+    a.pass();
+    assert!(
+        a.store.contact(lukas).unwrap().unwrap().approved,
+        "approved by the card"
+    );
+    // Approved contacts and me: a card each, their record's uid. Lukas has one: no second.
+    let cards = a.cards();
+    let me = a.store.me().unwrap().unwrap().id;
+    let jana = a.store.contact_of("jana@example.sk").unwrap().unwrap();
+    for contact in [me, jana] {
+        let uid = a.uid_of(contact);
+        assert!(cards.contains_key(&uid), "{contact}'s card: {cards:?}");
+    }
+    let janas = &cards[&a.uid_of(jana)];
+    assert_eq!(janas["name"]["full"], "Jana Nováková", "{janas}");
+    assert_eq!(janas["emails"]["e1"]["address"], "jana@example.sk");
+    assert_eq!(
+        cards.len(),
+        4,
+        "me, Jana, Lukas's from the phone, the group: {cards:?}"
+    );
+    let group = &cards[NEWS_GROUP];
+    assert_eq!(group["kind"], "group");
+    assert_eq!(group["name"]["full"], "News");
+
+    // In the news here: the group's member.
+    a.store.set_sender_news(jana, true).unwrap();
+    a.store.set_sender_news(lukas, true).unwrap();
+    a.pass();
+    let members = &a.cards()[NEWS_GROUP]["members"];
+    assert_eq!(members[a.uid_of(jana)], true, "{members}");
+    assert_eq!(members["phone-lukas"], true, "{members}");
+
+    // Her name fixed on the phone: hers here.
+    let janas_id = janas["id"].as_str().unwrap().to_string();
+    let set = a.call(
+        "ContactCard/set",
+        json!({"update": {&janas_id: {"name": {"@type": "Name", "full": "Jana N."}}}}),
+    );
+    assert!(set["notUpdated"].is_null(), "{set}");
+    a.pass();
+    assert_eq!(a.store.contact(jana).unwrap().unwrap().name, "Jana N.");
+    // Her picture here: on her card.
+    let picture = {
+        let image = image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png
+    };
+    let contact = a.store.contact(jana).unwrap().unwrap();
+    a.store
+        .save_contact(&crate::store::ContactEdit {
+            id: Some(jana),
+            name: contact.name,
+            addresses: contact.addresses,
+            picture: crate::store::PictureEdit::Set(picture.clone()),
+            ..crate::store::ContactEdit::default()
+        })
+        .unwrap();
+    a.pass();
+    let card = &a.cards()[&a.uid_of(jana)];
+    let blob = card["media"]["photo"]["blobId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{card}"));
+    let downloaded = a
+        .other
+        .download(
+            blob,
+            "photo",
+            "image/png",
+            &std::sync::atomic::AtomicU64::new(0),
+        )
+        .unwrap();
+    assert_eq!(downloaded, picture);
+    // Read back, it's the picture she has: not written again.
+    a.pass();
+    assert_eq!(a.store.cards_to_write().unwrap().write.len(), 0);
+
+    // Lukas's card deleted on the phone (or by Fastmail's Block): a new sender again.
+    let set = a.call("ContactCard/set", json!({"destroy": [phone]}));
+    assert!(set["notDestroyed"].is_null(), "{set}");
+    a.pass();
+    assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
+    // Jana taken back to New senders here: Waterway's card of hers goes, and from the group.
+    a.store.set_sender_approved(jana, false).unwrap();
+    a.pass();
+    let cards = a.cards();
+    assert!(!cards.contains_key(&a.uid_of(jana)), "{cards:?}");
+    assert!(
+        cards[NEWS_GROUP]["members"]
+            .as_object()
+            .is_none_or(|members| members.is_empty())
+    );
+    // And the next read doesn't approve her again.
+    a.pass();
+    assert!(!a.store.contact(jana).unwrap().unwrap().approved);
+    a.clear_cards();
 }

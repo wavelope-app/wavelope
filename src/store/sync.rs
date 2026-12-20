@@ -389,6 +389,7 @@ impl Store {
                  WHERE contact_id NOT IN (SELECT id FROM contacts WHERE me);
                  DELETE FROM contacts WHERE NOT me;
                  DELETE FROM sync_state;
+                 DELETE FROM cards;
                  UPDATE mailboxes SET jmap_id = NULL;
                  DELETE FROM records WHERE kind = 'tombstone' OR (kind = 'contact' AND
                      contact_id NOT IN (SELECT id FROM contacts));
