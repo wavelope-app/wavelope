@@ -364,6 +364,10 @@ shift+v should deselect the currently selected email.
 
 ## Phase 7.7
 
+Attachments, as [doc/attachments.md](doc/attachments.md) designs them: what a message lists (a photo in its text that names its file, an image that fails to load, the same whether its images load or not) and a double-click on a drawn photo; a reply's quote without references to parts it doesn't have; forwards that carry the original's files and inline images; and attaching files while writing, with the box, uploads and the message's structure on the server. Start with the mockup of the box while writing, and go through the doc's open questions with me first.
+
+## Phase 7.8
+
 Import email from HEY archive. It should properly create the Waterway entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
 
 First analyze the content in `references/mail`, create the import script and launch a preview with all the email imported in that preview, ensuring the preview doesn't connect to the real servers like the installed app does.
@@ -371,6 +375,10 @@ First analyze the content in `references/mail`, create the import script and lau
 Also compare this solution for migrating from HEY to Fastmail vs importing the HEY archive at Fastmail itself. Would it categorize the stuff as we need it to? In which case the import script here isn't necessary.
 
 ## Misc ideas
+
+### Attachment security
+
+Scan attachments before they're opened or saved, refuse to open what could run code, and keep macOS's quarantine on what's saved, as [doc/attachment-security.md](doc/attachment-security.md) recommends.
 
 ### CLI (for agents)
 
