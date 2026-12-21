@@ -12,9 +12,10 @@
 //! - A sender whose first message came in the export's last `SCREENER_DAYS`, whom I never wrote
 //!   to, is taken as still in HEY's Screener: a new sender, their mail in Sort through, unread.
 //! - Anyone else was screened in: approved, their mail in the archive.
-//! - All of it is read but what's in Sort through.
+//! - All of it is read but a Screener's sender's.
 //!
-//! A sender Waterway knows already stays as they are, and their mail goes where it goes for them.
+//! A sender Waterway knows already stays as they are, and their mail goes where it goes for them:
+//! a new sender's to Sort through.
 //! A message is the same as another by its Message-ID: one in the export twice (delivered to two
 //! of my addresses) is imported once, mine if one is, and one the server has is left out. So an
 //! export imported again, or a newer one over it, brings only what's new.
@@ -480,7 +481,10 @@ pub fn plan(
                 Some((Some(known), _)) if known.spam && !known.approved => (Mailbox::Junk, true),
                 Some((Some(known), _)) if known.news => (Mailbox::NewsArchive, true),
                 Some((Some(known), _)) if known.approved => (Mailbox::Archive, true),
-                Some((_, sender)) if sender.kind == Kind::New => (Mailbox::Inbox, false),
+                // A new sender here, theirs in Sort through, as their mail comes; unread only if
+                // HEY's Screener would have it still.
+                Some((Some(_), sender)) => (Mailbox::Inbox, sender.kind != Kind::New),
+                Some((None, sender)) if sender.kind == Kind::New => (Mailbox::Inbox, false),
                 Some((None, sender)) if sender.kind == Kind::News => (Mailbox::NewsArchive, true),
                 _ => (Mailbox::Archive, true),
             }

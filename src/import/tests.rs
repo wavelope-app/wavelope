@@ -472,7 +472,7 @@ fn what_the_server_has_is_left_out_and_a_sender_known_here_stays_as_they_are() {
             ("News here", Mailbox::NewsArchive, true, vec![]),
             ("Approved here", Mailbox::Archive, true, vec![]),
             ("New here", Mailbox::Inbox, false, vec![]),
-            ("Old, new here", Mailbox::Archive, true, vec![],),
+            ("Old, new here", Mailbox::Inbox, true, vec![],),
             ("Newest", Mailbox::Inbox, false, vec![]),
         ]
     );
