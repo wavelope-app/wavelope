@@ -45,6 +45,8 @@ pub struct Report {
     pub messages: usize,
     /// Imported (or to be), to each mailbox.
     pub imported: HashMap<Mailbox, usize>,
+    /// Of them, unread (in Sort through: a sender still in HEY's Screener).
+    pub unread: usize,
     /// The account had them already.
     pub on_server: usize,
     /// In the export twice (the same Message-ID).
@@ -63,9 +65,11 @@ pub struct Report {
 impl Report {
     fn new(mbox: &Mbox, plan: &Plan, account: Option<SyncAccount>, dry_run: bool) -> Self {
         let mut imported = HashMap::new();
+        let mut unread = 0;
         if dry_run {
             for placed in &plan.placed {
                 *imported.entry(placed.mailbox).or_insert(0) += 1;
+                unread += usize::from(!placed.seen);
             }
         }
         let names = |kind| {
@@ -79,6 +83,7 @@ impl Report {
             account,
             messages: mbox.messages.len(),
             imported,
+            unread,
             on_server: plan.on_server,
             again: plan.again,
             news: names(Kind::News),
@@ -109,11 +114,13 @@ impl fmt::Display for Report {
         )?;
         let places: Vec<String> = (SAID.iter())
             .filter_map(|mailbox| Some((mailbox, self.imported.get(mailbox)?)))
-            .map(|(mailbox, count)| {
-                let unread = if *mailbox == Mailbox::Inbox {
-                    ", unread"
-                } else {
-                    ""
+            .map(|(mailbox, &count)| {
+                // Only Sort through's may be unread.
+                let unread = match self.unread {
+                    _ if *mailbox != Mailbox::Inbox => String::new(),
+                    0 => String::new(),
+                    unread if unread == count => ", unread".to_string(),
+                    unread => format!(" ({unread} unread)"),
                 };
                 format!("{count} to {}{unread}", mailbox.name())
             })
@@ -320,11 +327,11 @@ impl Engine {
                 if let Some(id) = created["id"].as_str() {
                     ids.insert(index, id.to_string());
                 }
-                let mailbox = (plan.placed.iter())
+                let placed = (plan.placed.iter())
                     .find(|placed| placed.message == index)
-                    .map(|placed| placed.mailbox)
                     .context("the server's answer")?;
-                *report.imported.entry(mailbox).or_insert(0) += 1;
+                *report.imported.entry(placed.mailbox).or_insert(0) += 1;
+                report.unread += usize::from(!placed.seen);
             }
             for (creation, error) in set.not_created {
                 let index: usize = creation.parse().context("the server's answer")?;

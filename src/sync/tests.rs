@@ -2326,6 +2326,11 @@ fn an_export_is_imported_where_its_mail_goes_once_and_its_senders_made_contacts(
     );
     assert_eq!(imported(Mailbox::NewsArchive), 2);
     assert_eq!(imported(Mailbox::Inbox), 1);
+    assert_eq!(report.unread, 1);
+    assert!(
+        report.to_string().contains("1 to Inbox, unread."),
+        "{report}"
+    );
     assert_eq!((report.again, report.on_server, report.made), (1, 0, 3));
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.new, ["new@import.example"]);
@@ -2417,4 +2422,29 @@ fn an_export_is_imported_where_its_mail_goes_once_and_its_senders_made_contacts(
     assert!(!newcomer.approved, "a new sender");
     assert_eq!(newcomer.name, "Newcomer");
     assert!(live.store.email(issue).unwrap().unwrap().seen);
+}
+
+#[test]
+fn an_imports_report_says_what_went_where_and_what_of_sort_through_is_unread() {
+    let report = |inbox, unread| super::import::Report {
+        account: Some(SyncAccount {
+            server: "http://127.0.0.1:18080".into(),
+            username: "me@example.com".into(),
+        }),
+        messages: 120,
+        imported: HashMap::from([(Mailbox::Archive, 100), (Mailbox::Inbox, inbox)]),
+        unread,
+        ..Default::default()
+    };
+    let first =
+        |report: super::import::Report| report.to_string().lines().next().unwrap().to_string();
+    let into = "me@example.com's account at http://127.0.0.1:18080";
+    assert_eq!(
+        first(report(3, 2)),
+        format!(
+            "Imported 103 of the export's 120 messages into {into}: 100 to Archive, 3 to Inbox (2 unread)."
+        )
+    );
+    assert!(first(report(3, 3)).ends_with("3 to Inbox, unread."));
+    assert!(first(report(3, 0)).ends_with("100 to Archive, 3 to Inbox."));
 }

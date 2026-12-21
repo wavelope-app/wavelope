@@ -13,6 +13,10 @@ HEY exports one mbox file with all the mail and its attachments, and the contact
 - **Replies:** 97 of the 332 with `In-Reply-To` have no `References` (HEY writes them so); the server threads them (Stalwart did, and Waterway takes the server's threads).
 - **The file:** a `From ` line before each message (its time when it came, in UTC, matching the Date to the second or so), the message in CRLF, an empty line after it; a line starting `From ` in a message is written `>From ` (16 of them).
 
+HEY's contacts export (`contacts.vcf`, 553 cards, each a name and one address, one with a photo: mine) says nothing of the Screener either. No groups, notes or fields of HEY's own. It has 359 of the export's 361 senders, the 15 first seen in its last 30 days among them, and every newsletter; 69 of the 73 people I wrote to; and 156 addresses found nowhere in the export, half of them a service's (`info@`, `no-reply@`), the rest people's. Its names are the mail's for 302 of the 318 that have one; of the 16 others, some are better (a person's name where the mail has their company's), some worse (an address's local part, "Abridged recipients"), and commas come escaped (`Surname\, Name`).
+
+A second export, a week on (2026-12-21), has 2,174 messages: 106 new, and 187 of the first's gone, from June to November 2026 (150 from the archive, 37 from News archive), every one of their senders with other mail still in it. The operator had turned on HEY's recycling in between.
+
 So what the brief asked for, Paper Trail to the archive, contacts that go to News and blocked contacts, can't come from the export: it's worked out from the mail, and the blocked are left out (the operator's decision).
 
 ## Where it goes
@@ -32,5 +36,6 @@ It wouldn't put the mail where it goes here: there's nothing in the export to go
 ## Not done
 
 - A message deleted for good after it was imported comes back with a newer export (the server no longer has its Message-ID). Waterway keeps no list of what it imported.
-- HEY's vCard isn't read: whether it says anything of the Screener or The Feed wasn't looked at.
+- Mail a newer export no longer has (recycled in HEY, or deleted there) stays on the account: the import only adds. The second export over the first, in the preview: 106 imported, 2,059 there already, the 187 recycled kept, the sender blocked in the preview still blocked.
+- HEY's vCard isn't read. It has no Screener, and its names are the mail's but for a few, no better on the whole. Its 156 people without mail in the export could be contacts (suggested in To), but whether HEY screened them in or out isn't known, and approved they'd be cards in Fastmail's address book, past its spam filter.
 - It wasn't run against Fastmail: only against the local Stalwart, whose limits were raised for it. How Fastmail takes some 2,000 uploads and imports in a row, and the paged `Email/query` and `Email/get` of `header:Message-ID` over the whole account, is yet to be seen: `--dry-run` first, then the import, which can be run again if it stops.
