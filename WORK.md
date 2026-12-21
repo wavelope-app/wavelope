@@ -57,7 +57,26 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] A file saved to Downloads, or opened, has no `com.apple.quarantine` attribute, so Gatekeeper doesn't ask before an app or script from mail first runs. Safari and Mail set it (`LSQuarantine`). Not done: the operator's decision.
 
+### Image menu (2026-12-21)
+
+- [ ] Save to Downloads and Use as Contact's Picture fetch an image from the web again: its bytes aren't kept once it's decoded (`images.rs`). Fine while it's there; an image gone from its server since it was drawn says it couldn't be saved.
+- [ ] What goes wrong opening or saving an image is said under the message's own text, also for an image in one of its forwards.
+- [ ] The Downloads stack's bounce (`com.apple.DownloadFileFinished`) isn't checked anywhere: off screen nothing is posted, and the VM's checks can't see the Dock.
+
 ## Done
+
+### 2026-12-21 — Escape goes up to Sort through from any other list or Contacts' index (main)
+
+- [x] Asked: Escape on a section's top page (News, Contacts) lands on the Inbox's Sort through, the top Escape reaches from anywhere (30d9e3d). From a drawer's list, Writings', News's or Contacts' index; on Sort through nothing, as before. Marks are unmarked first, and a contact's page and a search still go back to where they were opened from. No back button on those pages: Escape alone, as asked.
+- [x] Checks: formatting and both Clippy runs clean. 520 Rust tests. Off screen, 1992 passed (`drawers`: from each of Sent, Drafts, News, News's archive, the archive, Get back to, the Trash, Contacts' index and Spammers; nowhere from Sort through; from a newsletter its list, then Sort through). VM full: 554 passed, 0 failed (`target/e2e-vm/20261221-150210/`).
+
+### 2026-12-21 — A right-click on an image in a message opens its menu (main)
+
+- [x] Asked: a right-click menu on images in a message's text: Open image in browser; Use as the contact's profile picture (the cropper for whoever sent the message); Save to Downloads (19ae346).
+- [x] Drawn in the read-only field as the spelling menu is (`TextField`'s `ImageChoice`), at the mouse, on an image that's drawn only: no chip, nothing in a new or blocked sender's mail, and `Store::remote_content` asked again before anything's done (`email_view/image_menu.rs`). While it's open it has the keyboard, as a menu of macOS's does: a key closes it and does nothing else (a keystroke interceptor), so `a` archives nothing and Escape doesn't leave the message.
+- [x] Open Image in Browser: its URL; an inline image's attachment, or a `data:` URL written to a private folder, opened as a file in the default browser (`NSWorkspace`'s app for `https:`). Use as Contact's Picture: the sender's page (mine: my card) with the editor over it, the image under the picture's circle (`root::take_picture_in_main_window`, `ContactEditor::take_image`), from another window too. Save to Downloads: under its file's name or its URL's last part, an extension added for what it is when it has none (`images::file_name`), the next name when taken; the Downloads stack bounces for it, as for Safari's.
+- [x] Labels in macOS's title case, as the spelling menu's: Open Image in Browser, Use as Contact's Picture, Save to Downloads.
+- [x] Checks: formatting and both Clippy runs clean. 520 Rust tests (new: the name an image is saved under). Off screen, 1969 passed (new `image-menu`, 35: no menu on the text, a key closing it, a copy and then the next name, the browser said, Maria's page and editor with the photo under the circle, kept as she's saved; a new sender's chips with none). VM: core and news, 232 passed, 0 failed (`target/e2e-vm/20261221-145726/`; `news` right-clicks the newsletter's picture, Escape closes the menu, Save to Downloads leaves a PNG in the VM's Downloads).
 
 ### 2026-12-21 — New mail comes in while Fastmail's push stream is deaf (main)
 
