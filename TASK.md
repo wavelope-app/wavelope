@@ -396,4 +396,6 @@ Review whether we should perform additional checks on senders, depending on what
 
 Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
 
+## Peak
 
+Howering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
