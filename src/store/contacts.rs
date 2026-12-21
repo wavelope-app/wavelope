@@ -310,6 +310,35 @@ impl Store {
         self.sender(&from.email)?.context("the sender is gone")
     }
 
+    /// A sender of mail imported from another service's export (`import.rs`), new here, made a
+    /// contact before their mail comes in from the server: named `name` (as the server reads
+    /// their From), first seen `at`, approved, and in the news if `news`. Someone the address is
+    /// already one of stays as they are: `None`.
+    pub fn add_imported_sender(
+        &self,
+        address: &str,
+        name: &str,
+        at: Option<DateTime<Utc>>,
+        news: bool,
+    ) -> Result<Option<ContactId>> {
+        if self.contact_of(address)?.is_some() {
+            return Ok(None);
+        }
+        self.in_transaction(|store| {
+            store.connection.execute(
+                "INSERT INTO contacts (name, first_seen_at, approved, news) VALUES (?1, ?2, 1, ?3)",
+                params![name.trim(), at.map(timestamp), news],
+            )?;
+            let id = ContactId(store.connection.last_insert_rowid());
+            store.give_face(id)?;
+            store.connection.execute(
+                "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
+                params![address.trim().to_lowercase(), id],
+            )?;
+            Ok(Some(id))
+        })
+    }
+
     /// Sets contact `id`'s flags, without moving their mail (for the sample mail, and an undo).
     /// Approved or blocked, they're no spammer (`set_sender_spam`).
     pub fn set_sender_flags(

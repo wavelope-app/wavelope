@@ -139,7 +139,13 @@ fn save_token(account: &SyncAccount, token: &str) -> Result<()> {
 
 /// The token to sign in to `account` with: the environment's, or the Keychain's.
 pub fn token(account: &SyncAccount, cx: &App) -> Result<String> {
-    if let Some(token) = &overrides(cx).token {
+    token_for(account, overrides(cx))
+}
+
+/// The token to sign in to `account` with, `overrides`' or the Keychain's: the app's, and
+/// `--import`'s, which has no window.
+pub fn token_for(account: &SyncAccount, overrides: &Overrides) -> Result<String> {
+    if let Some(token) = &overrides.token {
         return Ok(token.clone());
     }
     saved_token(account)?.with_context(|| {

@@ -2192,8 +2192,10 @@ pub fn bringing_in(store: &Store) -> Result<bool> {
 
 mod backfill;
 mod cards;
+mod import;
 mod records;
 use crate::store::records::RecordKind;
+pub use import::import_mbox;
 use records::RECORDS_READ;
 #[cfg(test)]
 mod tests;

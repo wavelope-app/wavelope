@@ -36,6 +36,7 @@ mod headers;
 mod help;
 mod hover_card;
 mod images;
+mod import;
 mod input_log;
 mod input_source;
 mod jmap;
@@ -138,6 +139,9 @@ enum Command {
     Vacuum,
     /// `--records`: Waterway's records as the server has them (`store/records.rs`), as JSON.
     Records,
+    /// `--import FILE`: the mail in an mbox file, another service's export (HEY's), put on the
+    /// database's account (`import.rs`, `sync/import.rs`); with `--dry-run`, what it would do.
+    Import { file: PathBuf, dry_run: bool },
 }
 
 impl Args {
@@ -169,6 +173,7 @@ impl Args {
     fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Self> {
         let mut options = Self::mine(Store::default_path());
         let mut named = false;
+        let mut dry_run = false;
         let mut args = args;
         while let Some(arg) = args.next() {
             let mut path = || -> anyhow::Result<PathBuf> {
@@ -191,6 +196,15 @@ impl Args {
                 Some("--server") => options.server = Some(path()?.to_string_lossy().into()),
                 Some("--user") => options.user = Some(path()?.to_string_lossy().into()),
                 Some("--into") => options.into = Some(path()?),
+                Some("--import") => {
+                    anyhow::ensure!(options.command.is_none(), "one of --import and the others");
+                    let file = path()?;
+                    options.command = Some(Command::Import {
+                        file,
+                        dry_run: false,
+                    });
+                }
+                Some("--dry-run") => dry_run = true,
                 Some(flag @ ("--restore-points" | "--restore-to" | "--vacuum" | "--records")) => {
                     anyhow::ensure!(options.command.is_none(), "one of {flag} and the others");
                     options.command = Some(match flag {
@@ -207,8 +221,20 @@ impl Args {
             options.into.is_none() || matches!(options.command, Some(Command::RestoreTo(_))),
             "--into goes with --restore-to"
         );
+        if dry_run {
+            match &mut options.command {
+                Some(Command::Import { dry_run, .. }) => *dry_run = true,
+                _ => anyhow::bail!("--dry-run goes with --import"),
+            }
+        }
+        let import = matches!(options.command, Some(Command::Import { .. }));
+        anyhow::ensure!(
+            !import || !(options.empty || options.preview || options.mail.is_some()),
+            "--import puts mail on the account's server: not --empty, --mail or --preview"
+        );
         anyhow::ensure!(
             options.command.is_none()
+                || import
                 || !(options.empty
                     || options.preview
                     || options.mail.is_some()
@@ -286,7 +312,52 @@ impl Args {
                 );
                 recovery::restore_copy(&self.database, at, into)
             }
+            Command::Import { file, dry_run } => self.import(file, *dry_run),
         }
+    }
+
+    /// `--import FILE`: the mail in an mbox file put on the database's account, with Waterway
+    /// quit, and the senders new here made contacts (`sync/import.rs`). A new database is made
+    /// first, to sync with the account `--server` and `--user` name. With `--dry-run`, what it
+    /// would do, nothing imported or made (Waterway may be open): without a database, what the
+    /// export alone says.
+    fn import(&self, file: &Path, dry_run: bool) -> anyhow::Result<String> {
+        let progress = &mut |line: &str| eprintln!("{line}");
+        let account = |store: &Store| -> anyhow::Result<_> {
+            let Some(account) = store.sync_account()? else {
+                return Ok(None);
+            };
+            let token = account::token_for(&account, &account::Overrides::from_env())?;
+            Ok(Some((account, token)))
+        };
+        if dry_run {
+            // Only read: the database's account, as it is.
+            let account = match self.database.exists() {
+                true => account(&Store::open(&self.database)?)?,
+                false => None,
+            };
+            let report = sync::import_mbox(&self.database, file, account, true, progress)?;
+            return Ok(report.to_string());
+        }
+        // A new database made first, as `open` makes one, for the archive to take over.
+        let made = !self.database.exists();
+        if made {
+            drop(self.open()?);
+        }
+        recovery::with_app_quit(&self.database, || {
+            let store = if made {
+                Store::open(&self.database)?
+            } else {
+                self.open()?
+            };
+            let account = anyhow::Context::context(
+                account(&store)?,
+                "the database doesn't sync with an account: mail is imported into one \
+                 (connect it in Settings, or name it with --server and --user)",
+            )?;
+            let report = sync::import_mbox(&self.database, file, Some(account), false, progress)?;
+            Ok(report.to_string())
+        })
     }
 
     fn open(&self) -> anyhow::Result<Store> {
@@ -842,6 +913,72 @@ mod startup_tests {
             vec!["--server", "--user", "me@example.com"],
         ] {
             assert!(Args::parse(args.into_iter().map(Into::into)).is_err());
+        }
+    }
+
+    #[test]
+    fn an_import_takes_a_file_and_a_dry_run_and_what_makes_its_database_new() {
+        let parse = |args: &[&str]| Args::parse(args.iter().map(Into::into));
+        let import = parse(&["--db", "/tmp/x.sqlite", "--import", "/tmp/hey.mbox"]).unwrap();
+        assert_eq!(
+            import.command,
+            Some(Command::Import {
+                file: "/tmp/hey.mbox".into(),
+                dry_run: false
+            })
+        );
+        let dry = parse(&[
+            "--dry-run",
+            "--db",
+            "/tmp/x.sqlite",
+            "--import",
+            "/tmp/hey.mbox",
+        ]);
+        assert!(matches!(
+            dry.unwrap().command,
+            Some(Command::Import { dry_run: true, .. })
+        ));
+        // A new database syncing with an account, given my picture and signatures, as the
+        // preview's is.
+        let preview = [
+            "--db",
+            "/tmp/x.sqlite",
+            "--server",
+            "http://127.0.0.1:18080",
+            "--user",
+            "me@example.com",
+            "--my-picture",
+            "/tmp/me.jpg",
+            "--my-signatures",
+            "/tmp/s.json",
+            "--import",
+            "/tmp/hey.mbox",
+        ];
+        assert!(parse(&preview).is_ok());
+        for args in [
+            &["--import"][..],
+            &["--dry-run"],
+            &["--vacuum", "--dry-run"],
+            &["--import", "/tmp/hey.mbox", "--vacuum"],
+            &["--vacuum", "--import", "/tmp/hey.mbox"],
+            &["--import", "/tmp/hey.mbox", "--mail", "/tmp/mail.json"],
+            &[
+                "--db",
+                "/tmp/x.sqlite",
+                "--import",
+                "/tmp/hey.mbox",
+                "--preview",
+            ],
+            &["--import", "/tmp/hey.mbox", "--empty"],
+            &[
+                "--vacuum",
+                "--server",
+                "http://127.0.0.1:18080",
+                "--user",
+                "me@example.com",
+            ],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
         }
     }
 

@@ -377,6 +377,15 @@ fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
     Ok((archiver, archiving))
 }
 
+/// Does `work` to `database` with Waterway quit (refused while one has it open), every commit
+/// it makes archived as the app's are: `--import`'s.
+pub fn with_app_quit<T>(database: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let (mut archiver, _archiving) = take_over(database, system_clock())?;
+    let done = work();
+    archiver.flush()?;
+    done
+}
+
 /// What `--restore-points` says: what the archive can restore the database to.
 pub fn restore_points(database: &Path) -> Result<String> {
     let archive = Archive::of(database);
