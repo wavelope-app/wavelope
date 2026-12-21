@@ -63,7 +63,18 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] What goes wrong opening or saving an image is said under the message's own text, also for an image in one of its forwards.
 - [ ] The Downloads stack's bounce (`com.apple.DownloadFileFinished`) isn't checked anywhere: off screen nothing is posted, and the VM's checks can't see the Dock.
 
+### Link menu (2026-12-21)
+
+- [ ] A picture drawn in a link has the image's menu alone: nothing there copies its link's URL (Safari's menu has Copy Link beside the image's items). A newsletter's buttons and banners are often such pictures.
+- [ ] A link in a message being written (compose) has no Copy URL: a right-click there opens the editing menu (Cut, Copy, Paste), as before.
+
 ## Done
+
+### 2026-12-21 — A right-click on a link in a message opens its menu: Copy URL (main)
+
+- [x] Asked: a right-click menu for links in a message's text, with Copy URL putting the URL on the pasteboard (9868900).
+- [x] It opens where the pointing hand shows (`TextField::link_under`, shared with the hover), at the mouse, for a link to the web or a mail address: the URL as the message has it, `mailto:` too, and nothing opened. A chip a click opens in the browser has it too (its link's URL, or with none the image's; nothing loads). A picture drawn in a link keeps the image's menu. The band's address (`contact:`) and an inline image's chip (`cid:`) have none. It works as the image's menu does, the two now one read-only menu (`ReadOnlyMenu`): a key closes it and does nothing else, and a click beside it closes it.
+- [x] Checks: formatting and both Clippy runs clean. 520 Rust tests. Off screen, 2018 passed (new `link-menu`, 26: no menu on the text, `a` and Escape closing it and doing nothing else, a click beside it, Copy URL on the pasteboard and nothing opened, `a` archiving again once it's gone, a new sender's linked chip copying the link and loading nothing, no menu on the band's address). VM: core and new-sender, 253 passed, 0 failed (`target/e2e-vm/20261221-213159/`; `new-sender` right-clicks the build's link, clicks Copy URL and reads it back with `pbpaste`).
 
 ### 2026-12-21 — Escape goes up to Sort through from any other list or Contacts' index (main)
 
