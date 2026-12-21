@@ -406,17 +406,36 @@ struct ContextMenu {
     misspelling: Option<Misspelling>,
     /// A message shown instead of any items (⌘S found nothing to fix).
     notice: Option<&'static str>,
-    /// An image drawn in read-only text, right-clicked: its menu (`ImageChoice`) alone.
-    image: Option<MenuImage>,
+    /// An image drawn in read-only text, or a link in it, right-clicked: its menu alone.
+    read_only: Option<ReadOnlyMenu>,
     _suggestions_task: Option<Task<()>>,
 }
 
-/// The image a menu is for: its source, and what it's loaded from. While its menu is open it
-/// has the keyboard, as a menu of macOS's does: a key closes it and does nothing else (`keys`).
-struct MenuImage {
-    source: String,
-    request: ImageRequest,
+/// A right-click's menu in read-only text, and what it's for. While it's open it has the
+/// keyboard, as a menu of macOS's does: a key closes it and does nothing else (`keys`).
+struct ReadOnlyMenu {
+    on: MenuOn,
     _keys: Subscription,
+}
+
+enum MenuOn {
+    /// An image drawn there: its source, and what it's loaded from (`ImageChoice`).
+    Image {
+        source: String,
+        request: ImageRequest,
+    },
+    /// A link, or a chip a click opens in the browser: its URL (Copy URL).
+    Link(String),
+}
+
+impl MenuOn {
+    /// As the log has it: `closed the link menu`.
+    fn what(&self) -> &'static str {
+        match self {
+            MenuOn::Image { .. } => "image",
+            MenuOn::Link(_) => "link",
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -584,8 +603,9 @@ impl TextField {
     }
 
     /// Shows rich text in a read-only field, with the parts to mute (a signature): its headings,
-    /// list items, quotes (muted, with a bar), links (a click opens one: `OpenLink`), bold and
-    /// the rest. The selection stays if the text is the same.
+    /// list items, quotes (muted, with a bar), links (a click opens one: `OpenLink`; a
+    /// right-click's menu copies its URL), bold and the rest. The selection stays if the text is
+    /// the same.
     pub fn set_rich_text(&mut self, rich: &Rich, muted: Vec<Range<usize>>, cx: &mut Context<Self>) {
         if self.content != rich.text {
             self.content = rich.text.clone();
@@ -2112,28 +2132,32 @@ impl TextField {
             self.select_to_place(self.place_for_mouse_position(event.position), window, cx);
         }
         if self.read_only && !self.spans.is_empty() {
-            let over = self.layout.as_ref().is_some_and(|layout| {
-                let position = event.position - layout.text_origin;
-                let offset = layout.offset_for_position(position);
-                // In a figure: on an image with a link over it.
-                if layout.line_for_offset(offset).figure.is_some() {
-                    return layout
-                        .figure_image_at(offset)
-                        .is_some_and(|image| image.contains(&position))
-                        && self.link_at(offset).is_some();
-                }
-                // Over the text, not past the end of its line.
-                let line = layout.line_for_offset(offset);
-                let at = layout.position_for_offset(offset);
-                (at.y - position.y).abs() < line.line_height * line.rows as f32
-                    && self.link_at(offset).is_some()
-                    && position.x <= layout.position_for_offset(offset + 1).x.max(at.x) + px(2.)
-            });
+            let over = self.link_under(event.position).is_some();
             if over != self.over_link {
                 self.over_link = over;
                 cx.notify();
             }
         }
+    }
+
+    /// What a click at `position` (in the window) opens (`link_at`), where the mouse is over
+    /// it, as it was drawn last: where the pointing hand shows, and what a right-click's Copy URL
+    /// copies.
+    fn link_under(&self, position: Point<Pixels>) -> Option<String> {
+        let layout = self.layout.as_ref()?;
+        let position = position - layout.text_origin;
+        let offset = layout.offset_for_position(position);
+        let line = layout.line_for_offset(offset);
+        let over = if line.figure.is_some() {
+            // In a figure: on an image with a link over it.
+            (layout.figure_image_at(offset)).is_some_and(|image| image.contains(&position))
+        } else {
+            // Over the text, not past the end of its line.
+            let at = layout.position_for_offset(offset);
+            (at.y - position.y).abs() < line.line_height * line.rows as f32
+                && position.x <= layout.position_for_offset(offset + 1).x.max(at.x) + px(2.)
+        };
+        over.then(|| self.link_at(offset)).flatten()
     }
 
     // MARK: Automatic diacritics
@@ -2292,7 +2316,7 @@ impl TextField {
             anchor: MenuAnchor::Text(self.cursor_offset()),
             misspelling: None,
             notice: Some(notice),
-            image: None,
+            read_only: None,
             _suggestions_task: None,
         });
         cx.notify();
@@ -2343,7 +2367,7 @@ impl TextField {
                 suggestions: None,
             }),
             notice: None,
-            image: None,
+            read_only: None,
             _suggestions_task: Some(task),
         }
     }
@@ -2355,7 +2379,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         if self.read_only {
-            return self.open_image_menu(event.position, window, cx);
+            return self.open_read_only_menu(event.position, window, cx);
         }
         window.focus(&self.focus_handle, cx);
         let offset = self.place_for_mouse_position(event.position).0;
@@ -2378,7 +2402,7 @@ impl TextField {
                 anchor,
                 misspelling: None,
                 notice: None,
-                image: None,
+                read_only: None,
                 _suggestions_task: None,
             }
         };
@@ -2387,25 +2411,32 @@ impl TextField {
     }
 
     /// A right-click in read-only text: on an image drawn there (loaded, not a chip), its menu
-    /// at the mouse (`ImageChoice`); anywhere else, nothing.
-    fn open_image_menu(
+    /// (`ImageChoice`); on a link (`link_under`) to the web or a mail address, Copy URL; anywhere
+    /// else, nothing. At the mouse.
+    fn open_read_only_menu(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(source) = self.drawn_image_at(position) else {
-            return;
-        };
-        let Some(request) = self.pictures.get(&source).cloned() else {
-            return;
+        let image = (self.drawn_image_at(position))
+            .and_then(|source| Some((self.pictures.get(&source)?.clone(), source)));
+        let on = match image {
+            Some((request, source)) => MenuOn::Image { source, request },
+            None => match self.link_under(position) {
+                Some(url) if rich::external_link(&url) => MenuOn::Link(url),
+                _ => return,
+            },
         };
         cx.stop_propagation();
         window.focus(&self.focus_handle, cx);
-        crate::debug_log(format_args!(
-            "opened the menu of image {}",
-            images::short(&source)
-        ));
+        match &on {
+            MenuOn::Image { source, .. } => crate::debug_log(format_args!(
+                "opened the menu of image {}",
+                images::short(source)
+            )),
+            MenuOn::Link(url) => crate::debug_log(format_args!("opened the menu of link {url}")),
+        }
         // Any key closes it, in this window, and goes no further.
         let field = cx.entity().downgrade();
         let window_id = window.window_handle().window_id();
@@ -2421,49 +2452,59 @@ impl TextField {
                 return;
             };
             cx.stop_propagation();
-            field.update(cx, |field, cx| field.close_image_menu(cx));
+            field.update(cx, |field, cx| field.close_read_only_menu(cx));
         });
         self.context_menu = Some(ContextMenu {
             anchor: MenuAnchor::Mouse(position),
             misspelling: None,
             notice: None,
-            image: Some(MenuImage {
-                source,
-                request,
-                _keys: keys,
-            }),
+            read_only: Some(ReadOnlyMenu { on, _keys: keys }),
             _suggestions_task: None,
         });
         cx.notify();
     }
 
-    fn close_image_menu(&mut self, cx: &mut Context<Self>) {
-        if self
-            .context_menu
-            .as_ref()
-            .is_some_and(|menu| menu.image.is_some())
-        {
-            self.context_menu = None;
-            crate::debug_log(format_args!("closed the image menu"));
+    /// Closes an image's or a link's menu, if one's open: `closed the link menu`.
+    fn close_read_only_menu(&mut self, cx: &mut Context<Self>) {
+        let menu = self.context_menu.take_if(|menu| menu.read_only.is_some());
+        if let Some(menu) = menu.and_then(|menu| menu.read_only) {
+            crate::debug_log(format_args!("closed the {} menu", menu.on.what()));
             cx.notify();
         }
     }
 
+    /// What an image's or a link's menu is for, taken as an item's picked: the menu closes.
+    fn take_read_only_menu(&mut self) -> Option<MenuOn> {
+        let menu = self.context_menu.take_if(|menu| menu.read_only.is_some())?;
+        Some(menu.read_only?.on)
+    }
+
     /// An item picked in an image's menu: it closes, and the field says what was picked.
     fn choose_image(&mut self, choice: ImageChoice, cx: &mut Context<Self>) {
-        let Some(image) = self.context_menu.take().and_then(|menu| menu.image) else {
+        let Some(MenuOn::Image { source, request }) = self.take_read_only_menu() else {
             return;
         };
         crate::debug_log(format_args!(
             "image menu: {} image {}",
             choice.code(),
-            images::short(&image.source)
+            images::short(&source)
         ));
         cx.emit(TextFieldEvent::ImageChosen {
-            source: image.source,
-            request: image.request,
+            source,
+            request,
             choice,
         });
+        cx.notify();
+    }
+
+    /// Copy URL, picked in a link's menu: it closes, and the link's URL is on the pasteboard, as
+    /// it's written in the message (`mailto:` too).
+    fn copy_link(&mut self, cx: &mut Context<Self>) {
+        let Some(MenuOn::Link(url)) = self.take_read_only_menu() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+        crate::debug_log(format_args!("copied link {url}"));
         cx.notify();
     }
 
@@ -2587,33 +2628,24 @@ impl TextField {
             items.push(menu_label(notice, false, &colors));
         }
 
-        // An image's: its items alone.
-        let image = menu.image.is_some();
-        if image {
-            items.extend(ImageChoice::ALL.into_iter().map(|choice| {
-                menu_item(choice.code(), None, choice.label(), true, &colors)
-                    .relative()
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+        // An image's or a link's: its items alone, each where the tests can click it (`image
+        // menu: save to downloads`, `link menu: copy url`).
+        match menu.read_only.as_ref().map(|menu| &menu.on) {
+            Some(MenuOn::Image { .. }) => {
+                items.extend(ImageChoice::ALL.into_iter().map(|choice| {
+                    let item = menu_item(choice.code(), None, choice.label(), true, &colors)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.choose_image(choice, cx)
-                        }),
-                    )
-                    // Where it is, for the tests to click: `image menu: save to downloads`.
-                    .child(
-                        gpui::canvas(
-                            move |bounds, _, _| {
-                                let what = format!("image menu: {}", choice.code());
-                                crate::layout::log_position(what, bounds.center());
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-                    .into_any_element()
-            }));
+                        }));
+                    placed(item, format!("image menu: {}", choice.code()))
+                }));
+            }
+            Some(MenuOn::Link(_)) => {
+                let item = menu_item("copy url", None, "Copy URL", true, &colors)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_link(cx)));
+                items.push(placed(item, "link menu: copy url".to_string()));
+            }
+            None => {}
         }
 
         // With a misspelling, every row has a column for its key (1–9, I, L) so the labels line up.
@@ -2659,7 +2691,9 @@ impl TextField {
             );
         }
 
-        if !image && let MenuAnchor::Mouse(_) = menu.anchor {
+        if menu.read_only.is_none()
+            && let MenuAnchor::Mouse(_) = menu.anchor
+        {
             if numbered {
                 items.push(menu_separator(&colors));
             }
@@ -2701,7 +2735,7 @@ impl TextField {
                         theme::menu_panel(cx)
                             .min_w(px(if menu.notice.is_some() { 0. } else { 220. }))
                             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                this.close_image_menu(cx);
+                                this.close_read_only_menu(cx);
                                 this.context_menu = None;
                                 cx.notify();
                             }))
@@ -2777,6 +2811,17 @@ fn menu_item(
                 .child(key)
         }))
         .child(label.into())
+}
+
+/// A menu row that logs where it's drawn, as `what`, for the tests to click.
+fn placed(item: gpui::Stateful<gpui::Div>, what: String) -> AnyElement {
+    let at = gpui::canvas(
+        move |bounds, _, _| crate::layout::log_position(what, bounds.center()),
+        |_, _, _, _| {},
+    );
+    (item.relative())
+        .child(at.absolute().top_0().left_0().size_full())
+        .into_any_element()
 }
 
 fn menu_label(label: &'static str, indented: bool, colors: &MenuColors) -> AnyElement {

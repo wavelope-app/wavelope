@@ -326,6 +326,32 @@ scenario_new_sender() {
   check "Escape goes back to the message" wait_for 3 log_since "went back from contact $contact"
   key $KEY_Q
   check "q still works: it approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
+
+  # The menu's keys, a click beside it, a chip in a link and the band's address are tested off
+  # screen (src/ui_tests/link_menu.rs). Here, a real right-click, and the real pasteboard.
+  step "A right-click on a link in a message's text opens its menu; Copy URL puts the URL on the pasteboard"
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: the list" wait_for 3 log_since "showed list"
+  key $KEY_G
+  check "g: the build, the newest" wait_for 3 selected_is "$build"
+  key $KEY_RETURN
+  check "Return opens it" wait_for 3 log_since "opened email $build"
+  check "its link is on screen" wait_for 3 log_has "link of email $build at "
+  link=$(at "link of email $build")
+  url=https://forge.dev/me/waterway/builds/1182
+  log_mark
+  right_click "${link%,*}" "${link#*,}"
+  check "a right-click on it: its menu" wait_for 3 log_since "opened the menu of link $url"
+  sleep 0.3
+  shot 02d-link-menu
+  copy=$(at "link menu: copy url")
+  check "Copy URL is in it" test -n "$copy"
+  click "${copy%,*}" "${copy#*,}"
+  check "a click copies the link" wait_for 3 log_since "copied link $url"
+  check "its URL, on the pasteboard" equals "$(pbpaste)" "$url"
+  check "not opened" not_logged_since "opened link"
+  check "still in front" app_in_front
 }
 
 scenario_spam() {
