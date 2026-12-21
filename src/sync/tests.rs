@@ -1567,6 +1567,8 @@ fn a_failed_push_stream_waits_for_the_next_poll() {
     let push = Push {
         running: Arc::new(AtomicBool::new(false)),
         heard: Arc::new(AtomicI64::new(100)),
+        changed: Arc::new(AtomicI64::new(100)),
+        retired: Arc::new(AtomicBool::new(false)),
     };
     assert!(push.should_wait(101));
     assert!(!push.should_wait(100 + POLL.as_secs() as i64));
@@ -2447,4 +2449,100 @@ fn an_imports_report_says_what_went_where_and_what_of_sort_through_is_unread() {
     );
     assert!(first(report(3, 3)).ends_with("3 to Inbox, unread."));
     assert!(first(report(3, 0)).ends_with("100 to Archive, 3 to Inbox."));
+}
+
+#[test]
+fn the_server_is_asked_what_changed_by_the_poll_since_it_last_was_however_much_is_done_here() {
+    let cycled = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    let after = |seconds: i64| cycled + chrono::Duration::seconds(seconds);
+    let poll = POLL_WITH_PUSH;
+    let wait = |now, retry, echo| super::idle_wait(now, cycled, poll, retry, echo);
+    assert_eq!(wait(cycled, None, None), poll, "just asked: the whole poll");
+    // Something done here four minutes on doesn't put it off: a minute's left.
+    assert_eq!(wait(after(240), None, None), Duration::from_secs(60));
+    assert_eq!(
+        wait(after(400), None, None),
+        Duration::from_secs(1),
+        "overdue: at once"
+    );
+    assert_eq!(
+        wait(after(10), Some(after(40)), None),
+        Duration::from_secs(30),
+        "a change to try again sooner"
+    );
+    // A change sent ten seconds ago: the push stream has fifty more to tell of it.
+    let sent = after(100).timestamp();
+    assert_eq!(wait(after(110), None, Some(sent)), Duration::from_secs(50));
+    assert_eq!(wait(after(200), None, Some(sent)), Duration::from_secs(1));
+}
+
+#[test]
+fn a_push_stream_that_tells_of_no_change_sent_from_here_is_deaf() {
+    let push = |running: bool, changed: i64| super::Push {
+        running: Arc::new(AtomicBool::new(running)),
+        heard: Arc::new(AtomicI64::new(changed)),
+        changed: Arc::new(AtomicI64::new(changed)),
+        retired: Arc::new(AtomicBool::new(false)),
+    };
+    let sent = 1_000;
+    // It told of a change before the one sent, and pinged since.
+    let quiet = push(true, sent - 5);
+    assert!(
+        !quiet.deaf(Some(sent), sent + super::ECHO - 1),
+        "it has a minute"
+    );
+    assert!(quiet.deaf(Some(sent), sent + super::ECHO));
+    assert!(
+        !push(true, sent).deaf(Some(sent), sent + 600),
+        "it told of it"
+    );
+    assert!(!quiet.deaf(None, sent + 600), "nothing sent");
+    assert!(
+        !push(false, sent - 5).deaf(Some(sent), sent + 600),
+        "ended: not deaf"
+    );
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn a_push_stream_deaf_to_a_change_sent_from_here_is_started_again() {
+    let Some(mut live) = live() else { return };
+    // A stream that pings and tells of nothing: a change went from here a minute ago.
+    let now = Utc::now().timestamp();
+    let retired = Arc::new(AtomicBool::new(false));
+    live.engine.push = Some(Push {
+        running: Arc::new(AtomicBool::new(true)),
+        heard: Arc::new(AtomicI64::new(now)),
+        changed: Arc::new(AtomicI64::new(now - 2 * ECHO)),
+        retired: retired.clone(),
+    });
+    live.engine.echo = Some(now - ECHO);
+    assert!(live.engine.deaf());
+    assert_eq!(
+        live.engine.poll(),
+        POLL,
+        "not trusted: asked as often as without one"
+    );
+    // The sync's own pass, which starts the push stream (`Live::pass` doesn't).
+    live.engine.cycle().unwrap();
+    assert!(retired.load(Ordering::Relaxed), "the deaf one let go");
+    assert_eq!(live.engine.echo, None);
+    assert!(!live.engine.deaf());
+
+    // The new one tells of mail that comes.
+    let push = live.engine.push.as_ref().expect("a new stream");
+    let (started, changed) = (now, push.changed.clone());
+    std::thread::sleep(Duration::from_secs(2));
+    live.deliver(
+        "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Heard\n\
+         Message-ID: <heard-1@example.org>\n\nHello.\n",
+        &live.mailbox("inbox"),
+    );
+    for _ in 0..60 {
+        if changed.load(Ordering::Relaxed) > started {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    panic!("the new stream told of no change");
 }

@@ -53,6 +53,10 @@ const POLL_WITH_PUSH: Duration = Duration::from_secs(5 * 60);
 const POLL: Duration = Duration::from_secs(30);
 /// The push stream's ping, in seconds; a stream silent for three of them is taken for dead.
 const PING: u32 = 30;
+/// How long, in seconds, a change sent from here waits for the push stream to tell of it, as a
+/// stream tells of every change, before the stream is taken for deaf: one that only pings, as
+/// Fastmail's did for half an hour (2026-12-21), is started again.
+const ECHO: i64 = 60;
 /// How long it waits after failing to reach the server: doubling from the first to the last.
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(5 * 60));
 
@@ -280,6 +284,11 @@ struct Push {
     running: Arc<AtomicBool>,
     /// When it last heard from the server (a ping or a change), in seconds since the epoch.
     heard: Arc<AtomicI64>,
+    /// When it last told of a change (when it started, before it has), in seconds since the
+    /// epoch.
+    changed: Arc<AtomicI64>,
+    /// Set when another stream takes its place: its thread lets it go at its next event.
+    retired: Arc<AtomicBool>,
 }
 
 struct Engine {
@@ -296,6 +305,9 @@ struct Engine {
     /// Set when it's to stop (`stop`): checked between requests and batches.
     stop: Arc<AtomicBool>,
     push: Option<Push>,
+    /// When a change was sent from here that the push stream hasn't told of yet (the first of
+    /// them), in seconds since the epoch: a stream that doesn't within `ECHO` is deaf.
+    echo: Option<i64>,
     /// The server's mailboxes that are ours, by their ids there, and ours by theirs.
     map: HashMap<String, Mailbox>,
     ours: HashMap<Mailbox, String>,
@@ -541,6 +553,27 @@ fn refusal<T>(answer: Result<T>) -> Result<std::result::Result<T, String>> {
     }
 }
 
+/// How long the sync waits for a wake once there's nothing more to bring in: till it's time to
+/// ask the server what changed (`poll` after it last did, at `cycled`), a change waiting to be
+/// tried again is due (`retry`), or a change sent from here at `echo` has had `ECHO` seconds to
+/// be told of on the push stream, whichever comes first; a second at least.
+fn idle_wait(
+    now: DateTime<Utc>,
+    cycled: DateTime<Utc>,
+    poll: Duration,
+    retry: Option<DateTime<Utc>>,
+    echo: Option<i64>,
+) -> Duration {
+    let until = |at: DateTime<Utc>| (at - now).to_std().unwrap_or(Duration::ZERO);
+    let looks = cycled + chrono::Duration::from_std(poll).unwrap_or_default();
+    let echoed = echo.and_then(|sent| DateTime::from_timestamp(sent + ECHO, 0));
+    ([Some(looks), retry, echoed].into_iter().flatten())
+        .map(until)
+        .min()
+        .unwrap_or(poll)
+        .max(Duration::from_secs(1))
+}
+
 /// How long a change that failed `attempts` times waits before it's tried again.
 fn retry_after(attempts: u32) -> chrono::Duration {
     let seconds = 30i64.saturating_mul(1 << attempts.min(7));
@@ -548,6 +581,15 @@ fn retry_after(attempts: u32) -> chrono::Duration {
 }
 
 impl Push {
+    /// Whether it's deaf to a change sent from here at `sent`: it hasn't told of one since,
+    /// `ECHO` seconds on, though it's running.
+    fn deaf(&self, sent: Option<i64>, now: i64) -> bool {
+        self.running.load(Ordering::Relaxed)
+            && sent.is_some_and(|sent| {
+                self.changed.load(Ordering::Relaxed) < sent && now - sent >= ECHO
+            })
+    }
+
     fn should_wait(&self, now: i64) -> bool {
         // A failed stream wakes the sync. Let polling take over before reconnecting.
         let quiet = now - self.heard.load(Ordering::Relaxed);
@@ -580,6 +622,7 @@ impl Engine {
             woken,
             stop: Arc::new(AtomicBool::new(false)),
             push: None,
+            echo: None,
             map: HashMap::new(),
             ours: HashMap::new(),
             mailboxes: Vec::new(),
@@ -628,13 +671,18 @@ impl Engine {
             if self.go_on().is_err() {
                 return;
             }
+            self.heard_echo();
+            // Time to ask the server what changed: `poll` since it last did (however much is
+            // done here meanwhile), or at once if the push stream is deaf.
+            let due =
+                (Utc::now() - cycled).to_std().unwrap_or_default() >= self.poll() || self.deaf();
             let work = match wake {
                 // Only what was done here: the server's changes come with a push or a poll.
-                Some(Wake::Local) if self.client.is_some() => Work::Send,
+                Some(Wake::Local) if self.client.is_some() && !due => Work::Send,
                 // Nothing woke it: more of the server's mail, while there is any, unless a
                 // change is due to be tried again or it's time to ask the server what changed.
                 None if self.client.is_some()
-                    && (Utc::now() - cycled).to_std().unwrap_or_default() < self.poll()
+                    && !due
                     && self.backfilling().ok().flatten().is_some() =>
                 {
                     match self.next_retry() {
@@ -663,16 +711,8 @@ impl Engine {
                         }
                         None => {
                             self.tell(Event::Status(Status::Synced(Utc::now())));
-                            let poll = self.poll();
-                            // A change waiting to be tried again wakes it when it's due.
-                            match self.next_retry() {
-                                Some(at) => (at - Utc::now())
-                                    .to_std()
-                                    .unwrap_or(Duration::ZERO)
-                                    .max(Duration::from_secs(1))
-                                    .min(poll),
-                                None => poll,
-                            }
+                            let (retry, echo) = (self.next_retry(), self.echo);
+                            idle_wait(Utc::now(), cycled, self.poll(), retry, echo)
                         }
                     }
                 }
@@ -718,11 +758,33 @@ impl Engine {
     /// How long it waits for a wake before looking anyway: longer while the push stream is
     /// heard from.
     fn poll(&self) -> Duration {
-        let pushing = self.push.as_ref().is_some_and(|push| {
-            push.running.load(Ordering::Relaxed)
-                && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed) < 3 * i64::from(PING)
-        });
+        let pushing = !self.deaf()
+            && self.push.as_ref().is_some_and(|push| {
+                push.running.load(Ordering::Relaxed)
+                    && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed)
+                        < 3 * i64::from(PING)
+            });
         if pushing { POLL_WITH_PUSH } else { POLL }
+    }
+
+    /// Lets go of the change sent from here (`echo`) once the push stream has told of a change
+    /// since, or when there's no stream to tell of it.
+    fn heard_echo(&mut self) {
+        let told = match &self.push {
+            Some(push) if push.running.load(Ordering::Relaxed) => {
+                (self.echo).is_some_and(|sent| push.changed.load(Ordering::Relaxed) >= sent)
+            }
+            _ => true,
+        };
+        if told {
+            self.echo = None;
+        }
+    }
+
+    /// Whether the push stream is deaf to what was sent from here (`Push::deaf`).
+    fn deaf(&self) -> bool {
+        let now = Utc::now().timestamp();
+        (self.push.as_ref()).is_some_and(|push| push.deaf(self.echo, now))
     }
 
     /// When the first of the changes waiting to be tried again is due (none for a read-only
@@ -1332,17 +1394,32 @@ impl Engine {
     /// quiet.
     fn listen(&mut self, client: &Arc<Client>) {
         let now = Utc::now().timestamp();
-        if client.session.event_source_url.is_empty()
-            || self.push.as_ref().is_some_and(|push| push.should_wait(now))
-        {
+        if client.session.event_source_url.is_empty() {
             return;
         }
+        if let Some(push) = &self.push {
+            if push.deaf(self.echo, now) {
+                log::warn!(
+                    "sync: the push stream told of no change in {ECHO} s, only pinged: \
+                     starting it again"
+                );
+                push.retired.store(true, Ordering::Relaxed);
+            } else if push.should_wait(now) {
+                return;
+            }
+        }
+        // What was sent before a new stream is no stream's to tell of: the pass that starts it
+        // has asked the server.
+        self.echo = None;
         let running = Arc::new(AtomicBool::new(true));
         let heard = Arc::new(AtomicI64::new(now));
+        let changed = Arc::new(AtomicI64::new(now));
+        let retired = Arc::new(AtomicBool::new(false));
         let wake = self.wake.clone();
         let stop = self.stop.clone();
         let client = client.clone();
         let (thread_running, thread_heard) = (running.clone(), heard.clone());
+        let (thread_changed, thread_retired) = (changed.clone(), retired.clone());
         let started = std::thread::Builder::new()
             .name("sync push".into())
             .spawn(move || {
@@ -1356,20 +1433,24 @@ impl Engine {
                     };
                     log::info!("sync: listening for the server's changes");
                     while let Some(event) = events.next()? {
-                        // Stopped: the stream goes with the sync (within a ping).
-                        if stop.load(Ordering::Relaxed) {
+                        // Stopped, or another stream took its place: this one goes (within a
+                        // ping).
+                        if stop.load(Ordering::Relaxed) || thread_retired.load(Ordering::Relaxed) {
                             return Ok(());
                         }
-                        thread_heard.store(Utc::now().timestamp(), Ordering::Relaxed);
+                        let now = Utc::now().timestamp();
+                        thread_heard.store(now, Ordering::Relaxed);
                         if let Some(change) = event
                             && change.changed.values().any(|types| {
                                 types.contains_key("Email")
                                     || types.contains_key("Mailbox")
                                     || types.contains_key("ContactCard")
                             })
-                            && wake.send(Wake::Server).is_err()
                         {
-                            return Ok(());
+                            thread_changed.store(now, Ordering::Relaxed);
+                            if wake.send(Wake::Server).is_err() {
+                                return Ok(());
+                            }
                         }
                     }
                     Ok(())
@@ -1378,11 +1459,19 @@ impl Engine {
                     log::warn!("sync: the push stream ended: {error:#}");
                 }
                 thread_running.store(false, Ordering::Relaxed);
-                // Tell the sync, so it starts it again (or looks without it).
-                wake.send(Wake::Server).ok();
+                // Tell the sync, so it starts it again (or looks without it), unless another
+                // took its place.
+                if !thread_retired.load(Ordering::Relaxed) {
+                    wake.send(Wake::Server).ok();
+                }
             });
         if started.is_ok() {
-            self.push = Some(Push { running, heard });
+            self.push = Some(Push {
+                running,
+                heard,
+                changed,
+                retired,
+            });
         }
     }
 
@@ -1393,6 +1482,8 @@ impl Engine {
     /// acknowledged once the server has it; one it refuses is tried again later, its error kept.
     fn send_changes(&mut self) -> Result<()> {
         let client = self.connect()?;
+        // When they went, for the push stream to tell of them after (`echo`).
+        let started = Utc::now().timestamp();
         // A read-only account takes none of them: they wait here, untried, for another token,
         // and the messages among them say they aren't sent, and why.
         if client.read_only() {
@@ -1408,6 +1499,11 @@ impl Engine {
         // What was sent, refused or put off before anything failed is shown as it is now.
         if sent_any {
             self.tell(Event::Changed);
+            let pushing =
+                (self.push.as_ref()).is_some_and(|push| push.running.load(Ordering::Relaxed));
+            if pushing && self.echo.is_none() {
+                self.echo = Some(started);
+            }
         }
         sent?;
         self.write_records(&client)?;
