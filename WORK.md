@@ -8,7 +8,7 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] Bound `MailList::reload` around the selection. Page Sort through and Get back to or show when the drawer count exceeds `INBOX_LIMIT`. Matters more now that a synced account brings in all of its mail.
 - [ ] Try the sync against Fastmail itself. Only Stalwart has been tested, the paging of the whole mailbox too (`Email/query` at a `position`, `calculateTotal`, the `OR` of `inMailbox` filters).
-- [ ] Mine in a mailbox other than Sent reads as mail that came in, from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. An import of another service's export into one folder (HEY's mbox into Fastmail) puts it there: move it to Sent on the server first, or tell mine by its From.
+- [ ] Mine in a mailbox other than Sent reads as mail that came in, from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. An import of another service's export into one folder (HEY's mbox into Fastmail) puts it there: move it to Sent on the server first, or tell mine by its From. HEY's export imported with `--import` puts mine in Sent (Phase 7.8).
 - [ ] A message the server refused can't be edited here: it's tried again until it's sent, or put in the Trash (held there, and deleted for good with it: 2026-12-20).
 - [ ] Sign the app with an identity that stays the same from build to build (`script/bundle` signs ad hoc, and this Mac has no code-signing identity). The Keychain goes by the signature, so each new build is asked about once before it reads the account's token: the token stays, but macOS wants the login password again.
 - [ ] An empty Sort through on a database with no account says "All sorted": say where the account goes (Settings, ⌘,) instead.
@@ -41,11 +41,28 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Uploads read the whole file into memory (`Client::upload_counting`): stream it from the file for very large ones.
 - [ ] Attaching against Fastmail itself, and its limits as it states them, weren't tried: only Stalwart.
 
+### After Phase 7.8
+
+- [ ] `--import` hasn't been run against Fastmail: only the local Stalwart, its limits raised. Some 2,250 uploads and `Email/import`s in a row, and `Email/query` with `Email/get` of `header:Message-ID` over the whole account, are untried there. Run `--dry-run` first (it reads what the account has), then the import, which can be run again if it stops.
+- [ ] The ~285 senders approved by the import become cards in Fastmail's address book as Waterway syncs (approved contacts are), and so get past its spam filter. Senders HEY screened out are among them if the export has their mail: nothing tells them apart. Look over the dry run's Approved list first.
+- [ ] HEY's Screener is a guess: a sender first seen in the export's last 30 days, never written to and not a newsletter, is taken as still there (`SCREENER_DAYS`). The newsletter and notice rules (`is_news`, `is_notice`) were tuned on the operator's export, in English, Slovak and Czech.
+- [ ] A message deleted for good after it was imported comes back with a newer export: Waterway keeps no list of what it imported, only what the server has.
+- [ ] HEY's vCard export isn't read.
+
 ### Attachments in Downloads
 
 - [ ] A file saved to Downloads, or opened, has no `com.apple.quarantine` attribute, so Gatekeeper doesn't ask before an app or script from mail first runs. Safari and Mail set it (`LSQuarantine`). Not done: the operator's decision.
 
 ## Done
+
+### 2026-12-21 — Phase 7.8: HEY's export imported into the account (branch `phase-7.8`)
+
+- [x] Reviewed the brief against the export (`references/mail/source.mbox`: 2,255 messages, February 2025 to December 2026). It says nothing of HEY's boxes, labels, read state or Screener, so Paper Trail, News and Blocked can't be read from it. Written up in doc/hey-import.md, with Fastmail's own import compared: one folder for everything, no read state or boxes, the same file not imported twice (a newer one not mentioned).
+- [x] Decided with the operator: our own import into the account (`Email/import`), not Fastmail's; the blocked and screened out left out; News senders found from the mail; the Imbox's and Paper Trail's mail to the archive, read; senders still in HEY's Screener new senders, their mail in Sort through; Paper Trail senders' later mail coming to Sort through is fine.
+- [x] Built (99f8584): `waterway --import FILE [--dry-run]`, with Waterway quit (`recovery::with_app_quit`), into the account the database syncs with. `import.rs` reads the mbox (separators, `>From `, CRLF, encoded words) and plans each message: mine to Sent, a newsletter's sender in the news (News archive), a sender first seen in the export's last 30 days a new sender (Sort through, unread), everyone else approved (the archive); a sender known here keeps their decisions. `sync/import.rs` finds what the account has by Message-ID, uploads and imports the rest where it goes, read or not, with its time, and makes the senders new here contacts named as the server reads them (`Store::add_imported_sender`). The same Message-ID twice (two of my addresses) is imported once. `script/preview --server … --user … --import FILE` imports into the local Stalwart only, then opens the preview.
+- [x] Fixed (f2e43fd): a sender known here but undecided (a new sender) had their mail from a newer export put in the archive; it goes to Sort through now, read unless HEY's Screener would have it still.
+- [x] The operator's export, into Stalwart's me@example.com: 2,246 imported in 17 s (141 to Sent, 1,681 to Archive, 399 to News archive, 25 to Inbox unread; 9 there twice), 342 contacts made (57 in the news, 285 approved), 16 new senders. Again: 0 imported, 2,246 already there. Mail before 16 August first (1,471), then the whole export over it: 775, every message once. The file isn't in date order (97 messages out of place): a cut by position isn't an older export. The preview synced all 2,246, the threads in place (1,536 archive, 399 News archive, 25 Sort through unread), 344 cards written.
+- [x] Checks: formatting and both Clippy runs clean. 516 Rust tests (new: the mbox read, encoded words, dates, placement and kinds, mine and duplicates, known senders and what the server has, the newsletter rules; a sender imported, one known kept; `--import`'s arguments). Against Stalwart, 20 live tests (new: an export imported where its mail goes, read or not, with its time, the server's thread for a reply with `In-Reply-To` alone, the senders made with the server's names, nothing again the second time, only the new one from a newer export, the sync bringing it all in place); with the check against what the server has taken out, it failed (6 imported again). VM: full, 544 passed, 0 failed (`target/e2e-vm/20261221-111922/`). No UI changed.
 
 ### 2026-12-20 — Mine not sent yet isn't sent from the Trash (main)
 
