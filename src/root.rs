@@ -1816,7 +1816,7 @@ impl Root {
     }
 
     /// Escape: closes a menu; else leaves a message or the settings for the list, or closes the
-    /// search.
+    /// search; from a list (Sort through's aside) or Contacts' index, up to Sort through.
     fn dismiss(
         &mut self,
         _: &text_field::DismissMenu,
@@ -1850,8 +1850,14 @@ impl Root {
             Page::List if let ListMode::Contact(id) = *self.list.read(cx).mode() => {
                 self.leave_contact(id, window, cx)
             }
-            Page::List => window.focus(&self.list.focus_handle(cx), cx),
-            Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
+            // The top, Escape going no higher: Sort through, from any other list or the index.
+            Page::List if self.tab == Mailbox::Inbox => {
+                window.focus(&self.list.focus_handle(cx), cx)
+            }
+            Page::List | Page::Contacts => {
+                debug_log(format_args!("went up to sort through"));
+                self.set_tab(Mailbox::Inbox, window, cx)
+            }
         }
     }
 

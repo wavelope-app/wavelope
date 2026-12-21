@@ -1,7 +1,8 @@
 //! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and
 //! Writings', Sent and Drafts, an empty Drafts saying 0), ⇧ and a drawer's key, among the
 //! section's drawers only, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News,
-//! Contacts), and the digits.
+//! Contacts), and the digits. Escape goes up to the Inbox's Sort through from any other list or
+//! Contacts' index, and no higher.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
@@ -283,5 +284,37 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("4", "4 alone is a count", "count 4")?;
     let showed = ui.log_since("showed tab");
     ui.check("not a tab", !showed)?;
-    ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")
+    ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
+
+    ui.step(
+        "Escape goes up to Sort through, the top, from any other list or Contacts' index; on Sort through, nowhere",
+    );
+    for (keys, from, shown) in [
+        ("@", "Writings' Sent", "showed tab sent"),
+        ("@ shift-d", "Drafts", "showed tab drafts"),
+        ("#", "News", "showed tab news"),
+        ("# shift-a", "News's archive", "showed tab news_archive"),
+        ("shift-a", "the archive", "showed tab archive"),
+        ("shift-d", "Get back to", "showed tab later"),
+        ("shift-t", "the Trash", "showed tab trash"),
+        ("$", "Contacts' index", "showed tab contacts"),
+        ("$ shift-x", "Spammers", "showed drawer spammer"),
+    ] {
+        ui.key_logs(keys, &format!("on {from}"), shown)?;
+        ui.key_logs(
+            "escape",
+            &format!("from {from}: Sort through"),
+            "showed tab inbox",
+        )?;
+    }
+    ui.log_mark();
+    ui.key("escape");
+    let showed = ui.log_since("showed tab");
+    ui.check("on Sort through, Escape goes nowhere", !showed)?;
+    ui.key("#");
+    ui.key_logs("enter", "a newsletter, opened", "opened email")?;
+    ui.key_logs("escape", "Escape: its list, News", "showed list")?;
+    let showed = ui.log_since("showed tab");
+    ui.check("not Sort through yet", !showed)?;
+    ui.key_logs("escape", "Escape again: Sort through", "showed tab inbox")
 }
