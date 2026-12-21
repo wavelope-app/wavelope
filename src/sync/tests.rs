@@ -2228,3 +2228,193 @@ fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
     assert!(!a.store.contact(jana).unwrap().unwrap().approved);
     a.clear_cards();
 }
+
+/// An mbox of `messages` (a `From ` line's time, the message with LF line ends), as HEY's export
+/// is written: CRLF, an empty line after each.
+fn export(messages: &[(&str, String)]) -> crate::import::Mbox {
+    let mut file = String::new();
+    for (time, message) in messages {
+        file.push_str(&format!("From \"someone@example.com\" {time}\n"));
+        file.push_str(&message.replace('\n', "\r\n"));
+        file.push('\n');
+    }
+    crate::import::Mbox::read(file.into_bytes()).unwrap()
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn an_export_is_imported_where_its_mail_goes_once_and_its_senders_made_contacts() {
+    let Some(mut live) = live() else { return };
+    let delivered = "Delivered-To: test@example.com\n";
+    let list = "List-Unsubscribe: <https://letters.example/u>\n";
+    let messages = vec![
+        (
+            "Mon Jan  5 10:00:00 2026",
+            "From: Test <test@example.com>\nTo: Ann <ann@import.example>\n\
+             Message-ID: <imp-1@import.example>\nSubject: Imported: lunch?\n\nLunch on Friday?\n"
+                .to_string(),
+        ),
+        (
+            "Mon Jan  5 11:00:00 2026",
+            format!(
+                "{delivered}From: =?UTF-8?Q?Ann_Nov=C3=A1kov=C3=A1?= <ann@import.example>\n\
+                 To: test@example.com\nMessage-ID: <imp-2@import.example>\n\
+                 In-Reply-To: <imp-1@import.example>\nSubject: Re: Imported: lunch?\n\nYes!\n"
+            ),
+        ),
+        (
+            "Mon Feb  2 08:00:00 2026",
+            format!(
+                "{delivered}{list}From: Weekly Letters <letters@import.example>\n\
+                 To: test@example.com\nMessage-ID: <imp-3@import.example>\n\
+                 Subject: Imported issue 1\n\nIssue one\n"
+            ),
+        ),
+        // The same issue, delivered to another of my addresses too.
+        (
+            "Mon Feb  2 08:00:01 2026",
+            format!(
+                "Delivered-To: test+hey@example.com\n{list}\
+                 From: Weekly Letters <letters@import.example>\nTo: test@example.com\n\
+                 Message-ID: <imp-3@import.example>\nSubject: Imported issue 1\n\nIssue one\n"
+            ),
+        ),
+        (
+            "Mon Mar  2 08:00:00 2026",
+            format!(
+                "{delivered}{list}From: Weekly Letters <letters@import.example>\n\
+                 To: test@example.com\nMessage-ID: <imp-4@import.example>\n\
+                 Subject: Imported issue 2\n\nIssue two\n"
+            ),
+        ),
+        (
+            "Mon Jan  6 10:00:00 2025",
+            format!(
+                "{delivered}From: Old Friend <old@import.example>\nTo: test@example.com\n\
+                 Message-ID: <imp-5@import.example>\nSubject: Imported: hello\n\nHello\n"
+            ),
+        ),
+        // New in the export's last 30 days: still in HEY's Screener.
+        (
+            "Mon Nov 30 09:00:00 2026",
+            format!(
+                "{delivered}From: Newcomer <new@import.example>\nTo: test@example.com\n\
+                 Message-ID: <imp-6@import.example>\nSubject: Imported: hi\n\nHi\n"
+            ),
+        ),
+    ];
+    let mbox = export(&messages);
+    let server_count = |live: &Live| {
+        let queried = live.call("Email/query", json!({"calculateTotal": true, "limit": 1}));
+        queried["total"].as_u64().unwrap()
+    };
+    let before = server_count(&live);
+
+    // A dry run imports nothing and makes no one.
+    let said = live.engine.import(&mbox, true, &mut |_| {}).unwrap();
+    assert_eq!(said.imported.values().sum::<usize>(), 6);
+    assert_eq!(server_count(&live), before);
+    assert!(live.store.sender("ann@import.example").unwrap().is_none());
+
+    let report = live.engine.import(&mbox, false, &mut |_| {}).unwrap();
+    let imported = |mailbox| report.imported.get(&mailbox).copied().unwrap_or(0);
+    assert_eq!(imported(Mailbox::Sent), 1);
+    assert_eq!(
+        imported(Mailbox::Archive),
+        2,
+        "Ann's answer and the old friend's"
+    );
+    assert_eq!(imported(Mailbox::NewsArchive), 2);
+    assert_eq!(imported(Mailbox::Inbox), 1);
+    assert_eq!((report.again, report.on_server, report.made), (1, 0, 3));
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.new, ["new@import.example"]);
+    assert_eq!(server_count(&live), before + 6);
+
+    // On the server, each where it goes, read or not.
+    let news_archive = live.mailbox("News archive");
+    let lunch = live.only_on_server("Imported: lunch?");
+    assert!(has(&lunch, "mailboxIds", &live.mailbox("sent")));
+    assert!(has(&lunch, "keywords", "$seen"));
+    let answer = live.only_on_server("Re: Imported: lunch?");
+    assert!(has(&answer, "mailboxIds", &live.mailbox("archive")));
+    assert_eq!(answer["threadId"], lunch["threadId"], "the server's thread");
+    let issue = live.only_on_server("Imported issue 1");
+    assert!(has(&issue, "mailboxIds", &news_archive) && has(&issue, "keywords", "$seen"));
+    let hi = live.only_on_server("Imported: hi");
+    assert!(has(&hi, "mailboxIds", &live.mailbox("inbox")));
+    assert!(!has(&hi, "keywords", "$seen"), "unread in Sort through");
+    let got = live.call(
+        "Email/get",
+        json!({"ids": [hi["id"]], "properties": ["receivedAt"]}),
+    );
+    assert_eq!(
+        got["list"][0]["receivedAt"], "2026-11-30T09:00:00Z",
+        "when it came"
+    );
+
+    // The senders new here made contacts, named as the server reads them.
+    let ann = live.store.sender("ann@import.example").unwrap().unwrap();
+    assert!(ann.approved && !ann.news, "I wrote to her");
+    assert_eq!(ann.name, "Ann Nováková");
+    let letters = live
+        .store
+        .sender("letters@import.example")
+        .unwrap()
+        .unwrap();
+    assert!(letters.approved && letters.news);
+    assert_eq!(letters.name, "Weekly Letters");
+    let old = live.store.sender("old@import.example").unwrap().unwrap();
+    assert!(old.approved && !old.news, "screened in");
+    assert_eq!(
+        old.first_seen_at.unwrap().to_rfc3339(),
+        "2025-01-06T10:00:00+00:00"
+    );
+    assert!(
+        live.store.sender("new@import.example").unwrap().is_none(),
+        "a new sender is made by their mail, as it comes"
+    );
+
+    // Again: nothing new.
+    let again = live.engine.import(&mbox, false, &mut |_| {}).unwrap();
+    assert_eq!(again.imported.values().sum::<usize>(), 0);
+    assert_eq!((again.on_server, again.made), (6, 0));
+    assert_eq!(server_count(&live), before + 6);
+
+    // A newer export over it: only what's new.
+    let mut newer = messages.clone();
+    newer.push((
+        "Mon Dec  7 08:00:00 2026",
+        format!(
+            "{delivered}{list}From: Weekly Letters <letters@import.example>\n\
+             To: test@example.com\nMessage-ID: <imp-7@import.example>\n\
+             Subject: Imported issue 3\n\nIssue three\n"
+        ),
+    ));
+    let newer = live
+        .engine
+        .import(&export(&newer), false, &mut |_| {})
+        .unwrap();
+    assert_eq!(newer.imported.get(&Mailbox::NewsArchive), Some(&1));
+    assert_eq!(newer.imported.values().sum::<usize>(), 1);
+    assert_eq!(server_count(&live), before + 7);
+
+    // The sync brings it in, where it went.
+    live.cycle();
+    let lunch = live.email("Imported: lunch?", "sent");
+    let answer = live.email("Re: Imported: lunch?", "received");
+    assert_eq!(
+        live.store.thread_of(lunch).unwrap(),
+        live.store.thread_of(answer).unwrap()
+    );
+    assert_eq!(live.place(answer), Mailbox::Archive);
+    let issue = live.email("Imported issue 3", "received");
+    assert_eq!(live.place(issue), Mailbox::NewsArchive);
+    let hi = live.email("Imported: hi", "received");
+    assert_eq!(live.place(hi), Mailbox::Inbox);
+    assert!(!live.store.email(hi).unwrap().unwrap().seen);
+    let newcomer = live.store.sender_of(hi).unwrap().unwrap();
+    assert!(!newcomer.approved, "a new sender");
+    assert_eq!(newcomer.name, "Newcomer");
+    assert!(live.store.email(issue).unwrap().unwrap().seen);
+}

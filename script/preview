@@ -16,6 +16,10 @@
 #   script/preview --server URL --user NAME
 #                              a fresh database, empty, syncing with that JMAP account (its
 #                              token in the Keychain: script/stalwart's, for one of its own)
+#   script/preview --server URL --user NAME --import FILE
+#                              the same, an mbox FILE (HEY's export) imported into the account
+#                              first (src/sync/import.rs), what it has already left out: the
+#                              local Stalwart's, never a real server's
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$PWD/target/release/bundle.noindex/Waterway.app"
@@ -25,7 +29,8 @@ keep=0
 mail=""
 server=""
 user=""
-usage="usage: script/preview [--keep] [--no-build] [--mail FILE | --server URL --user NAME]"
+import=""
+usage="usage: script/preview [--keep] [--no-build] [--mail FILE | --server URL --user NAME [--import FILE]]"
 while (($#)); do
   case "$1" in
     --no-build) build=0 ;;
@@ -34,6 +39,11 @@ while (($#)); do
       [[ $# -ge 2 && -f "$2" ]] || { echo "$usage: no file ${2:-}" >&2; exit 2; }
       # The app starts elsewhere: an absolute path.
       mail="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+      shift
+      ;;
+    --import)
+      [[ $# -ge 2 && -f "$2" ]] || { echo "$usage: no file ${2:-}" >&2; exit 2; }
+      import="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
       shift
       ;;
     --server | --user)
@@ -48,6 +58,12 @@ done
 if [[ -n "$server" || -n "$user" ]]; then
   [[ -n "$server" && -n "$user" && -z "$mail" ]] && ((!keep)) ||
     { echo "$usage: --server and --user together, for a fresh database" >&2; exit 2; }
+fi
+if [[ -n "$import" ]]; then
+  [[ -n "$server" ]] || { echo "$usage: --import goes with --server and --user" >&2; exit 2; }
+  # Only the local Stalwart, whose mail never leaves this Mac (script/stalwart).
+  [[ "$server" == http://127.0.0.1:* || "$server" == http://localhost:* ]] ||
+    { echo "--import imports into the local Stalwart only, not $server" >&2; exit 2; }
 fi
 if ((keep)) && [[ -n "$mail" ]]; then
   echo "--mail fills only a new database: with --keep it's left out" >&2
@@ -71,6 +87,12 @@ me="$PWD/references/mail/avatar.jpg"
 ((keep)) || [[ ! -f "$me" ]] || args+=(--my-picture "$me")
 signatures="$PWD/references/mail/signatures.json"
 ((keep)) || [[ ! -f "$signatures" ]] || args+=(--my-signatures "$signatures")
+if [[ -n "$import" ]]; then
+  # The database made, the mail put on the account and its senders made contacts; then the
+  # app opens on it as it is, and brings the mail in.
+  "$app/Contents/MacOS/Waterway" "${args[@]}" --import "$import"
+  args=(--db "$db")
+fi
 open -n "$app" --args "${args[@]}"
 # Opening registers the build with Launch Services; only an installed Waterway.app should be.
 sleep 1

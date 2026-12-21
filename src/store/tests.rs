@@ -2754,6 +2754,60 @@ fn mail_from_a_new_address_makes_a_contact_and_keeps_a_name_given_it() {
 }
 
 #[test]
+fn a_sender_imported_from_an_export_is_approved_or_in_the_news_and_one_here_stays() {
+    let store = Store::open_in_memory().unwrap();
+    let ann = store
+        .add_imported_sender("Ann@Example.com", "Ann", Some(at(0)), false)
+        .unwrap()
+        .expect("made");
+    let letters = (store.add_imported_sender("letters@example.com", "", None, true))
+        .unwrap()
+        .expect("made");
+    let sender = |address: &str| store.sender(address).unwrap().unwrap();
+    let her = sender("ann@example.com");
+    assert!(her.approved && !her.news && !her.blocked);
+    assert_eq!((her.name.as_str(), her.first_seen_at), ("Ann", Some(at(0))));
+    assert!(sender("letters@example.com").news && sender("letters@example.com").approved);
+    // Their records, to be written to the server: what mail can't give again.
+    assert!(store.record_of(ann).unwrap().is_some());
+    assert!(store.record_of(letters).unwrap().is_some());
+
+    // Someone here already stays as they are, a new sender by their mail too.
+    assert_eq!(
+        store
+            .add_imported_sender("ann@example.com", "Ann B", None, true)
+            .unwrap(),
+        None
+    );
+    store
+        .insert_incoming(&incoming("new@example.com", "Hi", "Hi", 5))
+        .unwrap();
+    assert_eq!(
+        store
+            .add_imported_sender("NEW@example.com", "New", None, false)
+            .unwrap(),
+        None
+    );
+    assert!(!sender("new@example.com").approved);
+
+    // Their mail as it comes: a name they have stays, one they haven't is filled.
+    let mut mail = incoming("ann@example.com", "Hello", "Hi", 10);
+    mail.from = Address::new("Ann Other", "ann@example.com");
+    store.insert_incoming(&mail).unwrap();
+    let mut mail = incoming("letters@example.com", "Issue 1", "Read", 10);
+    mail.from = Address::new("Letters", "letters@example.com");
+    mail.mailbox = Mailbox::NewsArchive;
+    store.insert_incoming(&mail).unwrap();
+    assert_eq!(sender("ann@example.com").name, "Ann");
+    assert_eq!(sender("letters@example.com").name, "Letters");
+    assert_eq!(
+        sender("ann@example.com").first_seen_at,
+        Some(at(0)),
+        "the earliest"
+    );
+}
+
+#[test]
 fn a_contacts_mail_is_each_thread_they_wrote_in_by_their_latest_message_paged() {
     let store = Store::open_in_memory().unwrap();
     crate::sample::seed_at(&store, Utc::now()).unwrap();
