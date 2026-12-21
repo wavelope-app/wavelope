@@ -45,6 +45,7 @@ use crate::email_view::EmailView;
 use crate::email_window;
 use crate::flight::{self, Arrival, Cargo, Direction, Flight, Landing, Lift};
 use crate::help;
+use crate::images::ImageRequest;
 use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
@@ -221,6 +222,24 @@ pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
         in_main_window(cx, move |root, window, cx| {
             root.show_contact(id, true, window, cx);
             root.edit_contact(window, cx);
+        });
+    });
+}
+
+/// Contact `id`'s page in the main window, the editor over it, an image of a message's text
+/// (`request`) under the picture's circle as it's read: Use as Contact's Picture, in the image's
+/// menu (`email_view/image_menu.rs`). Deferred as `edit_contact_in_main_window` is.
+pub fn take_picture_in_main_window(id: ContactId, request: ImageRequest, cx: &mut App) {
+    cx.defer(move |cx| {
+        in_main_window(cx, move |root, window, cx| {
+            root.show_contact(id, true, window, cx);
+            root.edit_contact(window, cx);
+            match &root.page {
+                Page::EditContact { view, .. } => {
+                    view.update(cx, |editor, cx| editor.take_image(request, window, cx))
+                }
+                _ => log::warn!("no editor for contact {id}: its picture not taken"),
+            }
         });
     });
 }
@@ -478,7 +497,8 @@ impl Root {
                     | TextFieldEvent::SpellingResolved { .. }
                     | TextFieldEvent::OpenLink(_)
                     | TextFieldEvent::OpenPicture(_)
-                    | TextFieldEvent::PictureFailed(_) => {}
+                    | TextFieldEvent::PictureFailed(_)
+                    | TextFieldEvent::ImageChosen { .. } => {}
                 },
             ),
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {

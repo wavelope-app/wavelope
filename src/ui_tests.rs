@@ -35,6 +35,7 @@ mod first_launch;
 mod forward;
 mod history;
 mod hover_card;
+mod image_menu;
 mod later;
 mod lists;
 mod marks;
@@ -91,6 +92,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("close-window", close_window::run),
     ("forward", forward::run),
     ("attachments", attachments::run),
+    ("image-menu", image_menu::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),
@@ -640,6 +642,19 @@ impl Ui {
             .simulate_mouse_move(self.window, position, None, Modifiers::default());
         self.cx
             .simulate_click(self.window, position, Modifiers::default());
+        self.settle();
+    }
+
+    /// Right-clicks at `x`,`y` (a control-click is one too: gpui makes it so).
+    pub fn right_click(&mut self, (x, y): (i32, i32)) {
+        let position = point(px(x as f32), px(y as f32));
+        let modifiers = Modifiers::default();
+        self.cx
+            .simulate_mouse_move(self.window, position, None, modifiers);
+        self.cx
+            .simulate_mouse_down(self.window, position, MouseButton::Right, modifiers);
+        self.cx
+            .simulate_mouse_up(self.window, position, MouseButton::Right, modifiers);
         self.settle();
     }
 

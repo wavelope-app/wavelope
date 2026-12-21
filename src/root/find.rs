@@ -38,7 +38,8 @@ impl Root {
             TextFieldEvent::SpellingResolved { .. }
             | TextFieldEvent::OpenLink(_)
             | TextFieldEvent::OpenPicture(_)
-            | TextFieldEvent::PictureFailed(_) => {}
+            | TextFieldEvent::PictureFailed(_)
+            | TextFieldEvent::ImageChosen { .. } => {}
         })
         .detach();
         find

@@ -18,9 +18,9 @@ use gpui::{
     FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
     KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollHandle, ShapedLine, SharedString,
-    Size, StrikethroughStyle, Style, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle,
-    Window, WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*, px, relative,
-    size,
+    Size, StrikethroughStyle, Style, Subscription, Task, TextAlign, TextRun, UTF16Selection,
+    UnderlineStyle, Window, WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*,
+    px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -332,6 +332,50 @@ pub enum TextFieldEvent {
     OpenPicture(String),
     /// An image of read-only rich text couldn't be decoded (it's a chip): its source.
     PictureFailed(String),
+    /// An item picked in the menu a right-click on an image drawn in read-only rich text opens:
+    /// the image's source, what it's loaded from, and the item.
+    ImageChosen {
+        source: String,
+        request: ImageRequest,
+        choice: ImageChoice,
+    },
+}
+
+/// What the menu of an image drawn in a message's text does (a right-click on it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageChoice {
+    /// Opens it in the default browser: its URL, or its file.
+    OpenInBrowser,
+    /// Takes it for the picture of the contact who sent the message, under the editor's circle.
+    UseAsPicture,
+    /// Saves a copy of it in Downloads.
+    SaveToDownloads,
+}
+
+impl ImageChoice {
+    /// The menu's items, in their order.
+    pub const ALL: [ImageChoice; 3] = [
+        ImageChoice::OpenInBrowser,
+        ImageChoice::UseAsPicture,
+        ImageChoice::SaveToDownloads,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            ImageChoice::OpenInBrowser => "Open Image in Browser",
+            ImageChoice::UseAsPicture => "Use as Contact's Picture",
+            ImageChoice::SaveToDownloads => "Save to Downloads",
+        }
+    }
+
+    /// As the log has it.
+    pub fn code(self) -> &'static str {
+        match self {
+            ImageChoice::OpenInBrowser => "open in browser",
+            ImageChoice::UseAsPicture => "use as picture",
+            ImageChoice::SaveToDownloads => "save to downloads",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -362,7 +406,17 @@ struct ContextMenu {
     misspelling: Option<Misspelling>,
     /// A message shown instead of any items (⌘S found nothing to fix).
     notice: Option<&'static str>,
+    /// An image drawn in read-only text, right-clicked: its menu (`ImageChoice`) alone.
+    image: Option<MenuImage>,
     _suggestions_task: Option<Task<()>>,
+}
+
+/// The image a menu is for: its source, and what it's loaded from. While its menu is open it
+/// has the keyboard, as a menu of macOS's does: a key closes it and does nothing else (`keys`).
+struct MenuImage {
+    source: String,
+    request: ImageRequest,
+    _keys: Subscription,
 }
 
 #[derive(Clone, Copy)]
@@ -2238,6 +2292,7 @@ impl TextField {
             anchor: MenuAnchor::Text(self.cursor_offset()),
             misspelling: None,
             notice: Some(notice),
+            image: None,
             _suggestions_task: None,
         });
         cx.notify();
@@ -2288,6 +2343,7 @@ impl TextField {
                 suggestions: None,
             }),
             notice: None,
+            image: None,
             _suggestions_task: Some(task),
         }
     }
@@ -2298,6 +2354,9 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only {
+            return self.open_image_menu(event.position, window, cx);
+        }
         window.focus(&self.focus_handle, cx);
         let offset = self.place_for_mouse_position(event.position).0;
         let misspelled = self
@@ -2319,11 +2378,105 @@ impl TextField {
                 anchor,
                 misspelling: None,
                 notice: None,
+                image: None,
                 _suggestions_task: None,
             }
         };
         self.context_menu = Some(menu);
         cx.notify();
+    }
+
+    /// A right-click in read-only text: on an image drawn there (loaded, not a chip), its menu
+    /// at the mouse (`ImageChoice`); anywhere else, nothing.
+    fn open_image_menu(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(source) = self.drawn_image_at(position) else {
+            return;
+        };
+        let Some(request) = self.pictures.get(&source).cloned() else {
+            return;
+        };
+        cx.stop_propagation();
+        window.focus(&self.focus_handle, cx);
+        crate::debug_log(format_args!(
+            "opened the menu of image {}",
+            images::short(&source)
+        ));
+        // Any key closes it, in this window, and goes no further.
+        let field = cx.entity().downgrade();
+        let window_id = window.window_handle().window_id();
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let alone = matches!(
+                event.keystroke.key.as_str(),
+                "shift" | "control" | "alt" | "platform" | "function"
+            );
+            if window.window_handle().window_id() != window_id || alone {
+                return;
+            }
+            let Some(field) = field.upgrade() else {
+                return;
+            };
+            cx.stop_propagation();
+            field.update(cx, |field, cx| field.close_image_menu(cx));
+        });
+        self.context_menu = Some(ContextMenu {
+            anchor: MenuAnchor::Mouse(position),
+            misspelling: None,
+            notice: None,
+            image: Some(MenuImage {
+                source,
+                request,
+                _keys: keys,
+            }),
+            _suggestions_task: None,
+        });
+        cx.notify();
+    }
+
+    fn close_image_menu(&mut self, cx: &mut Context<Self>) {
+        if self
+            .context_menu
+            .as_ref()
+            .is_some_and(|menu| menu.image.is_some())
+        {
+            self.context_menu = None;
+            crate::debug_log(format_args!("closed the image menu"));
+            cx.notify();
+        }
+    }
+
+    /// An item picked in an image's menu: it closes, and the field says what was picked.
+    fn choose_image(&mut self, choice: ImageChoice, cx: &mut Context<Self>) {
+        let Some(image) = self.context_menu.take().and_then(|menu| menu.image) else {
+            return;
+        };
+        crate::debug_log(format_args!(
+            "image menu: {} image {}",
+            choice.code(),
+            images::short(&image.source)
+        ));
+        cx.emit(TextFieldEvent::ImageChosen {
+            source: image.source,
+            request: image.request,
+            choice,
+        });
+        cx.notify();
+    }
+
+    /// The source of the image drawn under `position` (in the window), loaded: as it was drawn
+    /// last.
+    fn drawn_image_at(&self, position: Point<Pixels>) -> Option<String> {
+        let layout = self.layout.as_ref()?;
+        let at = position - layout.text_origin;
+        images_to_paint(layout)
+            .into_iter()
+            .find(|(image, bounds)| image.image.is_some() && bounds.contains(&at))
+            .map(|(image, _)| image.source.clone())
+            .filter(|source| self.pictures.contains_key(source))
     }
 
     /// While a spelling menu is open, some keys pick from it instead of typing: 1–9 on the number
@@ -2434,6 +2587,35 @@ impl TextField {
             items.push(menu_label(notice, false, &colors));
         }
 
+        // An image's: its items alone.
+        let image = menu.image.is_some();
+        if image {
+            items.extend(ImageChoice::ALL.into_iter().map(|choice| {
+                menu_item(choice.code(), None, choice.label(), true, &colors)
+                    .relative()
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.choose_image(choice, cx)
+                        }),
+                    )
+                    // Where it is, for the tests to click: `image menu: save to downloads`.
+                    .child(
+                        gpui::canvas(
+                            move |bounds, _, _| {
+                                let what = format!("image menu: {}", choice.code());
+                                crate::layout::log_position(what, bounds.center());
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element()
+            }));
+        }
+
         // With a misspelling, every row has a column for its key (1–9, I, L) so the labels line up.
         let numbered = menu.misspelling.is_some();
         if let Some(misspelling) = &menu.misspelling {
@@ -2477,7 +2659,7 @@ impl TextField {
             );
         }
 
-        if let MenuAnchor::Mouse(_) = menu.anchor {
+        if !image && let MenuAnchor::Mouse(_) = menu.anchor {
             if numbered {
                 items.push(menu_separator(&colors));
             }
@@ -2519,6 +2701,7 @@ impl TextField {
                         theme::menu_panel(cx)
                             .min_w(px(if menu.notice.is_some() { 0. } else { 220. }))
                             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                this.close_image_menu(cx);
                                 this.context_menu = None;
                                 cx.notify();
                             }))
@@ -4405,10 +4588,13 @@ impl Render for TextField {
                 })
                 .on_action(cx.listener(Self::copy))
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+                // An image's menu (`open_image_menu`).
+                .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_move(cx.listener(Self::on_mouse_move))
                 .child(TextFieldElement { field: cx.entity() })
+                .children(self.render_context_menu(cx))
                 .into_any_element();
         }
         self.refresh_spelling(cx);

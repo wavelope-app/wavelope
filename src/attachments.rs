@@ -144,8 +144,18 @@ fn unique(name: &str) -> impl Iterator<Item = String> + '_ {
 /// Copies the file at `from` into `dir` as `name` (one that stays inside it: `file_name`), or
 /// the first name after it that isn't taken. Never writes over a file. Returns where it is.
 pub fn save_copy(from: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
+    let source = fs::File::open(from).with_context(|| format!("reading {}", from.display()))?;
+    save(source, dir, name)
+}
+
+/// Writes `bytes` into `dir` as `name`, as `save_copy` copies a file: an image in a message's
+/// text, saved to Downloads.
+pub fn save_bytes(bytes: &[u8], dir: &Path, name: &str) -> Result<PathBuf> {
+    save(bytes, dir, name)
+}
+
+fn save(mut source: impl io::Read, dir: &Path, name: &str) -> Result<PathBuf> {
     fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    let mut source = fs::File::open(from).with_context(|| format!("reading {}", from.display()))?;
     for name in unique(&crate::store::file_name(name)) {
         let path = dir.join(name);
         let mut file = match fs::File::create_new(&path) {

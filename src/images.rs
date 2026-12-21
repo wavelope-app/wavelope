@@ -107,13 +107,95 @@ impl Asset for MailImage {
     }
 }
 
-async fn load_image(source: ImageRequest) -> Loaded {
-    let result = match &source {
+/// The image's bytes as they came: fetched again from the web (it waits for them: call it off
+/// the main thread), read from its file, or decoded from its `data:` URL. What a right-click on
+/// a drawn image saves or takes for a picture (`email_view/image_menu.rs`).
+pub fn bytes(request: &ImageRequest) -> anyhow::Result<Vec<u8>> {
+    match request {
         ImageRequest::Web(url) => fetch(url),
         ImageRequest::File(path) => read_file(path),
         ImageRequest::Data(url) => decode_data_url(url),
     }
-    .and_then(|bytes| decode(&bytes));
+}
+
+/// The name an image is saved under: its file's (an inline image's attachment), the last part of
+/// its URL's path (`https://example.com/a/hero.png?w=600` → `hero.png`), or `image`. An
+/// extension for what `bytes` are follows a name with no image's extension (`photo` →
+/// `photo.jpg`). Made to stay inside a folder as it's saved (`attachments::save_bytes`).
+pub fn file_name(request: &ImageRequest, bytes: &[u8]) -> String {
+    let name = match request {
+        ImageRequest::File(path) => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned()),
+        ImageRequest::Web(url) => {
+            let path = url.split_once("://").map_or("", |(_, rest)| rest);
+            let path = path.split(['?', '#']).next().unwrap_or_default();
+            (path.split_once('/'))
+                .and_then(|(_, path)| path.rsplit('/').next())
+                .map(percent_decoded)
+        }
+        ImageRequest::Data(_) => None,
+    };
+    let name = name
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "image".to_string());
+    let has_extension = (name.rsplit_once('.'))
+        .is_some_and(|(stem, extension)| !stem.is_empty() && is_image_extension(extension));
+    match format_of(bytes).map(extension) {
+        Some(extension) if !has_extension => format!("{name}.{extension}"),
+        _ => name,
+    }
+}
+
+/// `%20` and the like decoded (a URL's path), what isn't UTF-8 replaced.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = (bytes.get(at + 1..at + 3))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match (bytes[at], hex) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// The extension a file of `format` has.
+fn extension(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Gif => "gif",
+        ImageFormat::Webp => "webp",
+        ImageFormat::Bmp => "bmp",
+        ImageFormat::Tiff => "tiff",
+        ImageFormat::Ico => "ico",
+        ImageFormat::Svg => "svg",
+        _ => "image",
+    }
+}
+
+fn is_image_extension(extension: &str) -> bool {
+    const IMAGES: [&str; 13] = [
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "svg", "heic", "heif",
+        "avif",
+    ];
+    IMAGES.contains(&extension.to_lowercase().as_str())
+}
+
+async fn load_image(source: ImageRequest) -> Loaded {
+    let result = bytes(&source).and_then(|bytes| decode(&bytes));
     match result {
         Ok(loaded) => {
             let natural = loaded.natural;
@@ -566,5 +648,37 @@ mod tests {
         assert_eq!(short("data:,x"), "data:,x");
         let long = format!("https://x.sk/{}", "a".repeat(100));
         assert_eq!(short(&long), long);
+    }
+
+    #[test]
+    fn an_image_is_saved_under_its_urls_name_or_its_files_with_an_extension_for_its_bytes() {
+        let png = b"\x89PNG\r\n\x1a\n....";
+        let jpeg = b"\xff\xd8\xff....";
+        let web = |url: &str| ImageRequest::Web(url.to_string().into());
+        assert_eq!(
+            file_name(&web("https://cdn.example.com/a/hero.png?w=600#top"), png),
+            "hero.png"
+        );
+        assert_eq!(
+            file_name(&web("https://example.com/photos/My%20Photo"), jpeg),
+            "My Photo.jpg"
+        );
+        // An image's extension is kept, whatever the bytes are (a CDN's WebP in a `.jpg`).
+        assert_eq!(
+            file_name(&web("https://example.com/IMG_1.JPG"), png),
+            "IMG_1.JPG"
+        );
+        assert_eq!(
+            file_name(&web("https://example.com/open.php?id=7"), png),
+            "open.php.png"
+        );
+        assert_eq!(file_name(&web("https://example.com/"), png), "image.png");
+        assert_eq!(file_name(&web("https://example.com"), png), "image.png");
+        let data = ImageRequest::Data("data:image/png;base64,iVBORw0KGgo=".into());
+        assert_eq!(file_name(&data, png), "image.png");
+        let file = ImageRequest::File(Path::new("/tmp/1-abc/IMG_4278.jpg").into());
+        assert_eq!(file_name(&file, png), "IMG_4278.jpg");
+        let unknown = ImageRequest::File(Path::new("/tmp/1-abc/scan").into());
+        assert_eq!(file_name(&unknown, b"????"), "scan");
     }
 }

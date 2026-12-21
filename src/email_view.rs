@@ -101,6 +101,7 @@ pub const TOP: f32 =
     ui::PAGE_TOP + mail_list::TITLE_TOP + (mail_list::TITLE_LINE_HEIGHT - HEADING_LINE_HEIGHT) / 2.;
 /// The room under the last sheet: as much as the drawers take over it (in the main window).
 mod finding;
+mod image_menu;
 const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT;
 /// The subject, a heading above the sheets: its size and its line (in the interface's scale),
 /// and the room under it.
@@ -398,6 +399,8 @@ struct Texts {
     /// The content ids of its inline images that couldn't be downloaded or decoded: listed under
     /// it, their chips in the text.
     failed: Rc<RefCell<HashSet<String>>>,
+    /// What went wrong opening or saving one of its images, from its menu: under its text.
+    image_notice: image_menu::Notice,
     /// The messages forwarded in it, each on its part of the sheet, folded under the one before.
     forwards: Vec<ForwardText>,
     /// Nothing's written in it but what it forwards: its part of the sheet is its memo alone.
@@ -425,11 +428,19 @@ impl ForwardText {
     fn new(
         email_id: Rc<Cell<EmailId>>,
         failed: Rc<RefCell<HashSet<String>>>,
+        notice: image_menu::Notice,
         cx: &mut App,
     ) -> Self {
         let body = cx.new(|cx| TextField::read_only("", cx));
         let _links = cx.subscribe(&body, move |field, event, cx| {
-            body_event(email_id.get(), &failed, field.entity_id(), event, cx)
+            body_event(
+                email_id.get(),
+                &failed,
+                &notice,
+                field.entity_id(),
+                event,
+                cx,
+            )
         });
         Self {
             forward: Forward::default(),
@@ -451,9 +462,10 @@ impl Texts {
         let body = field();
         let email_id = Rc::new(Cell::new(EmailId(0)));
         let failed = Rc::new(RefCell::new(HashSet::new()));
-        let (id, failing) = (email_id.clone(), failed.clone());
+        let image_notice = image_menu::Notice::default();
+        let (id, failing, notice) = (email_id.clone(), failed.clone(), image_notice.clone());
         let _links = cx.subscribe(&body, move |field, event, cx| {
-            body_event(id.get(), &failing, field.entity_id(), event, cx)
+            body_event(id.get(), &failing, &notice, field.entity_id(), event, cx)
         });
         // The band's address is a link to its contact's page (`CONTACT_LINK`).
         let _contact = cx.subscribe(&address, |_, event, cx| {
@@ -475,6 +487,7 @@ impl Texts {
             images_load: false,
             inline: HashMap::new(),
             failed,
+            image_notice,
             forwards: Vec::new(),
             only_forwards: false,
             with_quote: None,
@@ -583,7 +596,12 @@ impl Texts {
             self.forwards.truncate(forwards.len());
         }
         while self.forwards.len() < forwards.len() {
-            let text = ForwardText::new(self.email_id.clone(), self.failed.clone(), cx);
+            let text = ForwardText::new(
+                self.email_id.clone(),
+                self.failed.clone(),
+                self.image_notice.clone(),
+                cx,
+            );
             self.forwards.push(text);
         }
         for (text, mut forward) in self.forwards.iter_mut().zip(forwards) {
@@ -704,10 +722,12 @@ fn pictures(
 
 /// What a message's text field (or a forward's in it) says, for message `email_id`: a link
 /// clicked, a drawn image double-clicked, an image that couldn't be decoded (`failed`: listed
-/// under the text now, so `field` is drawn again, and the view with it).
+/// under the text now, so `field` is drawn again, and the view with it), an item picked in a
+/// drawn image's menu (what goes wrong doing it, in `notice`).
 fn body_event(
     email_id: EmailId,
     failed: &RefCell<HashSet<String>>,
+    notice: &image_menu::Notice,
     field: gpui::EntityId,
     event: &TextFieldEvent,
     cx: &mut App,
@@ -715,6 +735,11 @@ fn body_event(
     match event {
         TextFieldEvent::OpenLink(url) => open_link(email_id, url, cx),
         TextFieldEvent::OpenPicture(source) => open_picture(email_id, source, cx),
+        TextFieldEvent::ImageChosen {
+            source,
+            request,
+            choice,
+        } => image_menu::chosen(email_id, field, notice, source, request, *choice, cx),
         TextFieldEvent::PictureFailed(source) => {
             if let Some(content_id) = rich::content_id(source)
                 && failed.borrow_mut().insert(content_id.to_string())
@@ -2136,11 +2161,12 @@ impl EmailView {
         // there. The original has no button: `⇧O` opens it.
         let button = (message.has_quote).then(|| render_quote_button(index, message, theme, cx));
         let body = (!only_forwards).then(|| render_body(message, button));
+        let image_notice = render_image_notice(message, theme);
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
         let mut attachments = self.render_attachments(index, folded, theme, cx);
         let has_memo = memo.is_some();
-        let own: Vec<AnyElement> = memo.into_iter().chain(body).collect();
+        let own: Vec<AnyElement> = memo.into_iter().chain(body).chain(image_notice).collect();
         let content: Vec<AnyElement> = if folded {
             // Its own text in the sheet's padding; the boxes under it, out in the padding.
             let top = div().px(px(SHEET_PADDING)).children(own).into_any_element();
@@ -2728,6 +2754,19 @@ fn render_quote_button(
 /// isn't blocked.
 fn has_original(message: &Message) -> bool {
     message.email.has_html && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
+}
+
+/// What went wrong opening or saving one of a message's images, from its menu, under its text.
+fn render_image_notice(message: &Message, theme: &Theme) -> Option<AnyElement> {
+    let notice = message.texts.image_notice.borrow().clone()?;
+    Some(
+        div()
+            .mt(px(12.))
+            .text_size(ui_px(13.))
+            .text_color(theme.danger)
+            .child(notice)
+            .into_any_element(),
+    )
 }
 
 /// A message's text, and the button for its quote, if it has one, where the quote folds.

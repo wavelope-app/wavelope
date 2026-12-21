@@ -20,7 +20,7 @@ use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image, I
 use super::{Checked, MAIL, Ui};
 
 /// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
+pub(super) fn select(ui: &mut Ui, id: i64) -> bool {
     ui.key("g");
     for _ in 0..30 {
         if ui.selected() == Some(id) {
@@ -32,13 +32,13 @@ fn select(ui: &mut Ui, id: i64) -> bool {
 }
 
 /// A message with a photo named by its file, one that can't be decoded, a logo, and a PDF.
-const PHOTOS: &str = r#"<p>The photos from this morning:</p>
+pub(super) const PHOTOS: &str = r#"<p>The photos from this morning:</p>
 <p><img src="cid:photo@hey.com" alt="IMG_4278.jpg"></p>
 <p>And the plan:</p><p><img src="cid:plan@hey.com" alt="Plan"></p>
 <p><img src="cid:logo@acme-design.com" alt="Acme Design"></p>"#;
 
 /// The files `PHOTOS` comes with.
-fn photo_files() -> [(
+pub(super) fn photo_files() -> [(
     &'static str,
     &'static str,
     &'static [u8],

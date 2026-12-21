@@ -6,9 +6,10 @@
 //! that's someone else's says so as it's typed, and isn't saved: an address is one contact's
 //! (merging makes two contacts one: `m` on the index). Mine (`Contact::me`) has my signatures in
 //! place of a language, one for each, Return a new line in them (⌘S saves).
-//! Their picture: chosen in macOS's panel (a click on it, or Choose…), or an image dropped on it,
-//! moved and zoomed under a circle (`picture_crop.rs`), what's in the circle kept small and
-//! square (`contact_picture.rs`) as they're saved; Remove takes it off.
+//! Their picture: chosen in macOS's panel (a click on it, or Choose…), an image dropped on it, or
+//! one in a message's text (its menu's Use as Contact's Picture: `take_image`), moved and zoomed
+//! under a circle (`picture_crop.rs`), what's in the circle kept small and square
+//! (`contact_picture.rs`) as they're saved; Remove takes it off.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -28,6 +29,7 @@ use crate::avatars;
 use crate::contact_picture;
 use crate::contacts;
 use crate::debug_log;
+use crate::images::{self, ImageRequest};
 use crate::languages;
 use crate::layout::{self, Layout};
 use crate::mail;
@@ -474,6 +476,33 @@ impl ContactEditor {
                 .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
             contact_picture::load(&bytes)
         });
+        self.take(read, window, cx);
+    }
+
+    /// Takes an image drawn in a message's text (`email_view/image_menu.rs`): read as it is
+    /// (from the web again, its file, or the HTML's `data:` URL), out of the way, then under its
+    /// circle, as a picture chosen in the panel is.
+    pub fn take_image(
+        &mut self,
+        request: ImageRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let read = cx.background_spawn(async move {
+            let bytes = images::bytes(&request)
+                .map_err(|error| format!("Couldn't get the image: {error:#}."))?;
+            contact_picture::load(&bytes)
+        });
+        self.take(read, window, cx);
+    }
+
+    /// The picture `read` reads, under its circle once it's read; what went wrong, if it can't be.
+    fn take(
+        &mut self,
+        read: gpui::Task<Result<image::RgbaImage, String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             this.update_in(cx, |this, window, cx| {

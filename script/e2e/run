@@ -1283,6 +1283,34 @@ scenario_news() {
   check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"
   sleep 0.5
   shot 10-html-newsletter
+
+  # The menu's other items, a key closing it, and a new sender's chips are tested off screen
+  # (src/ui_tests/image_menu.rs). Here, a real right-click, and a copy in the real Downloads.
+  step "A right-click on its picture opens the picture's menu; Escape closes it, the newsletter still open; Save to Downloads saves a copy there"
+  check "the picture is on the page" wait_for 3 log_has "image cid:hero@weeklybyte.news at "
+  hero=$(at "image cid:hero@weeklybyte.news")
+  log_mark
+  right_click "${hero%,*}" "${hero#*,}"
+  check "a right-click on it: its menu" \
+    wait_for 3 log_since "opened the menu of image cid:hero@weeklybyte.news"
+  sleep 0.3
+  shot 10a-image-menu
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed the image menu"
+  check "and leaves the newsletter open" not_logged_since "showed list"
+  log_mark
+  right_click "${hero%,*}" "${hero#*,}"
+  check "its menu again" wait_for 3 log_since "opened the menu of image cid:hero@weeklybyte.news"
+  save=$(at "image menu: save to downloads")
+  check "Save to Downloads is in it" test -n "$save"
+  click "${save%,*}" "${save#*,}"
+  check "a click saves it" wait_for 5 log_since "saved image cid:hero@weeklybyte.news as "
+  saved=$(grep -o "saved image cid:hero@weeklybyte.news as .*" "$log" | tail -1 | sed 's/^.* as //')
+  check "a copy, in Downloads" equals "$(dirname "$saved")" "$HOME/Downloads"
+  check "a PNG" equals "$(head -c 4 "$saved" | tail -c 3)" PNG
+  rm -f "$saved"
+  check "still in front" app_in_front
   log_mark
   key $KEY_O shift
   check "⇧O opens its original, its HTML as it came, in a window of its own" \
