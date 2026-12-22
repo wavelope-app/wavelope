@@ -327,9 +327,7 @@ scenario_new_sender() {
   key $KEY_Q
   check "q still works: it approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 
-  # The menu's keys, a click beside it, a chip in a link and the band's address are tested off
-  # screen (src/ui_tests/link_menu.rs). Here, a real right-click, and the real pasteboard.
-  step "A right-click on a link in a message's text opens its menu; Copy URL puts the URL on the pasteboard"
+  step "The build's message, the newest, opened: its link on screen"
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
@@ -340,6 +338,26 @@ scenario_new_sender() {
   check "its link is on screen" wait_for 3 log_has "link of email $build at "
   link=$(at "link of email $build")
   url=https://forge.dev/me/waterway/builds/1182
+
+  # A key, a scroll, a right-click hiding it are tested off screen (src/ui_tests/link_menu.rs).
+  # Here, the real mouse.
+  step "The mouse resting on the link shows its URL under it; off the link, it goes"
+  log_mark
+  move_to "${link%,*}" "${link#*,}"
+  check "its URL shows" wait_for 3 log_since "showed the URL of link $url"
+  sleep 0.2
+  shot 02d-link-url
+  text=$(at "text of email $build")
+  log_mark
+  move_to "${text%,*}" "${text#*,}"
+  check "off the link, it goes" wait_for 3 log_since "hid the URL of link $url"
+  log_mark
+  move_to "${link%,*}" "${link#*,}"
+  check "back on it, it shows again" wait_for 3 log_since "showed the URL of link $url"
+
+  # The menu's keys, a click beside it, a chip in a link and the band's address are tested off
+  # screen (src/ui_tests/link_menu.rs). Here, a real right-click, and the real pasteboard.
+  step "A right-click on a link in a message's text opens its menu; Copy URL puts the URL on the pasteboard"
   log_mark
   right_click "${link%,*}" "${link#*,}"
   check "a right-click on it: its menu" wait_for 3 log_since "opened the menu of link $url"

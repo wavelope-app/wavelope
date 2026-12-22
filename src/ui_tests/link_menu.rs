@@ -3,11 +3,16 @@
 //! does nothing else (`a` archives nothing, Escape doesn't leave the message). A new sender's
 //! image in a link is a chip: Copy URL there copies the link, and nothing loads. The band's
 //! address, a link to its contact's page and no URL, has no menu.
+//!
+//! The mouse resting on a link shows its URL in a little popup under it (`LinkTip`), not at once;
+//! it goes as the mouse leaves the link, and with a key, a scroll or a right-click (the link's menu
+//! instead). On the chip, the link's URL.
 
 use std::time::Duration;
 
 use super::attachments::select;
 use super::{Checked, Ui};
+use crate::text_field::LINK_TIP_AFTER;
 
 /// Maria's: a link in a sentence, and one to write to.
 const LINKS: &str = r#"<p>The plans are <a href="https://acme-design.com/plans?rev=3">on our
@@ -27,11 +32,25 @@ fn right_click_link(ui: &mut Ui, id: i64, url: &str) -> Checked {
     ui.check("a right-click on the link: its menu", opened)
 }
 
+/// Moves the mouse onto the first link of message `id`: its URL, `url`, shows under it after a
+/// moment (`LINK_TIP_AFTER`), not at once.
+fn hover_shows_url(ui: &mut Ui, id: i64, url: &str) -> Checked {
+    let link = ui.at(&format!("link of email {id}")).expect("its link");
+    ui.log_mark();
+    ui.mouse_to(link);
+    let shown = format!("showed the URL of link {url}");
+    let at_once = ui.log_since(&shown);
+    ui.check("the mouse onto a link: its URL not at once", !at_once)?;
+    ui.wait(LINK_TIP_AFTER + Duration::from_millis(50));
+    let shown = ui.log_since(&shown);
+    ui.check("but once it has rested on it", shown)
+}
+
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
 
     ui.step(
-        "An approved sender's link: a right-click on it opens its menu, Copy URL alone; one on the text nothing; a key closes it and does nothing else",
+        "An approved sender's link: the mouse resting on it shows its URL; off it, a key or a scroll hide it",
     );
     let (plans, _) = ui.deliver_html("maria@acme-design.com", "Site plans", LINKS, &[]);
     let found = select(ui, plans);
@@ -39,12 +58,36 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return opens it", &format!("opened email {plans}"))?;
     ui.wait(ms(100));
     let text = ui.at(&format!("text of email {plans}")).expect("its text");
+    let url = "https://acme-design.com/plans?rev=3";
+    hover_shows_url(ui, plans, url)?;
+    ui.shot("link-url");
+    ui.log_mark();
+    ui.mouse_to(text);
+    let hid = ui.log_since(&format!("hid the URL of link {url}"));
+    ui.check("the mouse off the link: it goes", hid)?;
+    hover_shows_url(ui, plans, url)?;
+    ui.log_mark();
+    ui.key("cmd-c");
+    let hid = ui.log_since(&format!("hid the URL of link {url}"));
+    ui.check("a key hides it", hid)?;
+    hover_shows_url(ui, plans, url)?;
+    ui.log_mark();
+    let link = ui.at(&format!("link of email {plans}")).expect("its link");
+    ui.scroll(link, -4, 1, 16);
+    let hid = ui.log_since(&format!("hid the URL of link {url}"));
+    ui.check("a scroll hides it", hid)?;
+
+    ui.step(
+        "A right-click on the link opens its menu (its URL goes), Copy URL alone; one on the text nothing; a key closes it and does nothing else",
+    );
     ui.log_mark();
     ui.right_click(text);
     let opened = ui.log_since("opened the menu of");
     ui.check("a right-click on the text: no menu", !opened)?;
-    let url = "https://acme-design.com/plans?rev=3";
+    hover_shows_url(ui, plans, url)?;
     right_click_link(ui, plans, url)?;
+    let hid = ui.log_since(&format!("hid the URL of link {url}"));
+    ui.check("and the link's URL goes", hid)?;
     ui.wait(ms(100));
     let copy = ui.at("link menu: copy url");
     ui.check("Copy URL, in it", copy.is_some())?;
@@ -103,6 +146,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return opens it", &format!("opened email {offer}"))?;
     ui.wait(ms(100));
     let link = "https://new-sender.example/offer";
+    hover_shows_url(ui, offer, link)?;
+    ui.shot("chip-url");
     right_click_link(ui, offer, link)?;
     ui.wait(ms(100));
     let copy = ui.at("link menu: copy url").expect("Copy URL");

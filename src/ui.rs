@@ -563,3 +563,24 @@ pub fn tooltip_body(label: SharedString, key: Option<&'static str>, cx: &App) ->
             .children(key.map(|key| div().opacity(0.7).child(key))),
     )
 }
+
+/// How wide a link's URL is at most (`url_tip`): a longer one wraps.
+const URL_TIP_WIDTH: f32 = 480.;
+
+/// A link's whole URL, as the mouse rests on it in a message (`text_field::LinkTip`): as a
+/// tooltip looks (`tooltip_body`), wrapping past `URL_TIP_WIDTH`.
+pub fn url_tip(url: SharedString, cx: &App) -> impl IntoElement {
+    let theme = theme::theme(cx);
+    div()
+        .max_w(px(URL_TIP_WIDTH))
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .bg(theme.text)
+        .text_color(theme.background)
+        .font_family(theme::SANS)
+        .text_size(ui_px(12.))
+        .line_height(ui_px(16.))
+        .shadow_md()
+        .child(url)
+}

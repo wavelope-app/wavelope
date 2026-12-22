@@ -17,10 +17,10 @@ use gpui::{
     CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
     KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollHandle, ShapedLine, SharedString,
-    Size, StrikethroughStyle, Style, Subscription, Task, TextAlign, TextRun, UTF16Selection,
-    UnderlineStyle, Window, WrappedLine, actions, anchored, deferred, div, fill, point, prelude::*,
-    px, relative, size,
+    PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, ShapedLine,
+    SharedString, Size, StrikethroughStyle, Style, Subscription, Task, TextAlign, TextRun,
+    UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, anchored, deferred, div, fill,
+    point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -449,6 +449,34 @@ impl MenuOn {
     }
 }
 
+/// How long the mouse rests on a link in read-only text before its URL shows.
+pub const LINK_TIP_AFTER: Duration = Duration::from_millis(300);
+/// On an image, how far under the mouse its URL goes: past the pointer, as a tooltip's text.
+const LINK_TIP_BELOW_MOUSE: f32 = 16.;
+/// Where the URL is from the row of text: right of the mouse, clear of the pointing hand, and a
+/// little under the row (over it, flipped, when there's no room below).
+const LINK_TIP_OFFSET: Point<Pixels> = Point {
+    x: px(12.),
+    y: px(4.),
+};
+
+/// Read-only text: the whole URL of the link the mouse is on (one whose menu has Copy URL), in a
+/// little popup under its row of text, or over it when there's no room below. It shows once the
+/// mouse has rested on the link `LINK_TIP_AFTER`, and at once going on from one link to another
+/// (the mouse not leaving them for text first). It goes as the mouse leaves the link, with a key,
+/// a click or a scroll, and with its window going behind another.
+struct LinkTip {
+    url: String,
+    /// The row of text the mouse is on, no wider than the mouse; on an image, the mouse (from
+    /// the pointer's tip down to where its picture ends, as a tooltip goes under it).
+    row: Bounds<Pixels>,
+    shown: bool,
+    /// Showing it, once the mouse has rested on the link.
+    _timer: Option<Task<()>>,
+    /// Hiding it at a key.
+    _keys: Subscription,
+}
+
 #[derive(Clone, Copy)]
 enum MenuAnchor {
     /// Right-click: at the mouse, with Cut, Copy and Paste below the spelling items.
@@ -495,6 +523,8 @@ pub struct TextField {
     link_press: Option<usize>,
     /// Read-only: the mouse is over a link.
     over_link: bool,
+    /// Read-only: the URL of the link the mouse is on, in a little popup under it (`LinkTip`).
+    link_tip: Option<LinkTip>,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
     /// Read-only rich text's images that load here (an approved sender's mail), by source: what
@@ -839,6 +869,7 @@ impl TextField {
             typing_styles: None,
             link_press: None,
             over_link: false,
+            link_tip: None,
             language: Language::EnglishUs,
             selected_range: 0..0,
             selection_reversed: false,
@@ -2113,6 +2144,7 @@ impl TextField {
         // shouldn't act on it too.
         window.focus(&self.focus_handle, cx);
         cx.stop_propagation();
+        self.hide_link_tip(cx);
         self.context_menu = None;
         self.goal_x = None;
         let place = self.place_for_mouse_position(event.position);
@@ -2172,11 +2204,14 @@ impl TextField {
             self.select_to_place(self.place_for_mouse_position(event.position), window, cx);
         }
         if self.read_only && !self.spans.is_empty() {
-            let over = self.link_under(event.position).is_some();
+            let spot = self.link_spot(event.position);
+            let over = spot.is_some();
             if over != self.over_link {
                 self.over_link = over;
                 cx.notify();
             }
+            let spot = spot.filter(|(url, _)| rich::external_link(url));
+            self.hover_link(spot, window, cx);
         }
     }
 
@@ -2184,20 +2219,108 @@ impl TextField {
     /// it, as it was drawn last: where the pointing hand shows, and what a right-click's Copy URL
     /// copies.
     fn link_under(&self, position: Point<Pixels>) -> Option<String> {
+        self.link_spot(position).map(|(url, _)| url)
+    }
+
+    /// `link_under`, and where its URL shows (`LinkTip::row`), in the window.
+    fn link_spot(&self, position: Point<Pixels>) -> Option<(String, Bounds<Pixels>)> {
         let layout = self.layout.as_ref()?;
-        let position = position - layout.text_origin;
+        let origin = layout.text_origin;
+        let position = position - origin;
         let offset = layout.offset_for_position(position);
         let line = layout.line_for_offset(offset);
-        let over = if line.figure.is_some() {
-            // In a figure: on an image with a link over it.
-            (layout.figure_image_at(offset)).is_some_and(|image| image.contains(&position))
+        let row = if line.figure.is_some() {
+            // In a figure: on an image with a link over it. Under the mouse, as a tooltip.
+            (layout.figure_image_at(offset))
+                .filter(|image| image.contains(&position))
+                .map(|_| Bounds::new(position, size(px(0.), px(LINK_TIP_BELOW_MOUSE))))
         } else {
-            // Over the text, not past the end of its line.
+            // Over the text, not past the end of its line. Under the row the mouse is on.
             let at = layout.position_for_offset(offset);
-            (at.y - position.y).abs() < line.line_height * line.rows as f32
-                && position.x <= layout.position_for_offset(offset + 1).x.max(at.x) + px(2.)
+            let height = line.line_height;
+            let over = (at.y - position.y).abs() < height * line.rows as f32
+                && position.x <= layout.position_for_offset(offset + 1).x.max(at.x) + px(2.);
+            let rows = line.rows.max(1) as f32;
+            let row = ((position.y - line.y) / height)
+                .floor()
+                .clamp(0., rows - 1.);
+            over.then(|| {
+                Bounds::new(
+                    point(position.x, line.y + height * row),
+                    size(px(0.), height),
+                )
+            })
+        }?;
+        Some((self.link_at(offset)?, row + origin))
+    }
+
+    /// The mouse moved, onto the link `spot` (`link_spot`) or off any: its URL shows after a
+    /// moment (`LinkTip`), at once if another's was showing; off a link, the URL goes.
+    fn hover_link(
+        &mut self,
+        spot: Option<(String, Bounds<Pixels>)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((url, row)) = spot.filter(|_| crate::hover_card::in_front(window)) else {
+            return self.hide_link_tip(cx);
         };
-        over.then(|| self.link_at(offset)).flatten()
+        match &mut self.link_tip {
+            // Shown, it stays where it is, while the mouse is on its link.
+            Some(tip) if tip.url == url && tip.shown => return,
+            // About to show: where the mouse is when it does.
+            Some(tip) if tip.url == url => {
+                tip.row = row;
+                return;
+            }
+            _ => {}
+        }
+        let at_once = self.link_tip.as_ref().is_some_and(|tip| tip.shown);
+        self.hide_link_tip(cx);
+        let timer = (!at_once).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LINK_TIP_AFTER).await;
+                this.update(cx, |this, cx| this.show_link_tip(cx)).ok();
+            })
+        });
+        // A key goes on to another message, or scrolls, from under the mouse: the URL goes.
+        let _keys = cx.observe_keystrokes(|this, event, _, cx| {
+            let alone = matches!(
+                event.keystroke.key.as_str(),
+                "shift" | "control" | "alt" | "platform" | "function"
+            );
+            if !alone {
+                this.hide_link_tip(cx);
+            }
+        });
+        self.link_tip = Some(LinkTip {
+            url,
+            row,
+            shown: false,
+            _timer: timer,
+            _keys,
+        });
+        if at_once {
+            self.show_link_tip(cx);
+        }
+    }
+
+    fn show_link_tip(&mut self, cx: &mut Context<Self>) {
+        if let Some(tip) = self.link_tip.as_mut().filter(|tip| !tip.shown) {
+            tip.shown = true;
+            crate::debug_log(format_args!("showed the URL of link {}", tip.url));
+            cx.notify();
+        }
+    }
+
+    /// Hides the link's URL, or forgets it was about to show: `hid the URL of link …`.
+    fn hide_link_tip(&mut self, cx: &mut Context<Self>) {
+        if let Some(tip) = self.link_tip.take()
+            && tip.shown
+        {
+            crate::debug_log(format_args!("hid the URL of link {}", tip.url));
+            cx.notify();
+        }
     }
 
     // MARK: Automatic diacritics
@@ -2419,6 +2542,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         if self.read_only {
+            self.hide_link_tip(cx);
             return self.open_read_only_menu(event.position, window, cx);
         }
         window.focus(&self.focus_handle, cx);
@@ -2676,6 +2800,22 @@ impl TextField {
         } else {
             cx.propagate();
         }
+    }
+
+    /// The URL of the link the mouse is on, once it shows (`LinkTip`): under its row, right of
+    /// the mouse, kept in the window. The mouse goes through it, to the text under it.
+    fn render_link_tip(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let tip = self.link_tip.as_ref().filter(|tip| tip.shown)?;
+        Some(
+            deferred(
+                anchored()
+                    .attach(tip.row, gpui::Anchor::BottomLeft)
+                    .offset(LINK_TIP_OFFSET)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(crate::ui::url_tip(tip.url.clone().into(), cx)),
+            )
+            .priority(crate::ui::layer::MENUS),
+        )
     }
 
     fn render_context_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -4627,6 +4767,21 @@ impl Element for TextFieldElement {
                 }
             }
         });
+        // The text moved under a mouse at rest (an image loaded above it, the page gliding):
+        // a link's URL, shown or about to be, goes if its link isn't under the mouse any more.
+        let field = self.field.read(cx);
+        if let Some(tip) = &field.link_tip
+            && field.link_under(window.mouse_position()).as_ref() != Some(&tip.url)
+        {
+            let (entity, url) = (self.field.clone(), tip.url.clone());
+            window.defer(cx, move |_, cx| {
+                entity.update(cx, |field, cx| {
+                    if field.link_tip.as_ref().is_some_and(|tip| tip.url == url) {
+                        field.hide_link_tip(cx);
+                    }
+                })
+            });
+        }
     }
 }
 
@@ -4712,7 +4867,12 @@ impl Render for TextField {
                 };
                 self.picture_states.insert(source.clone(), state);
             }
+            // A link's URL goes with its window behind another.
+            if !crate::hover_card::in_front(window) {
+                self.hide_link_tip(cx);
+            }
             return div()
+                .id(("selectable text", cx.entity_id().as_u64()))
                 .key_context("SelectableText")
                 .track_focus(&self.focus_handle)
                 .cursor(if self.over_link {
@@ -4727,8 +4887,19 @@ impl Render for TextField {
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_move(cx.listener(Self::on_mouse_move))
+                // A link's URL goes as the mouse leaves the text (onto what's over it too), and
+                // as the page scrolls from under the mouse.
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered {
+                        this.hide_link_tip(cx);
+                    }
+                }))
+                .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
+                    this.hide_link_tip(cx);
+                }))
                 .child(TextFieldElement { field: cx.entity() })
                 .children(self.render_context_menu(cx))
+                .children(self.render_link_tip(cx))
                 .into_any_element();
         }
         self.refresh_spelling(cx);
