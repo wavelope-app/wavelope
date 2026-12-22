@@ -7,6 +7,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 ### Waiting for the operator
 
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui, making the core a crate of its own, and trying the editor on an iPhone in Rune next. The decision is the operator's.
+- [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
