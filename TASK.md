@@ -398,6 +398,8 @@ Redesign the "Marking as read" count down. It should not make the email paper ha
 
 Approved senders protection: Their messages can't be moved to spam. If Fastmail lands one of their messages in spam, the sync removes it automatically from Spam.
 
+Merging contacts should give the user a choice what name and picture to use, if merged contacts have different ones and any other conflicting fields.
+
 ## Misc ideas
 
 ### Attachment security
