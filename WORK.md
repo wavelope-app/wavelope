@@ -75,7 +75,21 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] The list's preview still shows the sign-off: it leaves out the `-- ` signature only (`Rich::preview` doesn't know the sender).
 - [ ] A `-- ` line in a quote mutes everything after it, the reply's own lines between quotes under it too (`email_view::signature`, as before).
 
+### After Phase 7.9
+
+- [ ] A small square image whose HTML doesn't say its size is fetched before it's left out (as a tracking pixel is): only an approved sender's, and mine, load at all.
+- [ ] A reply's quote and a forward keep small square icons: only decoration is left out of them (`format.rs`).
+- [ ] The Settings field saves as it's typed: 128 saves 1, then 12, then 128, every message open shown again each time. 200 is refused with 20 kept, said in red in the row.
+- [ ] Marked contacts without the gold dot among them still merge into the first, in the list's order.
+
 ## Done
+
+### 2026-12-22 — Phase 7.9: small square images left out; contacts merged into the gold dot (branch `phase-7.9`)
+
+- [x] Looked at the operator's mail first (`references/mail/mail.json`: 553 messages, 2,626 images) for a default. 609 square or nearly square images up to 48 pixels say both sides in their HTML, and 440 say one. The usual sizes are 14, 18, 22, 24 and 32. Social icons and survey buttons go up to 32, Cloudflare's icons are 36, and a shop's product thumbnails and rating buttons are 40. No emoji images. The default is 32, so a shop's pictures stay.
+- [x] Small square images (7a26c1a, 4cd348a): square means the shorter side is at least ¾ of the longer (`rich::is_small_square`). With both sides in the HTML, the image never loads and goes with its alt text, a link around it alone, and a paragraph left with only separators (`Rich::without_small_squares`, sharing `without_images` with decoration). Without them, it's hidden once loaded at that size (`pictures::is_small_square`, logged `skipped image …: 48×48, a small square`). Settings has a Reading section with a field for the size (0 to 128, 0 for none, saved as typed, an error in the row). The setting `small_squares` is in the settings record (migration 29 replaces the three settings triggers). A drawn square image up to 128 has Ignore Images This Size and Smaller in its menu, which raises the setting to its size and never lowers it. Every message open is shown again when the setting changes.
+- [x] Merge into the gold dot (c3bc0da): `m` puts the selected contact first when it's among those marked, so its name, picture, flags and addresses (the first one mail goes to) are kept. The question puts me first when I'm among them, as the store already merged into me, and names who it merges into (logged `asked to merge into contact N`).
+- [x] Checks: formatting and both Clippy runs clean. 526 Rust tests (new: small squares and what goes with them, a small square as it shows once loaded, a version-28 database keeping the setting in its record). Off screen 2,041 passed (`news`: the Weekly Byte's 24-pixel Mastodon icon is left out now; `image-menu`: the photo's menu has no Ignore item, a 48-pixel icon's does, it's hidden, Settings says 48, 0 there shows it again, 200 isn't taken; `merge`: the question names Rust Digest with the dot on it, then `k` to Jana and the merge goes into her). VM core and `settings` after the first feature: 239 passed (`target/e2e-vm/20261222-085001/`). VM full with both features: 564 passed, 0 failed (`target/e2e-vm/20261222-085302/`). The fix that never lowers the setting came after it: off screen `image-menu` 51 passed, 526 Rust tests.
 
 ### 2026-12-22 — A sign-off signature without `-- ` (main)
 
