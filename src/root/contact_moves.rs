@@ -7,7 +7,8 @@
 
 use gpui::{Context, Window};
 
-use super::{Page, Root, page_middle};
+use super::flights::page_middle;
+use super::{Page, Root};
 use crate::confirm::{self, About, Words};
 use crate::contact_card;
 use crate::contact_list;

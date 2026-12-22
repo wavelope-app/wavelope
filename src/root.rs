@@ -17,55 +17,59 @@
 //! Another tab open slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
 //! from drawer to drawer of the tab's. 0 opens the ⋮ menu, which the keys move through
 //! as through a list: j and k, g and G, h and l from group to group, Return.
+//!
+//! Its parts: the toolbar (`toolbar.rs`, `more_menu.rs`, `find.rs`), the drawers (`drawers.rs`),
+//! the pages but the list and a message (`pages.rs`), what flies over them (`flights.rs`,
+//! `contact_moves.rs`), and the pages shown, to go back to (`history.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
-    Global, KeyContext, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
-    Subscription, WeakEntity, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px,
-    size, transparent_black,
+    AnyElement, AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, Focusable, Global,
+    KeyContext, KeyDownEvent, MouseDownEvent, Pixels, Point, SharedString, Subscription,
+    WeakEntity, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px,
 };
 
 use crate::LogErr;
-use crate::account::{self, Connecting};
-use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
+use crate::compose::{ComposeKind, ComposeView, save_before_leaving};
 use crate::confirm::{self, About, Asking, Asks, Words};
-use crate::contact_editor::{ContactEditor, ContactEditorEvent};
+use crate::contact_editor::ContactEditor;
 use crate::contact_list::{ContactList, ContactListEvent};
-use crate::contacts;
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
-use crate::flight::{self, Arrival, Cargo, Direction, Flight, Landing, Lift};
-use crate::help;
+use crate::flight::{self, Flight, Landing};
 use crate::hover_card::HoverCard;
 use crate::images::ImageRequest;
 use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent};
-use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
+use crate::mail_list::{self, ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
-use crate::settings_page::{SettingsEvent, SettingsPage};
+use crate::settings_page::SettingsPage;
 use crate::store::{
-    Contact, ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS,
-    SpamCount, Store,
+    ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
 };
-use crate::tab_pill::{self, Slide};
+use crate::tab_pill::Slide;
 use crate::text_field::{self, TextField, TextFieldEvent};
-use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
-use crate::ui::{self, icon};
+use crate::theme::{self, Theme, theme, ui_px};
+use crate::ui;
 use crate::wheel::Wheel;
 
 mod contact_moves;
 mod drawers;
 mod find;
+mod flights;
 mod history;
 mod more_menu;
+mod pages;
+mod toolbar;
+
+use flights::InFlight;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolbarMenu {
@@ -313,21 +317,6 @@ impl Back {
     }
 }
 
-thread_local! {
-    /// The tab open as last logged.
-    static LOGGED_TAB: Cell<Option<Option<Tab>>> = const { Cell::new(None) };
-}
-
-/// `open tab: CODE`, as another tab's open (its pill drawn there).
-fn log_open_tab(tab: Option<Tab>) {
-    if LOGGED_TAB.replace(Some(tab)) != Some(tab) {
-        debug_log(format_args!("open tab: {}", tab.map_or("none", Tab::code)));
-    }
-}
-
-/// How long a flight back waits for its message to show before it lands in the middle.
-const RETURN_WAIT: Duration = Duration::from_millis(250);
-
 /// A message sorted from its page (moved into another drawer or mailbox), and where the page went
 /// on to: the next message in the list it was opened from, or that list (`None`), emptied. While
 /// the page is still there, ⌘Z goes back to the message as it puts it back.
@@ -353,15 +342,6 @@ struct Returning {
     /// The mailbox it comes back from: the flight starts at its tab.
     from: Mailbox,
     requested: Instant,
-}
-
-/// A letter-sized place in the middle of the window, for a flight with nowhere better.
-fn page_middle(window: &Window) -> Bounds<Pixels> {
-    let viewport = window.viewport_size();
-    Bounds::centered_at(
-        point(viewport.width / 2., viewport.height / 2.),
-        size(px(320.), px(200.)),
-    )
 }
 
 /// The message a reply (or a draft of one) answers, if it's there to show it under.
@@ -725,203 +705,6 @@ impl Root {
         }
     }
 
-    /// The Contacts tab (`⇧4`): its first drawer's index, the approved, in alphabetical order.
-    fn show_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open_contacts(ContactStatus::Known, window, cx) {
-            log::debug!("showed tab contacts");
-        }
-    }
-
-    /// One of Contacts' drawers (a click, Tab and ⇧Tab): its group's index.
-    pub(super) fn show_contact_group(
-        &mut self,
-        group: ContactStatus,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.open_contacts(group, window, cx) {
-            log::debug!("showed drawer {}", group.code());
-        }
-    }
-
-    /// The index of `group`'s contacts, in the Contacts tab; false if what was being written
-    /// couldn't be kept.
-    fn open_contacts(
-        &mut self,
-        group: ContactStatus,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !save_before_leaving(Some(window), cx) {
-            return false;
-        }
-        self.in_contacts = true;
-        self.searching = false;
-        self.open_menu = None;
-        self.back.clear();
-        self.page = Page::Contacts;
-        self.contacts
-            .update(cx, |contacts, cx| contacts.show(group, cx));
-        window.focus(&self.contacts.focus_handle(cx), cx);
-        cx.notify();
-        true
-    }
-
-    /// Contact `id`'s page, in the Contacts tab: their card, and their mail under it (the main
-    /// list, `ListMode::Contact`). From anywhere but the index (`from_elsewhere`), back goes to
-    /// where it was opened from (`Back`).
-    fn show_contact(
-        &mut self,
-        id: ContactId,
-        from_elsewhere: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !save_before_leaving(Some(window), cx) {
-            return;
-        }
-        if *self.list.read(cx).mode() == ListMode::Contact(id) && matches!(self.page, Page::List) {
-            return;
-        }
-        if from_elsewhere {
-            self.back.push(self.back_here(cx));
-        }
-        self.in_contacts = true;
-        self.searching = false;
-        self.open_menu = None;
-        self.page = Page::List;
-        self.list.update(cx, |list, cx| {
-            list.set_mode(ListMode::Contact(id), cx);
-            list.select_first(cx);
-        });
-        window.focus(&self.list.focus_handle(cx), cx);
-        log::debug!("showed contact {id}");
-        cx.notify();
-    }
-
-    /// Edits the contact on the page (`i`): theirs, or the one selected on the index.
-    fn edit_contact(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let contact = match &self.page {
-            Page::List => self.list.read(cx).contact().cloned(),
-            Page::Contacts => {
-                let selected = self.contacts.read(cx).selected();
-                let store = cx.global::<Store>();
-                selected.and_then(|id| store.contact(id).log_err("read a contact").flatten())
-            }
-            _ => None,
-        };
-        let Some(contact) = contact else {
-            return;
-        };
-        log::debug!("editing contact {}", contact.id);
-        self.open_editor(Some(contact), window, cx);
-    }
-
-    /// The editor over the page, for `contact`, or a new one: back (Escape, Cancel) goes to the
-    /// page, saving to the contact's page.
-    fn open_editor(
-        &mut self,
-        contact: Option<Contact>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_menu = None;
-        let view = cx.new(|cx| ContactEditor::new(contact, window, cx));
-        cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
-            ContactEditorEvent::Saved(id) => this.leave_editor(Some(*id), window, cx),
-            ContactEditorEvent::Cancelled => this.leave_editor(None, window, cx),
-        })
-        .detach();
-        let back = std::mem::replace(&mut self.page, Page::List);
-        self.page = Page::EditContact {
-            view,
-            back: Box::new(back),
-        };
-        cx.notify();
-    }
-
-    /// Back from the editor, to the page it was over; saved (`saved`), the contact's page (a new
-    /// one's: the index under it), or the index, the contact selected there.
-    fn leave_editor(
-        &mut self,
-        saved: Option<ContactId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Page::EditContact { view, back } = self.page.clone() else {
-            return;
-        };
-        let editing = view.read(cx).id();
-        self.page = *back;
-        match (saved, editing) {
-            (None, Some(id)) => log::debug!("cancelled editing contact {id}"),
-            (None, None) => log::debug!("cancelled adding a contact"),
-            _ => {}
-        }
-        match (saved, &self.page) {
-            // A new one: their page.
-            (Some(id), _) if editing.is_none() => {
-                self.show_contact(id, false, window, cx);
-                return;
-            }
-            (Some(id), Page::Contacts) => {
-                self.contacts.update(cx, |contacts, cx| {
-                    contacts.reload(cx);
-                    contacts.select(id, cx);
-                });
-            }
-            (Some(_), _) => self.list.update(cx, |list, cx| list.reload(cx)),
-            (None, _) => {}
-        }
-        self.focus_page(window, cx);
-        cx.notify();
-    }
-
-    /// Back from a contact's page: to where it was opened from, or the index of their group (as
-    /// they are now: approved on their page, Approved), the contact selected there.
-    fn leave_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(back) = self.back.pop() else {
-            let group = self.list.read(cx).contact().map(Contact::status);
-            self.contacts.update(cx, |contacts, cx| {
-                if let Some(group) = group {
-                    contacts.set_group(group, cx);
-                }
-                contacts.reload(cx);
-                contacts.select(id, cx);
-            });
-            self.show_index(window, cx);
-            return;
-        };
-        self.tab = back.tab;
-        self.in_contacts = back.in_contacts;
-        self.searching = back.searching;
-        self.list.update(cx, |list, cx| {
-            list.set_mode(back.mode, cx);
-            if let Some(selected) = back.selected {
-                list.select(selected, cx);
-            }
-        });
-        match back.page {
-            // Blocked or let in on their page, say: the message may be in another thread now, or
-            // gone.
-            Page::Email(view) => {
-                let message = view.read(cx).id();
-                let again =
-                    history::thread_again(&view, cx).or_else(|| EmailView::open(message, cx));
-                match again {
-                    Some(view) => self.show_email_view(view, window, cx),
-                    None => self.show_list(window, cx),
-                }
-            }
-            page => {
-                self.page = page;
-                self.focus_page(window, cx);
-            }
-        }
-        debug_log(format_args!("went back from contact {id}"));
-        cx.notify();
-    }
-
     /// Each frame: the thread's page shown in the last one, left for another, is still there to
     /// go back to (`history.rs`), but nobody's reading it.
     fn pause_reading(&mut self, cx: &mut Context<Self>) {
@@ -934,15 +717,6 @@ impl Root {
         {
             left.update(cx, |view, _| view.pause_reading()).ok();
         }
-    }
-
-    /// Contacts' index again, as it was left.
-    fn show_index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.page = Page::Contacts;
-        self.open_menu = None;
-        window.focus(&self.contacts.focus_handle(cx), cx);
-        log::debug!("showed contacts");
-        cx.notify();
     }
 
     /// Shows a tab of the toolbar's: its first list (Sort through, Sent, News), or the contacts.
@@ -959,74 +733,6 @@ impl Root {
         if crate::closing_main_window(window, cx) {
             window.remove_window();
         }
-    }
-
-    fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
-        let over_index = match &self.page {
-            Page::Compose { back, .. } | Page::EditContact { back, .. } => back.as_ref(),
-            page => page,
-        };
-        let over_index = match over_index {
-            Page::Settings { over_index, .. } => *over_index,
-            page => matches!(page, Page::Contacts),
-        };
-        self.open_settings(over_index, window, cx);
-    }
-
-    fn open_settings(&mut self, over_index: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !save_before_leaving(Some(window), cx) {
-            return;
-        }
-        self.open_menu = None;
-        let view = cx.new(|cx| SettingsPage::new(window, cx));
-        window.focus(&view.focus_handle(cx), cx);
-        cx.subscribe_in(
-            &view,
-            window,
-            |this, settings, event: &SettingsEvent, window, cx| match event {
-                SettingsEvent::Replace(connecting) => {
-                    if matches!(&this.page, Page::Settings { view, .. } if view == settings) {
-                        this.ask_replace_mail(connecting.clone(), window, cx)
-                    }
-                }
-            },
-        )
-        .detach();
-        self.page = Page::Settings { view, over_index };
-        log::debug!("showed settings");
-        cx.notify();
-    }
-
-    /// Connecting an account in Settings, its mail replacing what's here
-    /// (`account::Connecting::replaces`): it asks first, over the page; yes connects, and the
-    /// window starts over (`start_over_in_main_window`).
-    fn ask_replace_mail(
-        &mut self,
-        connecting: Connecting,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(here) = connecting.replaces else {
-            return;
-        };
-        let question = Words::replace_mail(&connecting.account, connecting.previous.as_ref(), here);
-        let what = format!("replacing the mail with {}'s", connecting.account.username);
-        let about = vec![About::Button("connect")];
-        confirm::ask(self, question, what, about, window, cx, move |_, _, cx| {
-            let connected = account::connect(connecting.clone(), cx);
-            // Failing, the page is still this one (the window starts over once it's done).
-            cx.spawn(async move |this, cx| {
-                if let Err(error) = connected.await {
-                    this.update(cx, |this, cx| {
-                        if let Page::Settings { view, .. } = &this.page {
-                            view.update(cx, |page, cx| page.failed(&error, cx));
-                        }
-                    })
-                    .ok();
-                }
-            })
-            .detach();
-        });
     }
 
     /// The message an action is about: the one open, or the one selected in the list.
@@ -1248,167 +954,6 @@ impl Root {
         }
     }
 
-    // MARK: Flights
-
-    /// Where a message is on screen: its sheet, or its row.
-    fn bounds_of(&self, id: EmailId, cx: &App) -> Option<Bounds<Pixels>> {
-        match &self.page {
-            Page::Email(view) if view.read(cx).id() == id => view.read(cx).visible_sheet_bounds(),
-            _ => self.list.read(cx).row_bounds(id),
-        }
-    }
-
-    /// Sends the message's envelope off to `to`, from where it was (or the middle of the page),
-    /// shrinking into it there. Returns when it started (`None` with Reduce Motion: nothing
-    /// flies).
-    fn fly(
-        &mut self,
-        id: EmailId,
-        from: Option<Bounds<Pixels>>,
-        to: Mailbox,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Instant> {
-        if cx.reduce_motion() {
-            return None;
-        }
-        let from = from.unwrap_or_else(|| page_middle(window));
-        // A flight back still on lands at once.
-        self.returning = None;
-        self.landing.set(None);
-        self.decide_visit = true;
-        let started = crate::now(cx);
-        self.start_flight(
-            Flight {
-                from,
-                in_list: None,
-                to: Drawer::Mail(to),
-                cargo: Cargo::Envelope,
-                started,
-                direction: Direction::Away,
-                nowhere: false,
-            },
-            cx,
-        );
-        debug_log(format_args!("flew email {id} to {}", to.code()));
-        Some(started)
-    }
-
-    /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
-    /// shows again (where, `render` finds out in the next frames). Hidden until it lands.
-    fn fly_back(&mut self, id: EmailId, from: Mailbox, cx: &mut Context<Self>) {
-        if cx.reduce_motion() {
-            return;
-        }
-        self.flight = None;
-        self.decide_visit = true;
-        self.returning = Some(Returning {
-            id,
-            from,
-            requested: crate::now(cx),
-        });
-        self.landing.set(Some(Arrival {
-            id,
-            since: None,
-            spam: from == Mailbox::Junk,
-        }));
-        debug_log(format_args!("flew email {id} back from {}", from.code()));
-        cx.notify();
-    }
-
-    fn start_flight(&mut self, flight: Flight, cx: &mut Context<Self>) {
-        let duration = flight.duration();
-        self.flight = Some(flight);
-        // Past its end, in case nothing else draws a frame: it's cleared in `render`.
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(duration + Duration::from_millis(50))
-                .await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// The flight back, once the message it's for has a place on screen (or it has waited
-    /// long enough: then it lands in the middle of the page).
-    fn resolve_return(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(returning) = &self.returning else {
-            return;
-        };
-        let found = self.bounds_of(returning.id, cx);
-        let now = crate::now(cx);
-        let waited = now.saturating_duration_since(returning.requested);
-        let place = found.or_else(|| (waited > RETURN_WAIT).then(|| page_middle(window)));
-        match place {
-            Some(place) => {
-                let to = returning.from;
-                // Out of a drawer that's coming up for it: once it's up.
-                let started = match &self.visit {
-                    Some(visit) if visit.drawer == to => visit.up_at().max(now),
-                    _ => now,
-                };
-                let nowhere = found.is_none();
-                if nowhere {
-                    self.landing.set(None);
-                }
-                // Its row in the list grows back out of the envelope there, its room opening as
-                // the envelope comes: the list draws it, from when the flight back started.
-                let arrival = self
-                    .landing
-                    .get()
-                    .filter(|arrival| arrival.id == returning.id);
-                let in_list = (arrival.is_some() && matches!(self.page, Page::List))
-                    .then(|| Lift::new(Cell::new(Some(place.center()))));
-                if let Some(arrival) = arrival {
-                    self.landing.set(Some(Arrival {
-                        since: Some(started),
-                        ..arrival
-                    }));
-                }
-                self.returning = None;
-                self.start_flight(
-                    Flight {
-                        from: place,
-                        in_list,
-                        to: Drawer::Mail(to),
-                        cargo: Cargo::Envelope,
-                        started,
-                        direction: Direction::Back,
-                        nowhere,
-                    },
-                    cx,
-                );
-            }
-            None => window.request_animation_frame(),
-        }
-    }
-
-    /// What the flight to `drawer` aims at: it if it's showing, or the tab it's under; else the ⋮
-    /// button.
-    fn anchor_for(&self, drawer: Drawer) -> Anchor {
-        let anchors = self.anchors.borrow();
-        [Anchor::Drawer(drawer), Anchor::Tab(drawer.tab())]
-            .into_iter()
-            .find(|anchor| anchors.contains_key(anchor))
-            .unwrap_or(Anchor::More)
-    }
-
-    /// Draws an anchor's place as it's laid out, for the next frame's flight.
-    fn record_anchor(&self, anchor: Anchor) -> impl IntoElement + use<> {
-        let anchors = self.anchors.clone();
-        canvas(
-            move |bounds, _, _| {
-                anchors.borrow_mut().insert(anchor, bounds);
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-    }
-
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
     /// message again: on its page, if it was sorted from there and the page went on. A contact
     /// moved, back in their drawer (`undid_contact_moves`).
@@ -1521,116 +1066,6 @@ impl Root {
         }
     }
 
-    /// A reply at the bottom of the thread of `original`: the thread open, if it's there, or
-    /// opened.
-    fn reply_in_thread(
-        &mut self,
-        original: EmailId,
-        kind: ComposeKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let open = match &self.page {
-            Page::Email(view) if view.read(cx).shows(original) => Some(view.clone()),
-            _ => None,
-        };
-        let view = match open {
-            Some(view) => view,
-            None => {
-                self.open_email(original, window, cx);
-                let Page::Email(view) = &self.page else {
-                    return;
-                };
-                view.clone()
-            }
-        };
-        let result = view.update(cx, |view, cx| view.reply(kind, window, cx));
-        result.log_err("start a reply");
-    }
-
-    /// A new message, a forward or a draft, on a page of its own. Writing another one meanwhile
-    /// keeps the first as a draft.
-    fn show_compose_page(
-        &mut self,
-        kind: ComposeKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // The one written before is done first: the new one starts from the keyboard it had.
-        if let Page::Compose { view, .. } = &self.page {
-            if !view.clone().update(cx, |view, cx| view.leave(window, cx)) {
-                return;
-            }
-        } else if !save_before_leaving(Some(window), cx) {
-            return;
-        }
-        let opened = ComposeView::open(kind, Place::Page, window, cx);
-        let Some(view) = opened.log_err("start a message") else {
-            return;
-        };
-        // As long as it's there: a contact's page opened from it goes back to it, another message
-        // written meanwhile or not.
-        cx.subscribe_in(
-            &view,
-            window,
-            |this, compose, event: &ComposeEvent, window, cx| {
-                if !matches!(&this.page, Page::Compose { view, .. } if view == compose) {
-                    return;
-                }
-                match event {
-                    // Closed, its draft kept (its envelope on its way to the Drafts drawer): the
-                    // drafts' list, it selected.
-                    ComposeEvent::Closed { kept: Some(id) } => {
-                        this.show_kept_draft(*id, window, cx)
-                    }
-                    // Sent too (its envelope on its way to the Sent drawer), it's back to where
-                    // it was written from.
-                    ComposeEvent::Sent { .. }
-                    | ComposeEvent::Closed { kept: None }
-                    | ComposeEvent::Discarded => this.close_compose_page(window, cx),
-                }
-            },
-        )
-        .detach();
-        let back = match std::mem::replace(&mut self.page, Page::List) {
-            Page::Compose { back, .. } => back,
-            page => Box::new(page),
-        };
-        self.page = Page::Compose { view, back };
-        log::debug!("showed compose");
-        cx.notify();
-    }
-
-    /// Closed with its draft kept: the drafts' list, under Writings, where its envelope flies.
-    fn show_kept_draft(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_tab(Mailbox::Drafts, window, cx);
-        self.list.update(cx, |list, cx| list.select(id, cx));
-    }
-
-    /// Sent, closed with nothing kept or discarded: back to the page there was before.
-    fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Page::Compose { back, .. } = self.page.clone() else {
-            return;
-        };
-        self.page = Page::List;
-        match *back {
-            Page::Email(view) => {
-                // It may have changed meanwhile, or gone.
-                if view.update(cx, |view, cx| view.reload(cx)) {
-                    self.show_email_view(view, window, cx);
-                } else {
-                    self.show_list(window, cx);
-                }
-            }
-            Page::List | Page::Compose { .. } => self.show_list(window, cx),
-            page => {
-                self.page = page;
-                self.focus_page(window, cx);
-                cx.notify();
-            }
-        }
-    }
-
     fn reply(&mut self, _: &Reply, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.target(cx) {
             self.write(ComposeKind::Reply(id), window, cx);
@@ -1680,54 +1115,6 @@ impl Root {
         if let Some(next) = next {
             self.open_email(next, window, cx);
         }
-    }
-
-    /// l on a contact's page: the next contact's page.
-    fn next_contact(&mut self, _: &NextContact, window: &mut Window, cx: &mut Context<Self>) {
-        self.step_contact(true, window, cx);
-    }
-
-    /// h on a contact's page: the one before.
-    fn previous_contact(
-        &mut self,
-        _: &PreviousContact,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.step_contact(false, window, cx);
-    }
-
-    /// The page of the contact after (or before) the one whose page it is, as h and l go from
-    /// thread to thread while reading. Opened from the index (their drawer's, or the search's),
-    /// the one after them there, selected there for back to land on; moved to another drawer on
-    /// their page, the one after where they were. Opened from elsewhere (a message), the one
-    /// after them in their drawer, the one pulled out. Back still goes where it went.
-    fn step_contact(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(contact) = self.list.read(cx).contact().cloned() else {
-            return;
-        };
-        let from_index = (self.back.last()).is_none_or(|back| matches!(back.page, Page::Contacts));
-        let next = if from_index {
-            // Read again: an edit on their page leaves it as it was.
-            self.contacts.update(cx, |contacts, cx| {
-                contacts.reload(cx);
-                contacts.neighbor(&contact, forward)
-            })
-        } else {
-            let mut theirs = (cx.global::<Store>().contacts())
-                .log_err("load the contacts")
-                .unwrap_or_default();
-            theirs.retain(|other| other.status() == contact.status());
-            contacts::neighbor(&theirs, &contact, forward)
-        };
-        let Some(next) = next else {
-            return;
-        };
-        if from_index {
-            self.contacts
-                .update(cx, |contacts, cx| contacts.select(next, cx));
-        }
-        self.show_contact(next, false, window, cx);
     }
 
     // MARK: Tabs
@@ -1877,6 +1264,20 @@ impl Root {
         }
     }
 
+    /// The tab and the list as `back` has them, its row selected. The page is the caller's: its
+    /// thread may be gone.
+    fn restore(&mut self, back: &Back, cx: &mut Context<Self>) {
+        self.tab = back.tab;
+        self.in_contacts = back.in_contacts;
+        self.searching = back.searching;
+        self.list.update(cx, |list, cx| {
+            list.set_mode(back.mode.clone(), cx);
+            if let Some(selected) = back.selected {
+                list.select(selected, cx);
+            }
+        });
+    }
+
     /// Escape from the search's field, `/` having been pressed on one of its results: back to
     /// it, the search's words as they were then. False if it wasn't so, or the thread's gone.
     fn back_to_result(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -1900,18 +1301,11 @@ impl Root {
         let Some(view) = history::thread_again(view, cx) else {
             return false;
         };
-        self.tab = over.tab;
-        self.searching = over.searching;
         if let ListMode::Search(query) = &over.mode {
             self.search
                 .update(cx, |search, cx| search.set_text(query, query.len(), cx));
         }
-        self.list.update(cx, |list, cx| {
-            list.set_mode(over.mode, cx);
-            if let Some(id) = over.selected {
-                list.select(id, cx);
-            }
-        });
+        self.restore(&over, cx);
         let id = view.read(cx).id();
         self.show_email_view(view, window, cx);
         log::debug!("back to email {id}");
@@ -2022,488 +1416,6 @@ impl Root {
             cx.stop_propagation();
             self.toggle_more_menu(&ToggleMoreMenu, window, cx);
         }
-    }
-
-    fn toggle_help(&mut self, _: &ToggleHelp, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_menu(ToolbarMenu::Help, window, cx);
-    }
-
-    /// Opens a toolbar menu, or closes it if it's open. The ⋮ menu takes the keyboard while it's
-    /// open; closed, what had it before has it again (`leave_menu`).
-    fn toggle_menu(&mut self, menu: ToolbarMenu, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu = (self.open_menu != Some(menu)).then_some(menu);
-        self.more_selection = None;
-        if self.open_menu == Some(ToolbarMenu::More) {
-            debug_log(format_args!("opened the more menu"));
-            self.menu_from = window.focused(cx);
-            window.focus(&self.more_menu_focus, cx);
-        } else {
-            self.leave_menu(window, cx);
-        }
-        cx.notify();
-    }
-
-    /// The ⋮ menu closed: the keyboard back to what had it before (a search's results, say, not
-    /// its field), or the page. Anything else with it keeps it: the shortcuts don't take it.
-    fn leave_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match window.focused(cx) {
-            Some(focused) if focused != self.more_menu_focus => {}
-            _ => match self.menu_from.take() {
-                Some(before) => window.focus(&before, cx),
-                None => self.focus_page(window, cx),
-            },
-        }
-    }
-
-    /// 0: the ⋮ menu, its first row picked, for the keys to go on from.
-    fn toggle_more_menu(
-        &mut self,
-        _: &ToggleMoreMenu,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_menu(ToolbarMenu::More, window, cx);
-        if self.open_menu == Some(ToolbarMenu::More) {
-            self.select_more(0, cx);
-        }
-    }
-
-    /// A click outside an open menu closes it. The mouse goes down before the click, so
-    /// remember where: if it was on the menu's own button, that click shouldn't reopen it.
-    fn close_menu_from_outside(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(menu) = self.open_menu.take() {
-            self.closed_menu = Some((menu, event.position));
-            // What's clicked takes the keyboard after, if it does.
-            self.leave_menu(window, cx);
-            cx.notify();
-        }
-    }
-
-    fn click_menu_button(
-        &mut self,
-        menu: ToolbarMenu,
-        event: &ClickEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let closed = self.closed_menu.take();
-        if let ClickEvent::Mouse(click) = event
-            && let Some((closed, position)) = closed
-            && closed.button() == menu.button()
-            && position == click.down.position
-        {
-            return;
-        }
-        self.toggle_menu(menu, window, cx);
-    }
-
-    fn set_theme_mode(&mut self, mode: ThemeMode, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        theme::set_mode(mode, window, cx);
-        log::info!("appearance: {}", mode.code());
-        cx.notify();
-    }
-
-    // MARK: Rendering
-
-    fn render_toolbar(
-        &mut self,
-        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
-        drawn: &Anchors,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = theme(cx).clone();
-        let contact_page = matches!(self.list.read(cx).mode(), ListMode::Contact(_));
-        let back_label: Option<SharedString> = match (&self.page, self.searching) {
-            // Escape keeps what's written in Drafts, and shows them.
-            (Page::Compose { view, .. }, _) if view.read(cx).keeps_draft() => {
-                Some(Mailbox::Drafts.name().into())
-            }
-            (Page::List, _) if contact_page => Some(
-                self.back
-                    .last()
-                    .map_or("Contacts".into(), |back| back.label()),
-            ),
-            (Page::List | Page::Contacts, _) => None,
-            (
-                Page::Settings {
-                    over_index: true, ..
-                },
-                false,
-            ) => Some("Contacts".into()),
-            // Back to their page (cancelled), or the index.
-            (Page::EditContact { back, .. }, _) => Some(match back.as_ref() {
-                Page::List => self
-                    .list
-                    .read(cx)
-                    .contact()
-                    .map_or("Contacts".into(), |contact| {
-                        contact.shown_name().to_string().into()
-                    }),
-                _ => "Contacts".into(),
-            }),
-            // A message opened from a contact's page: back to them.
-            (_, false) if self.in_contacts && contact_page => self
-                .list
-                .read(cx)
-                .contact()
-                .map(|contact| contact.shown_name().to_string().into()),
-            (_, true) => Some("Search".into()),
-            (_, false) => Some(self.tab.name().into()),
-        };
-        let leading = back_label.map(|label| {
-            ui::back_button(label, &theme).on_click(
-                cx.listener(|this, _: &ClickEvent, window, cx| this.go_back(&GoBack, window, cx)),
-            )
-        });
-        let center = if let Some(view) = self.finding_view() {
-            self.slide = None;
-            self.pill_at = None;
-            self.pill_tab = None;
-            self.render_find(&view, &theme, window, cx)
-        } else if self.searching {
-            self.slide = None;
-            self.pill_at = None;
-            self.pill_tab = None;
-            self.render_search(&theme, window, cx)
-        } else {
-            self.render_tabs(gulp, drawn, &theme, window, cx)
-        };
-
-        let more_menu =
-            (self.open_menu == Some(ToolbarMenu::More)).then(|| self.render_more_menu(&theme, cx));
-        let help_menu = (self.open_menu == Some(ToolbarMenu::Help)).then(|| {
-            let max_height = window.viewport_size().height - px(ui::TOOLBAR_HEIGHT + 12.);
-            ui::dropdown(
-                div()
-                    .occlude()
-                    .child(help::panel(max_height, cx))
-                    .on_mouse_down_out(cx.listener(Self::close_menu_from_outside)),
-            )
-        });
-        // The ⋮ button swallows what flies where nothing else shows.
-        let more_scale = gulp
-            .filter(|(anchor, ..)| *anchor == Anchor::More)
-            .map(|(_, scale, _)| scale);
-        let more_button = ui::toolbar_button("more", &theme)
-            .w(px(34. * more_scale.unwrap_or(1.)))
-            .h(px(32. * more_scale.unwrap_or(1.)))
-            .justify_center()
-            .when(self.open_menu == Some(ToolbarMenu::More), |this| {
-                this.bg(theme.toolbar_hover)
-            })
-            .child(icon(
-                "icons/ellipsis-vertical.svg",
-                ui::TOOLBAR_ICON * more_scale.unwrap_or(1.),
-                theme.toolbar_text,
-            ))
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                this.click_menu_button(ToolbarMenu::More, event, window, cx)
-            }));
-        // While its menu is open, it has the keyboard: the keys move through the menu.
-        let more_open = self.open_menu == Some(ToolbarMenu::More);
-        let more = div()
-            .when(more_open, |this| {
-                more_menu::on_keys(
-                    this.key_context("MoreMenu")
-                        .track_focus(&self.more_menu_focus),
-                    cx,
-                )
-            })
-            .relative()
-            .w(px(34.))
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(self.record_anchor(Anchor::More))
-            .child(more_button)
-            .children(more_menu)
-            .children(help_menu);
-
-        div()
-            .id("toolbar")
-            .relative()
-            .flex_none()
-            .h(px(ui::TOOLBAR_HEIGHT))
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .px(px(ui::TRAFFIC_LIGHTS_WIDTH + 110.))
-            .font_family(theme::SANS)
-            .text_size(ui_px(14.))
-            .text_color(theme.toolbar_text)
-            .map(|toolbar| self.title_bar.on(toolbar))
-            .children(leading.map(|button| {
-                div()
-                    .absolute()
-                    .left(px(ui::TRAFFIC_LIGHTS_WIDTH))
-                    .top_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child(button)
-            }))
-            .child(center)
-            .child(
-                div()
-                    .absolute()
-                    .right(px(12.))
-                    .top_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        ui::toolbar_icon_button("search-button", "icons/search.svg", &theme)
-                            .when(self.searching, |this| this.bg(theme.toolbar_hover))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                if this.searching {
-                                    this.close_search(window, cx)
-                                } else {
-                                    this.find(&Find, window, cx)
-                                }
-                            })),
-                    )
-                    .child(
-                        ui::toolbar_icon_button("compose", "icons/square-pen.svg", &theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.new_message(&NewMessage, window, cx)
-                            })),
-                    )
-                    .child(more),
-            )
-    }
-
-    /// The tabs, the open one in a pill (the Inbox tab's open with any of its drawers), with no
-    /// counts: the drawers have them. After another tab is picked, the pill slides over to it
-    /// (`tab_pill`), drawn under the row from where the tabs were in the last frame (`drawn`);
-    /// otherwise the open tab draws its own.
-    fn render_tabs(
-        &mut self,
-        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
-        drawn: &Anchors,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // Settings is under no tab: none has the pill.
-        let open = (!matches!(self.page, Page::Settings { .. })).then(|| self.open_tab(cx));
-        let now = crate::now(cx);
-        log_open_tab(open);
-        if open.is_none() {
-            self.slide = None;
-        }
-        // Another tab open since the pill was drawn: it slides over from where it was.
-        if self.pill_tab != open {
-            if self.pill_tab.is_some()
-                && open.is_some()
-                && !cx.reduce_motion()
-                && let Some(from) = self.pill_at
-            {
-                self.slide = Some(Slide::new(from, now));
-            }
-            self.pill_tab = open;
-        }
-        // Where a tab was, in the row.
-        let row = drawn.get(&Anchor::Tabs).copied();
-        let in_row = |tab: Tab| {
-            drawn
-                .get(&Anchor::Tab(tab))
-                .zip(row)
-                .map(|(tab, row)| Bounds::new(tab.origin - row.origin, tab.size))
-        };
-        let target = open.and_then(in_row);
-        let sliding = match &self.slide {
-            Some(slide) if slide.is_over(now) => {
-                self.slide = None;
-                None
-            }
-            Some(slide) => {
-                window.request_animation_frame();
-                // A tab just added at the end isn't laid out yet: the slide waits a frame.
-                Some(target.map_or(slide.from, |target| slide.at(target, now)))
-            }
-            None => None,
-        };
-        if sliding.is_some() || target.is_some() {
-            self.pill_at = sliding.or(target);
-        }
-        // How dark a tab's text is: as much as the pill is under it.
-        let cover = |tab: Tab| match sliding {
-            Some(pill) => in_row(tab).map_or(0., |bounds| tab_pill::coverage(pill, bounds)),
-            None if Some(tab) == open => 1.,
-            None => 0.,
-        };
-        let render_tab = |tab: Tab, cx: &mut Context<Self>| {
-            let scale = gulp
-                .filter(|(anchor, ..)| *anchor == Anchor::Tab(tab))
-                .map(|(_, scale, bounds)| (scale, bounds));
-            let own_pill = sliding.is_none() && Some(tab) == open;
-            self.render_tab(tab, scale, cover(tab), own_pill, theme, cx)
-        };
-        div()
-            .relative()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(self.record_anchor(Anchor::Tabs))
-            .children(sliding.map(|pill| {
-                div()
-                    .absolute()
-                    .left(pill.origin.x)
-                    .top(pill.origin.y)
-                    .w(pill.size.width)
-                    .h(pill.size.height)
-                    .rounded_full()
-                    .bg(theme.tab_pill)
-                    .shadow(theme::pill_shadow(theme))
-            }))
-            .children(Tab::ALL.map(|tab| render_tab(tab, cx)))
-            .into_any_element()
-    }
-
-    /// One tab: its name. Its text is dark as far as the pill is under it
-    /// (`cover`); the open tab draws the pill itself (`own_pill`) unless it's sliding. While it
-    /// swallows a flight it's drawn bigger (`scale`), in a box the size it was, so the tabs beside
-    /// it don't move.
-    fn render_tab(
-        &self,
-        tab: Tab,
-        scale: Option<(f32, Bounds<Pixels>)>,
-        cover: f32,
-        own_pill: bool,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // Off the pill, on the page; on it, the pill's colors.
-        let on_pill = |off: gpui::Hsla, on: gpui::Hsla| off.blend(on.opacity(cover));
-        let text = on_pill(theme.toolbar_text, theme.tab_pill_text);
-        let s = scale.map_or(1., |(scale, _)| scale);
-        let pill = ui::nav_button(format!("tab-{}", tab.code()))
-            .flex_none()
-            .h(ui_px(32. * s))
-            .px(px(13. * s))
-            .rounded_full()
-            .when(own_pill, |this| {
-                this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
-            })
-            .text_color(text)
-            .text_size(ui_px(ui::TOOLBAR_TEXT * s))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .child(tab.name())
-            .on_click(
-                cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)),
-            );
-        div()
-            .relative()
-            .flex()
-            .items_center()
-            .justify_center()
-            .when_some(scale, |this, (_, bounds)| {
-                this.w(bounds.size.width).h(bounds.size.height)
-            })
-            .child(self.record_anchor(Anchor::Tab(tab)))
-            // Where it is, for the e2e test.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        layout::log_position(format!("tab {}", tab.code()), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .child(pill)
-            .into_any_element()
-    }
-
-    fn render_search(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let focused = self.search.focus_handle(cx).is_focused(window);
-        let has_query = !self.search.read(cx).text().is_empty();
-        div()
-            .id("search")
-            .flex_1()
-            .max_w(px(COLUMN_WIDTH - 160.))
-            .h(px(38.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .pl(px(12.))
-            .pr(px(6.))
-            .rounded(px(10.))
-            .bg(theme.toolbar_field)
-            .border_1()
-            .border_color(if focused {
-                theme.toolbar_text.opacity(0.5)
-            } else {
-                transparent_black()
-            })
-            .cursor_text()
-            // Before the field (or the ×) takes the click, and the keyboard.
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.deselect_results(cx)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    window.focus(&this.search.focus_handle(cx), cx);
-                    this.search
-                        .update(cx, |search, cx| search.move_cursor_to(true, window, cx));
-                    cx.stop_propagation();
-                }),
-            )
-            .on_action(cx.listener(|this, _: &text_field::Newline, window, cx| {
-                this.focus_results(window, cx)
-            }))
-            .child(icon("icons/search.svg", 17., theme.toolbar_text))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(ui_px(ui::TOOLBAR_TEXT))
-                    .line_height(ui_px(21.))
-                    .text_color(theme.toolbar_text)
-                    .child(self.search.clone()),
-            )
-            .children(has_query.then(|| {
-                // In the right corner: × empties the search, and the keyboard stays in it.
-                ui::nav_button("clear-search")
-                    .flex_none()
-                    .size(px(24.))
-                    .justify_center()
-                    .rounded_full()
-                    .hover(|style| style.bg(theme.toolbar_hover))
-                    .relative()
-                    .child(icon("icons/x.svg", 14., theme.toolbar_text))
-                    .on_click(
-                        cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.clear_search(window, cx)
-                        }),
-                    )
-                    // Where it is, for the e2e test to click.
-                    .child(
-                        canvas(
-                            |bounds, _, _| {
-                                layout::log_position("clear search button".into(), bounds.center())
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-            }))
-            .into_any_element()
     }
 }
 
@@ -2748,65 +1660,12 @@ impl Render for Root {
             .update(cx, |card, cx| card.on_page(shows, cx));
         self.note_place(cx);
         self.pause_reading(cx);
-        // A flight on: where the envelope is, and how big the tab swallowing it is, from where
-        // the tabs were last drawn. Its drawer not on the page, it comes up for it first.
+        // A flight's drawer not on the page comes up for it first.
         self.keep_visit(window, cx);
         self.resolve_return(window, cx);
         let now = crate::now(cx);
-        let mut flight_frame = None;
-        let mut under = false;
-        let mut gulp = None;
-        if let Some(flight) = &self.flight {
-            let anchor = self.anchor_for(flight.to);
-            let target = self.anchors.borrow().get(&anchor).copied();
-            let to = target.map_or_else(
-                || {
-                    point(
-                        window.viewport_size().width / 2.,
-                        px(ui::TOOLBAR_HEIGHT / 2.),
-                    )
-                },
-                |bounds| bounds.center(),
-            );
-            // Back out of a drawer coming up for it: nothing till it's up.
-            let waiting = now < flight.started;
-            flight_frame = flight.frame(to, now).filter(|_| !waiting);
-            // Back to a message whose sheet is hidden till it lands, its paper grows under it.
-            under = flight.direction == Direction::Back && self.landing.get().is_some();
-            gulp = (flight.gulp(now).filter(|_| !waiting))
-                .zip(target)
-                .map(|(scale, bounds)| (anchor, scale, bounds));
-            if flight.is_over(now) {
-                // Landed: the message it flew back to shows.
-                if flight.direction == Direction::Back {
-                    self.landing.set(None);
-                }
-                self.flight = None;
-            } else {
-                window.request_animation_frame();
-            }
-        }
-        // Gone on from a message sorted: the next page sliding up into its place, the one left
-        // fading out over it. Over once it's there, or once the page is another.
-        let mut rising = None;
-        let mut left = None;
-        if let Some(went_on) = &self.went_on {
-            let t = flight::elapsed(went_on.at, now);
-            let still = match (&self.page, &went_on.to) {
-                (Page::Email(view), Some(to)) => view == to,
-                (Page::List, None) => true,
-                _ => false,
-            };
-            rising = flight::rising(t).filter(|_| still);
-            left = flight::fading(t)
-                .filter(|_| still)
-                .zip(went_on.left.clone());
-            if rising.is_none() && left.is_none() {
-                self.went_on = None;
-            } else {
-                window.request_animation_frame();
-            }
-        }
+        let InFlight { frame, under, gulp } = self.flight_frame(now, window);
+        let (rising, left) = self.going_on(now, window);
         let page_bounds = self.page_bounds.get();
         let page_height =
             page_bounds.map_or(window.viewport_size().height, |page| page.size.height);
@@ -2814,7 +1673,7 @@ impl Render for Root {
         // coordinates; flying, over everything.
         let page_origin = page_bounds.map_or(point(px(0.), px(0.)), |page| page.origin);
         // Where a contact's picture flies, for the tests.
-        if let Some(frame) = flight_frame
+        if let Some(frame) = frame
             && let Some(id) = frame.picture
         {
             let what = format!("picture of contact {id} flying");
@@ -2825,7 +1684,7 @@ impl Render for Root {
             Some(id) => flight::render_picture(frame, origin, crate::avatars::of(id, cx), &theme),
             None => flight::render(frame, origin, &theme),
         };
-        let (on_page, in_air) = match flight_frame {
+        let (on_page, in_air) = match frame {
             Some(frame) if !frame.in_air => (Some(draw(frame, page_origin, cx)), None),
             frame => (None, frame),
         };

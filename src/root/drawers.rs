@@ -51,6 +51,7 @@ use gpui::{
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+use super::flights::Gulp;
 use super::{Anchor, Page, Root};
 use crate::debug_log;
 use crate::flight::{self, ease_in_out, ease_out};
@@ -404,7 +405,7 @@ impl Root {
         &self,
         tab: Tab,
         sunk: f32,
-        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        gulp: Option<Gulp>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -427,7 +428,7 @@ impl Root {
         &self,
         visit: &Visit,
         over_drawers: bool,
-        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        gulp: Option<Gulp>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -460,7 +461,7 @@ impl Root {
         drawers: Vec<(Drawer, Option<Sit>)>,
         sunk: f32,
         ground: f32,
-        gulp: Option<(Anchor, f32, Bounds<Pixels>)>,
+        gulp: Option<Gulp>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {

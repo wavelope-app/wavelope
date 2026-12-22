@@ -533,6 +533,21 @@ pub struct Words {
 }
 
 impl Words {
+    fn question(
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        yes: &'static str,
+        loses: bool,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            detail: detail.into(),
+            yes,
+            loses,
+            tell: false,
+        }
+    }
+
     /// About `sender`'s mail (`mail::asks_first`).
     fn about(ask: Ask, sender: &Address) -> Self {
         let name = sender.short();
@@ -581,13 +596,7 @@ impl Words {
             ),
         };
         let loses = ask.loses();
-        Words {
-            title,
-            detail,
-            yes,
-            loses,
-            tell: false,
-        }
+        Words::question(title, detail, yes, loses)
     }
 
     /// About `count` messages marked at once (`MailList::targets`), some of which ask (an
@@ -633,13 +642,7 @@ impl Words {
             ),
         };
         let loses = ask.loses();
-        Words {
-            title,
-            detail,
-            yes,
-            loses,
-            tell: false,
-        }
+        Words::question(title, detail, yes, loses)
     }
 
     /// Whether to block `contact` (`e` on the index or their page): all their mail goes to
@@ -647,29 +650,27 @@ impl Words {
     pub fn block_contact(contact: &Contact) -> Self {
         let name = contact.shown_name();
         let email = contact.first_address();
-        Words {
-            title: format!("Block {name}?"),
-            detail: format!(
+        Words::question(
+            format!("Block {name}?"),
+            format!(
                 "All mail from {email} goes to Blocked, now and from now on, and none of it loads \
                  from the web."
             ),
-            yes: "Block",
-            loses: true,
-            tell: false,
-        }
+            "Block",
+            true,
+        )
     }
 
     /// Whether to block `count` contacts marked on the index.
     pub fn block_contacts(count: usize) -> Self {
-        Words {
-            title: format!("Block {count} contacts?"),
-            detail: "All their mail goes to Blocked, now and from now on, and none of it loads \
+        Words::question(
+            format!("Block {count} contacts?"),
+            "All their mail goes to Blocked, now and from now on, and none of it loads \
                      from the web."
                 .to_string(),
-            yes: "Block",
-            loses: true,
-            tell: false,
-        }
+            "Block",
+            true,
+        )
     }
 
     /// Whether to connect `account` (Settings' Account), its mail replacing what's here
@@ -703,13 +704,7 @@ impl Words {
             ));
         }
         detail.push_str(" Your card, signatures and language rules stay.");
-        Words {
-            title: "Replace the mail on this Mac?".to_string(),
-            detail,
-            yes: "Replace",
-            loses: true,
-            tell: false,
-        }
+        Words::question("Replace the mail on this Mac?", detail, "Replace", true)
     }
 
     /// Whether to empty the Trash ("Permanently delete all", under its mail), `count` messages
@@ -719,15 +714,12 @@ impl Words {
             1 => "the message".to_string(),
             count => format!("all {count} messages"),
         };
-        Words {
-            title: "Permanently delete all?".into(),
-            detail: format!(
-                "This permanently deletes {messages} in the Trash. It can't be undone."
-            ),
-            yes: "Delete all",
-            loses: true,
-            tell: false,
-        }
+        Words::question(
+            "Permanently delete all?",
+            format!("This permanently deletes {messages} in the Trash. It can't be undone."),
+            "Delete all",
+            true,
+        )
     }
 
     /// Whether to empty Spam ("Permanently delete all spam", under its mail): `count.doomed`
@@ -746,15 +738,12 @@ impl Words {
             1 => format!(" The one that came in the last {seconds} seconds stays."),
             kept => format!(" The {kept} that came in the last {seconds} seconds stay."),
         };
-        Words {
-            title: "Permanently delete all spam?".into(),
-            detail: format!(
-                "This permanently deletes {messages} in Spam.{kept} It can't be undone."
-            ),
-            yes: "Delete all",
-            loses: true,
-            tell: false,
-        }
+        Words::question(
+            "Permanently delete all spam?",
+            format!("This permanently deletes {messages} in Spam.{kept} It can't be undone."),
+            "Delete all",
+            true,
+        )
     }
 
     /// Spam's "Permanently delete all spam" with nothing there from before the last
@@ -791,13 +780,12 @@ impl Words {
             1 => "its message".to_string(),
             count => format!("all {count} of its messages"),
         };
-        Words {
-            title: "Permanently delete this thread?".into(),
-            detail: format!("This permanently deletes {messages}. It can't be undone."),
-            yes: "Delete thread",
-            loses: true,
-            tell: false,
-        }
+        Words::question(
+            "Permanently delete this thread?",
+            format!("This permanently deletes {messages}. It can't be undone."),
+            "Delete thread",
+            true,
+        )
     }
 
     /// Whether to merge `count` contacts (`m` on the index) into `into`, the gold dot's (or me,
@@ -813,16 +801,15 @@ impl Words {
             2 => "The other contact goes".to_string(),
             count => format!("The other {} contacts go", count - 1),
         };
-        Words {
-            title: format!("Merge {count} contacts into {name}?"),
-            detail: format!(
+        Words::question(
+            format!("Merge {count} contacts into {name}?"),
+            format!(
                 "{theirs} after {name}'s, and their mail where {name}'s goes. {others}. It \
                  can't be undone."
             ),
-            yes: "Merge",
-            loses: false,
-            tell: false,
-        }
+            "Merge",
+            false,
+        )
     }
 }
 
