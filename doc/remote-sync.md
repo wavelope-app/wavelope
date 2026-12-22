@@ -18,7 +18,7 @@ Before Phase 7.5 the sync sent mail's place and keywords and nothing else. Lost 
 - Contacts (`contacts`, `contact_addresses`): name, company, picture (a PNG, 256 pixels at most), addresses in their order (Phase 7.4: no primary, the first is the index card's, the language rule's and, mine, the one mail is sent from), the flags `approved`, `news`, `blocked`, `spam` (a spammer) and `me`, their face's two hues (`face_background`, `face_shirt`) and when they first wrote.
 - The language rules (`language_rules`): one for an address (a contact's language, or remembered after writing to someone in a language), a domain or a top-level domain.
 - My signatures, one for each language (`signatures`).
-- The spellchecker's learned and ignored words (`learned_words`, `ignored_words`), and settings (`settings`): diacritics as you type, full dates, the theme and the window's place. The theme and the window's place belong to the Mac and stay there.
+- The spellchecker's learned and ignored words (`learned_words`, `ignored_words`), and settings (`settings`): diacritics as you type, full dates, small square images, the theme and the window's place. The theme and the window's place belong to the Mac and stay there.
 - Where a thread was (`threads`): before the Trash (`trashed_from`, and when, `trashed_at`), before Blocked (`blocked_from`), before Spam (`spam_from`), and the thread a message was held out of (`held_out_of`).
 
 Already on the server: every drawer is a real mailbox there (Get back to, News, News archive, Read later and Blocked are made by name), along with read, answered, spam and not spam (`$seen`, `$answered`, `$junk`, `$notjunk`), drafts and sent mail. A held message is in Junk or Blocked there while the rest of its server thread is elsewhere, and a new database holds it out again from that as it comes in.
@@ -35,7 +35,7 @@ There's precedent: Kolab kept contacts and events as messages in IMAP folders, e
 | Signatures | Mine, one for each language. |
 | Language rules | All of them: an address's, a domain's, a top-level domain's. |
 | Words | The spellchecker's learned and ignored words. |
-| Settings | Diacritics as you type, full dates. Not the theme or the window's place. |
+| Settings | Diacritics as you type, full dates, up to how big square images are left out. Not the theme or the window's place. |
 | The Trash's dates | When each thread in the Trash went there, by its server thread id, so the 30 days count from the same day on every Mac. Entries go as their threads leave the Trash. |
 | A tombstone | A contact gone, merged into another (`merged_into` its `uid`) or not, kept for 90 days so every Mac applies it. |
 

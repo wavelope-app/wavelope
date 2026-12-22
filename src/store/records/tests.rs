@@ -674,6 +674,39 @@ fn a_version_25_database_has_records_for_whats_worth_keeping() {
 }
 
 #[test]
+fn a_version_28_database_keeps_up_to_how_big_square_images_go_in_the_settings_record() {
+    use super::super::schema::{MIGRATIONS, SCHEMA};
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 28;",
+            MIGRATIONS[..27].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let mut server = Vec::new();
+    write_all(&store, &mut server, at(0));
+    store.set_setting("small_squares", "40").unwrap();
+    store.set_setting("full_dates", "1").unwrap();
+    assert_eq!(write_all(&store, &mut server, at(1)), 1);
+    assert_eq!(
+        the_contact(&server, "settings").fields,
+        json!({"full_dates": "1", "small_squares": "40"})
+    );
+    // The same again: nothing; gone, written.
+    store.set_setting("small_squares", "40").unwrap();
+    assert_eq!(write_all(&store, &mut server, at(2)), 0);
+    (store.connection)
+        .execute("DELETE FROM settings WHERE key = 'small_squares'", [])
+        .unwrap();
+    assert_eq!(write_all(&store, &mut server, at(3)), 1);
+    assert_eq!(
+        the_contact(&server, "settings").fields,
+        json!({"full_dates": "1"})
+    );
+}
+
+#[test]
 fn a_record_destroyed_elsewhere_is_written_again_unless_another_mac_replaced_it() {
     let store = Store::open_in_memory().unwrap();
     let mut server = Vec::new();

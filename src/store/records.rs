@@ -47,10 +47,11 @@ pub const PICTURE_TYPE: &str = "image/png";
 pub const FORMAT: u32 = 1;
 /// How long a tombstone is kept on the server, for every Mac to apply.
 pub const TOMBSTONE_DAYS: i64 = 90;
-/// The settings a record keeps: diacritics as you type (`spelling.rs`) and full dates
-/// (`email_view.rs`). The theme and the window's place are the Mac's. The triggers on `settings`
-/// name them too (`schema.rs`, 26).
-pub const SETTINGS: [&str; 2] = ["add_diacritics", "full_dates"];
+/// The settings a record keeps: diacritics as you type (`spelling.rs`), full dates
+/// (`email_view.rs`) and up to how big square images are left out (`images::small_squares`). The
+/// theme and the window's place are the Mac's. The triggers on `settings` name them too
+/// (`schema.rs`, 26 and 29).
+pub const SETTINGS: [&str; 3] = ["add_diacritics", "full_dates", "small_squares"];
 /// Which database wrote a record (`RecordFile::database`), in `settings`.
 const DATABASE_ID: &str = "database_id";
 

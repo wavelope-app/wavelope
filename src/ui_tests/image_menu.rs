@@ -3,7 +3,8 @@
 //! leave the message). Save to Downloads, a copy there under its file's name (again: the next
 //! name); Open Image in Browser (off screen, only said); Use as Contact's Picture, the sender's
 //! page with the editor over it and the image under its circle, kept as she's saved. A new
-//! sender's images are chips: no menu.
+//! sender's images are chips: no menu. On a square icon only, Ignore Images This Size and
+//! Smaller: it's left out, Settings' Reading says its size, and 0 typed there shows it again.
 
 use std::time::Duration;
 
@@ -12,6 +13,11 @@ use super::{Checked, Ui};
 
 /// What `PHOTOS`' photo is.
 const PHOTO: &[u8] = include_bytes!("../../assets/sample/weekly-byte-hero.png");
+
+/// A message with a square icon, 48 pixels (its HTML doesn't say), in a link of its own.
+const ICONS: &str = r#"<p>Our new icons are in.</p>
+<p><a href="https://mastodon.example/@acme"><img src="cid:icon@acme-design.com" alt="Mastodon"></a></p>
+<p>Maria</p>"#;
 
 /// Right-clicks the photo, then its menu's item `code` (`save to downloads`).
 fn pick(ui: &mut Ui, code: &str) -> Checked {
@@ -63,6 +69,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         let item = ui.at(&format!("image menu: {code}"));
         ui.check(&format!("{code}, in it"), item.is_some())?;
     }
+    let ignore = ui.at("image menu: ignore this size");
+    ui.check("not ignore this size: it isn't square", ignore.is_none())?;
     ui.shot("image-menu");
     let drawer = ui.drawer_of(photos);
     ui.log_mark();
@@ -158,5 +166,88 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.right_click((text.0 + 20, text.1 + step * 12));
     }
     let opened = ui.log_since("opened the menu of image");
-    ui.check("no menu", !opened)
+    ui.check("no menu", !opened)?;
+
+    ui.step(
+        "Ignore Images This Size and Smaller, on a square icon: it's left out, in every message from then on",
+    );
+    ui.key("escape");
+    let icon_file = (
+        "mastodon.png",
+        "image/png",
+        include_bytes!("../../assets/sample/weekly-byte-mastodon.png").as_slice(),
+        Some("icon@acme-design.com"),
+    );
+    let (icons, _) = ui.deliver_html("maria@acme-design.com", "New icons", ICONS, &[icon_file]);
+    let found = select(ui, icons);
+    ui.check("her message, in the inbox", found)?;
+    ui.key_logs("enter", "Return opens it", &format!("opened email {icons}"))?;
+    ui.wait(ms(300));
+    let drawn = ui.log_has("drew image cid:icon@acme-design.com");
+    ui.check("the icon, 48 pixels, bigger than 32: drawn", drawn)?;
+    let icon = ui.at("image cid:icon@acme-design.com").expect("the icon");
+    ui.right_click(icon);
+    ui.wait(ms(100));
+    let item = ui.at("image menu: ignore this size");
+    ui.check("its menu has ignore this size", item.is_some())?;
+    ui.shot("image-menu-square");
+    ui.log_mark();
+    ui.click(item.unwrap());
+    ui.wait(ms(300));
+    for (what, line) in [
+        (
+            "picked",
+            "ignoring square images up to 48 pixels, as image cid:icon@acme-design.com",
+        ),
+        ("up to 48 now", "square images left out up to 48 pixels"),
+        (
+            "the icon, left out",
+            "skipped image cid:icon@acme-design.com: 48×48, a small square",
+        ),
+    ] {
+        let logged = ui.log_since(line);
+        ui.check(what, logged)?;
+    }
+    let saved = ui.sql("select value from settings where key = 'small_squares'");
+    ui.equals("saved", saved.as_str(), "48")?;
+    ui.shot("square-left-out");
+
+    ui.step(
+        "Settings' Reading says 48; 0 typed there shows it again; 200 isn't taken, what was typed before it kept",
+    );
+    ui.key("escape");
+    ui.key_logs("cmd-,", "⌘, shows the settings", "showed settings")?;
+    ui.wait(ms(300));
+    // Down to Reading, the last of them.
+    let page = ui.at("small squares field").expect("the field");
+    ui.scroll(page, -400, 2, 50);
+    let Some(field) = ui.at("small squares field") else {
+        return ui.check("the field is drawn", false);
+    };
+    ui.shot("settings-small-squares");
+    ui.click(field);
+    ui.key("cmd-a");
+    ui.log_mark();
+    ui.type_text("0");
+    let none = ui.log_since("square images left out up to 0 pixels");
+    ui.check("0: none left out", none)?;
+    let saved = ui.sql("select value from settings where key = 'small_squares'");
+    ui.equals("saved", saved.as_str(), "0")?;
+    ui.key("cmd-a");
+    ui.log_mark();
+    ui.type_text("200");
+    ui.wait(ms(300));
+    let refused = ui.log_since("small squares not taken: 200");
+    ui.check("200: not taken", refused)?;
+    let kept = ui.sql("select value from settings where key = 'small_squares'");
+    ui.equals("20, typed on the way, kept", kept.as_str(), "20")?;
+    ui.shot("settings-small-squares-too-big");
+    ui.key("cmd-a");
+    ui.type_text("0");
+    ui.key_logs("escape", "Escape leaves the settings", "showed list")?;
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(300));
+    let drawn = ui.log_since("drew image cid:icon@acme-design.com");
+    ui.check("her message again: the icon is drawn", drawn)
 }

@@ -1,7 +1,8 @@
 //! Settings (⌘,), under its name as a list is, its line turquoise: the account the mail syncs
-//! with, the language rules that pick a message's language from its recipient, and whether
-//! Slovak words get their diacritics as they're typed. Who mail is sent as, and my signatures, are
-//! on my card, under Me in Contacts (`Contact::me`).
+//! with, the language rules that pick a message's language from its recipient, whether Slovak
+//! words get their diacritics as they're typed, and up to how big square images are left out of a
+//! message's text (`images::small_squares`). Who mail is sent as, and my signatures, are on my
+//! card, under Me in Contacts (`Contact::me`).
 //!
 //! Account: the JMAP server, the username and an API token (`secret_field.rs`, kept in the
 //! Keychain), and how the sync is doing. Connect checks the token with the server first
@@ -83,6 +84,10 @@ pub struct SettingsPage {
     new_pattern: Entity<TextField>,
     new_language: Language,
     error: Option<SharedString>,
+    /// Reading: up to how many pixels square images are left out (`images::small_squares`),
+    /// saved as it's typed; why what's typed isn't, if it isn't.
+    small_squares: Entity<TextField>,
+    small_squares_error: Option<SharedString>,
     /// When it opened: the line under its name is drawn in from then.
     title_shown: Option<Instant>,
     scroll: ScrollHandle,
@@ -118,6 +123,12 @@ impl SettingsPage {
             field
         });
         let token = cx.new(|cx| SecretField::new(token_placeholder(stored.is_some()), window, cx));
+        let small_squares = cx.new(|cx| {
+            let mut field = TextField::new("0", window, cx);
+            let limit = crate::images::small_squares(cx).to_string();
+            field.set_text(&limit, limit.len(), cx);
+            field
+        });
         let typed = |this: &mut Self, cx: &mut Context<Self>| {
             this.account_error = None;
             cx.notify();
@@ -141,6 +152,27 @@ impl SettingsPage {
             }),
             cx.subscribe(&token, move |this, _, event, cx| match event {
                 SecretFieldEvent::Changed => typed(this, cx),
+            }),
+            cx.subscribe(&small_squares, |this, _, event, cx| {
+                if let TextFieldEvent::Changed = event {
+                    this.small_squares_typed(cx);
+                }
+            }),
+            // Changed by an image's menu (in a message's own window, say): the field says so.
+            crate::images::observe_small_squares(cx, |this: &mut Self, cx| {
+                let limit = crate::images::small_squares(cx);
+                let typed = this
+                    .small_squares
+                    .read(cx)
+                    .text()
+                    .trim()
+                    .parse::<u32>()
+                    .ok();
+                if typed != Some(limit) {
+                    let limit = limit.to_string();
+                    (this.small_squares)
+                        .update(cx, |field, cx| field.set_text(&limit, limit.len(), cx));
+                }
             }),
         ];
 
@@ -172,6 +204,8 @@ impl SettingsPage {
             new_pattern,
             new_language: Language::Slovak,
             error: None,
+            small_squares,
+            small_squares_error: None,
             title_shown: Some(crate::now(cx)),
             scroll,
             focus_handle: cx.focus_handle(),
@@ -588,6 +622,7 @@ impl SettingsPage {
             fields.push(self.token.focus_handle(cx));
         }
         fields.push(self.new_pattern.focus_handle(cx));
+        fields.push(self.small_squares.focus_handle(cx));
         fields
     }
 
@@ -607,6 +642,7 @@ impl SettingsPage {
             (&self.server, "server"),
             (&self.user, "user"),
             (&self.new_pattern, "rule"),
+            (&self.small_squares, "small squares"),
         ] {
             if field.focus_handle(cx) == fields[next] {
                 field.update(cx, |field, cx| field.select_all_text(window, cx));
@@ -659,6 +695,100 @@ impl SettingsPage {
         result.log_err(format_args!("remove the rule for {pattern}"));
         log::info!("removed language rule {pattern}");
         self.reload_rules(cx);
+    }
+
+    /// Up to how many pixels square images are left out, typed: saved when it's a number from 0
+    /// to `rich::MOST_SMALL_SQUARE` (nothing typed, 0: none left out), every message open showing
+    /// it; otherwise said under it, the last one that was kept.
+    fn small_squares_typed(&mut self, cx: &mut Context<Self>) {
+        let most = crate::rich::MOST_SMALL_SQUARE;
+        let typed = self.small_squares.read(cx).text().trim().to_string();
+        let limit = match typed.as_str() {
+            "" => Some(0),
+            typed => typed.parse::<u32>().ok().filter(|&limit| limit <= most),
+        };
+        match limit {
+            Some(limit) => {
+                self.small_squares_error = None;
+                crate::images::set_small_squares(limit, cx);
+            }
+            None => {
+                crate::debug_log(format_args!("small squares not taken: {typed}"));
+                self.small_squares_error =
+                    Some(format!("Type how many pixels: a number from 0 to {most}.").into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Up to how big square images are left out: a row saying what it does, its field (in
+    /// pixels) at its end.
+    fn render_small_squares(&self, theme: &Theme) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.separator)
+            .bg(theme.surface)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child("Leave out small square images"),
+                    )
+                    .child(
+                        div()
+                            .text_size(ui_px(12.))
+                            .line_height(ui_px(17.))
+                            .text_color(theme.secondary_text)
+                            .child(
+                                "Square images, or nearly, this many pixels wide or smaller don't \
+                                 show in a message's text, nor does a link around one: a \
+                                 newsletter's social icons, say. 0 shows them all. Right-click an \
+                                 image and choose Ignore Images This Size and Smaller to set it \
+                                 to that image's size.",
+                            ),
+                    )
+                    // What's typed that isn't taken: here, beside the field, never off the page.
+                    .children(self.small_squares_error.clone().map(|error| {
+                        div()
+                            .text_size(ui_px(12.))
+                            .line_height(ui_px(17.))
+                            .text_color(theme.danger)
+                            .child(error)
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        field_box(self.small_squares.clone().into_any_element(), theme)
+                            .flex_none()
+                            .w(px(64.))
+                            .child(logged("small squares field")),
+                    )
+                    .child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .text_color(theme.secondary_text)
+                            .child("pixels"),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn toggle_diacritics(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1005,6 +1135,7 @@ impl Render for SettingsPage {
         let theme = theme(cx).clone();
         let rules = self.render_rules(&theme, cx);
         let diacritics = self.render_diacritics(&theme, cx);
+        let small_squares = self.render_small_squares(&theme);
         let account = self.render_account(&theme, cx);
         let contacts = self.render_contacts(&theme, cx);
         let drawn = mail_list::title_drawn(self.title_shown, window, cx);
@@ -1084,7 +1215,9 @@ impl Render for SettingsPage {
                                 .child(div().text_color(theme.danger).child(error))
                         }))
                         .child(section("Writing", "Help with what you type.", &theme))
-                        .child(diacritics),
+                        .child(diacritics)
+                        .child(section("Reading", "How a message's text shows.", &theme))
+                        .child(small_squares),
                 ),
             )
     }
