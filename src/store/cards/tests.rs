@@ -163,6 +163,17 @@ fn a_card_made_elsewhere_approves_them_and_one_deleted_makes_them_new_again() {
 }
 
 #[test]
+fn a_card_with_an_address_thats_none_approves_the_others() {
+    let store = Store::open_in_memory().unwrap();
+    let seen = card("c1", "phone-1", "Jana", &["jana@", "Jana@Example.sk"]);
+    assert!(store.card_seen(&seen, None).unwrap());
+    let jana = store.contact_of("jana@example.sk").unwrap().unwrap();
+    let jana = store.contact(jana).unwrap().unwrap();
+    assert!(jana.approved);
+    assert_eq!(jana.addresses, ["jana@example.sk"]);
+}
+
+#[test]
 fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
     let store = Store::open_in_memory().unwrap();
     let jana = mail_from(&store, "jana@example.sk", "Jana Nováková");

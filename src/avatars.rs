@@ -133,6 +133,15 @@ pub fn forget(id: ContactId, cx: &App) {
     }
 }
 
+/// Pictures and faces changed on another Mac or on a card, whoever's: all are read again when
+/// they're drawn next.
+pub fn forget_all(cx: &App) {
+    if let Some(avatars) = cx.try_global::<Avatars>() {
+        avatars.own.borrow_mut().clear();
+        avatars.faces.borrow_mut().clear();
+    }
+}
+
 /// The mail changed, and who's a spammer may have: it's read again as a picture's next drawn.
 pub fn forget_spammers(cx: &App) {
     if let Some(avatars) = cx.try_global::<Avatars>() {

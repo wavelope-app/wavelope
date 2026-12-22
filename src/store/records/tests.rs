@@ -553,6 +553,10 @@ fn the_headers_and_the_file_read_back_as_written() {
         "signatures x; rev=1",
         "nonsense; rev=1",
         "contact a",
+        // No Mac writes so many: the next would overflow, or go back.
+        "signatures; rev=0",
+        "signatures; rev=-1",
+        "signatures; rev=9223372036854775807",
     ] {
         assert_eq!(RecordHeader::parse(wrong), None, "{wrong}");
     }

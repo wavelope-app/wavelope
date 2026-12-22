@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use super::records::digest;
 use super::{ContactEdit, ContactId, PictureEdit, Store};
+use crate::address;
 
 /// The uid of Waterway's group of those in the news: the same for every Mac and account, so the
 /// rule that names it is the same everywhere, and a Mac new to the account finds the group
@@ -230,9 +231,10 @@ impl Store {
     pub fn card_seen(&self, card: &ServerCard, photo: Option<&[u8]>) -> Result<bool> {
         self.in_transaction(|store| {
             let before = store.card_row(&card.id)?;
+            // One that's no address (`jana@`) is passed over, not what else the card says.
             let emails: Vec<String> = (card.emails.iter())
                 .map(|email| email.trim().to_lowercase())
-                .filter(|email| !email.is_empty())
+                .filter(|email| address::is_valid(email))
                 .collect();
             let made_here = match card.group {
                 true => None,

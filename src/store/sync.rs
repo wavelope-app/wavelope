@@ -22,6 +22,7 @@ use super::{
     TrashEntry, parse_timestamp, timestamp,
 };
 use crate::address::{self, Address};
+use crate::headers;
 use crate::rich::TextFormat;
 
 /// Whether the change `p` (a row of `pending_changes`) is a message's sending held while its
@@ -519,23 +520,13 @@ impl Store {
             Role::Sent => Mailbox::Sent,
             _ => place,
         };
-        if role != Role::Received
-            && let Some(message_id) = &email.message_id
-            && let Some(id) = self
-                .connection
-                .prepare_cached(
-                    "SELECT id FROM emails WHERE message_id = ?1 AND role = ?2
-                       AND jmap_id IS NULL ORDER BY id LIMIT 1",
-                )?
-                .query_row(params![message_id, role], |row| row.get::<_, EmailId>(0))
-                .optional()?
-        {
-            self.set_server_copy(id, &email.jmap_id, &email.mailboxes, &email.keywords)?;
+        if let Some((id, here)) = self.written_here(email, role)? {
+            self.adopt_server_copy(id, &email.jmap_id, &email.mailboxes, &email.keywords)?;
             self.connection.execute(
                 "UPDATE emails SET jmap_thread_id = ?2, blob_id = ?3, headers = ?4 WHERE id = ?1",
                 params![id, email.thread, email.blob_id, email.headers],
             )?;
-            if role == Role::Sent {
+            if here == Role::Sent {
                 self.adopt_thread(id, &email.thread)?;
             }
             return Ok(Imported::Adopted(id));
@@ -636,6 +627,38 @@ impl Store {
         }
         self.restore_origin(id, place, email)?;
         Ok(Imported::Added(id))
+    }
+
+    /// The message of mine here, and what it is, that the server's `email` (a `role` there) is a
+    /// copy of, by its Message-ID: one the server isn't known to have, or one whose saving or
+    /// sending was tried and the answer lost. That one may have its last draft's copy still, and
+    /// what was sent may be anywhere by now, or made and not sent yet. Mine that came to me too
+    /// is mail, not the copy sent.
+    fn written_here(&self, email: &ServerEmail, role: Role) -> Result<Option<(EmailId, Role)>> {
+        let Some(message_id) = &email.message_id else {
+            return Ok(None);
+        };
+        let names = headers::fields(&email.headers).map(|(name, _)| name);
+        if role == Role::Received && headers::delivered(names) {
+            return Ok(None);
+        }
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT e.id, e.role FROM emails e
+                 WHERE e.message_id = ?1 AND e.role <> 'received'
+                   AND ((e.role = ?2 AND e.jmap_id IS NULL)
+                        OR EXISTS (SELECT 1 FROM pending_changes p
+                                   WHERE p.email_id = e.id AND p.attempts > 0
+                                     AND ((p.change = 'send' AND e.role = 'sent')
+                                          OR (p.change = 'draft' AND e.role = 'draft'
+                                              AND ?2 = 'draft'))))
+                 ORDER BY e.id LIMIT 1",
+            )?
+            .query_row(params![message_id, role], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?)
     }
 
     /// Message `id`, new here, in its thread in the Trash, Blocked or Spam as it is on the server
@@ -1224,6 +1247,37 @@ impl Store {
             )?
             .execute(params![id, jmap_id, joined(mailboxes), joined(keywords)])?;
         Ok(())
+    }
+
+    /// The server has message `id`, mine, as `jmap_id`: a copy found or made by sending it or
+    /// saving it. Another row here with that copy, brought in as mail of its own before it was
+    /// known for this one, goes, and the draft's last revision, which it replaces, is to be
+    /// destroyed.
+    pub fn adopt_server_copy(
+        &self,
+        id: EmailId,
+        jmap_id: &JmapEmailId,
+        mailboxes: &[String],
+        keywords: &[String],
+    ) -> Result<()> {
+        self.in_transaction(|store| {
+            let replaced = (store.server_copy(id)?)
+                .filter(|copy| copy.keywords.iter().any(|keyword| keyword == "$draft"))
+                .and_then(|copy| copy.jmap_id);
+            if (store.email_by_jmap_id(jmap_id)?).is_some_and(|other| other != id) {
+                store.server_destroyed(jmap_id)?;
+            }
+            store.set_server_copy(id, jmap_id, mailboxes, keywords)?;
+            match replaced {
+                Some(old) if old != *jmap_id => store.retire_draft(id, &old),
+                _ => Ok(()),
+            }
+        })
+    }
+
+    /// Whether message `id` is still to be sent: its `send` is queued.
+    pub fn waits_to_be_sent(&self, id: EmailId) -> Result<bool> {
+        Ok(self.queued_changes(id)?.contains(&Change::Send))
     }
 
     /// Queue cleanup only after a replacement exists. The server may reject a create

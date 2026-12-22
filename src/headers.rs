@@ -25,6 +25,20 @@ pub fn values<'a>(section: &'a str, name: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// The fields a server writes on mail as it delivers it, which whoever sent it can't take off.
+pub const DELIVERED: [&str; 4] = [
+    "Return-Path",
+    "Delivered-To",
+    "X-Delivered-To",
+    "Authentication-Results",
+];
+
+/// Whether a message with fields of these names was delivered: someone sent it. One made on the
+/// server (`Email/set`: a record, a draft, mine as it's sent) has none of `DELIVERED`.
+pub fn delivered<'a>(mut names: impl Iterator<Item = &'a str>) -> bool {
+    names.any(|name| (DELIVERED.iter()).any(|field| name.trim().eq_ignore_ascii_case(field)))
+}
+
 /// Each field in `section`, in order: its name and its raw value (a line of its own, and the
 /// lines that fold it, starting with white space).
 pub fn fields(section: &str) -> impl Iterator<Item = (&str, &str)> {

@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -102,7 +102,7 @@ impl RecordKind {
     }
 
     /// One of a kind, its `uid` its kind's code.
-    fn single(self) -> bool {
+    pub fn single(self) -> bool {
         !matches!(self, RecordKind::Contact | RecordKind::Tombstone)
     }
 }
@@ -128,6 +128,10 @@ impl RecordHeader {
     pub fn parse(text: &str) -> Option<Self> {
         let (what, revision) = text.trim().split_once(';')?;
         let revision = revision.trim().strip_prefix("rev=")?.trim().parse().ok()?;
+        // Far from where the next would overflow: no Mac gets there by writing them.
+        if !(1..=i64::MAX / 2).contains(&revision) {
+            return None;
+        }
         let mut words = what.split_whitespace();
         let kind = RecordKind::from_code(words.next()?)?;
         let uid = match words.next() {
@@ -202,7 +206,8 @@ impl RecordFile {
         flate2::read::GzDecoder::new(gzipped)
             .take(64 << 20)
             .read_to_end(&mut json)
-            .context("ungzipping a record")?;
+            // The record's fault, not the connection's: no `io::Error` (`jmap::unreachable`).
+            .map_err(|error| anyhow!("ungzipping a record: {error}"))?;
         let file: RecordFile = serde_json::from_slice(&json).context("reading a record")?;
         if file.waterway > FORMAT {
             bail!(
@@ -320,7 +325,7 @@ pub enum Verdict {
     /// A later one, or one this database never had: to read and apply.
     Apply,
     /// The same revision as the one it has, another message (two Macs wrote it at once): to read,
-    /// the later winning (`Store::apply_tie`).
+    /// the later winning (`Store::record_wins_tie`).
     Tie,
     /// A later one, while a change here isn't written yet: that goes as the revision after it,
     /// and replaces it.
@@ -618,6 +623,10 @@ impl Store {
     pub fn records_to_write(&self, database: &str, now: DateTime<Utc>) -> Result<Vec<ToWrite>> {
         let mut writes = Vec::new();
         for row in self.record_rows()? {
+            let Some(revision) = row.revision.checked_add(1) else {
+                log::error!("record {} has no revision after its last", row.uid);
+                continue;
+            };
             // A contact gone before its record ever left this database: no one else knows it.
             if row.kind == RecordKind::Tombstone && !row.synced() {
                 self.connection
@@ -630,7 +639,7 @@ impl Store {
                     .is_some_and(|gone| now - gone > Duration::days(TOMBSTONE_DAYS));
             if expired {
                 writes.push(ToWrite {
-                    file: self.file_of(&row, Value::Null, database, now),
+                    file: self.file_of(&row, revision, Value::Null, database, now),
                     row,
                     picture: None,
                     expired: true,
@@ -650,7 +659,7 @@ impl Store {
                 continue;
             }
             writes.push(ToWrite {
-                file: self.file_of(&row, current.fields, database, now),
+                file: self.file_of(&row, revision, current.fields, database, now),
                 row,
                 picture: current.picture,
                 expired: false,
@@ -659,10 +668,11 @@ impl Store {
         Ok(writes)
     }
 
-    /// Record `row`'s next revision, with `fields`.
+    /// Record `row`'s next `revision`, with `fields`.
     fn file_of(
         &self,
         row: &RecordRow,
+        revision: i64,
         fields: Value,
         database: &str,
         now: DateTime<Utc>,
@@ -675,7 +685,7 @@ impl Store {
             waterway: FORMAT,
             kind: kind.code().to_string(),
             uid: row.uid.clone(),
-            revision: row.revision + 1,
+            revision,
             updated: now,
             database: database.to_string(),
             fields,
@@ -1324,15 +1334,17 @@ impl Store {
             let current = self.current_record(&row)?;
             let unchanged =
                 row.jmap_id.is_some() && row.fields.as_deref() == Some(current.text().as_str());
-            let mut file = self.file_of(
+            let revision = match unchanged {
+                true => row.revision,
+                false => row.revision.saturating_add(1),
+            };
+            let file = self.file_of(
                 &row,
+                revision,
                 current.fields,
                 &database,
                 row.updated_at.unwrap_or_else(Utc::now),
             );
-            if unchanged {
-                file.revision = row.revision;
-            }
             files.push((file, row.jmap_id));
         }
         Ok(files)
