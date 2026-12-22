@@ -91,7 +91,9 @@ pub fn chosen(email_id: EmailId, field: EntityId, notice: &Notice, chosen: Chose
             debug_log(format_args!(
                 "ignoring square images up to {side} pixels, as image {short}"
             ));
-            crate::images::set_small_squares(side, cx);
+            // More left out, never fewer: Settings lowers it.
+            let limit = side.max(crate::images::small_squares(cx));
+            crate::images::set_small_squares(limit, cx);
         }
     }
 }
