@@ -832,6 +832,25 @@ pub(super) const MIGRATIONS: &[&str] = &[
                    JOIN threads t ON t.id = e.thread_id
                    WHERE a.contact_id = contacts.id AND e.role = 'received'
                      AND t.mailbox = 'junk');",
+    // 32: indexes for a mailbox of 100,000 messages: a thread's messages by role (without it
+    // SQLite goes through all the mail that came in for each thread), what a message deleted was
+    // named by (its replies, the threads held out of its own: a foreign key looks for them), and
+    // the mail whose headers are still to be asked for. The Trash's dates read from its record
+    // (`trash_dates`) go for mail here that isn't in it: put there again, it would be deleted for
+    // good by the old date. And the spammers' mail in Sort through, which 31 left to be filed as
+    // the database opened, is filed again (`store::FILE_SPAMMERS`), in case it quit before that.
+    "CREATE INDEX emails_by_thread_role ON emails (thread_id, role, received_at DESC, id DESC);
+     CREATE INDEX emails_by_in_reply_to ON emails (in_reply_to) WHERE in_reply_to IS NOT NULL;
+     CREATE INDEX threads_by_held_out_of ON threads (held_out_of) WHERE held_out_of IS NOT NULL;
+     CREATE INDEX emails_without_headers ON emails (received_at)
+         WHERE headers IS NULL AND jmap_id IS NOT NULL;
+     DELETE FROM trash_dates
+     WHERE jmap_thread_id IN (SELECT jmap_thread_id FROM emails)
+       AND jmap_thread_id NOT IN (SELECT e.jmap_thread_id FROM threads t
+                                  JOIN emails e ON e.thread_id = t.id
+                                  WHERE t.mailbox = 'trash' AND e.jmap_thread_id IS NOT NULL);
+     INSERT INTO settings (key, value) VALUES ('file_spammers', '1')
+     ON CONFLICT (key) DO NOTHING;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

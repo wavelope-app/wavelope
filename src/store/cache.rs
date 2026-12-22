@@ -67,36 +67,32 @@ impl Store {
     }
 
     fn write_download(&self, current: &Attachment, data: &[u8]) -> Result<PathBuf> {
-        {
-            let store = self;
-            ensure!(
-                data.len() as u64 == current.size,
-                "attachment size mismatch"
-            );
-
-            let root = store.attachments_dir();
-            fs::create_dir_all(&root)?;
-            ensure!(
-                root.symlink_metadata()?.is_dir(),
-                "invalid attachment folder"
-            );
-            let dir = tempfile::Builder::new()
-                .prefix(&format!("{}-", current.id))
-                .permissions(fs::Permissions::from_mode(0o700))
-                .tempdir_in(&root)?;
-            let path = dir.path().join(file_name(&current.name));
-            fs::File::create_new(&path)?.write_all(data)?;
-            store.connection.execute(
-                "UPDATE attachments SET path = ?2 WHERE id = ?1",
-                params![
-                    current.id,
-                    path.to_str().context("invalid attachment path")?
-                ],
-            )?;
-            let _ = dir.keep();
-            log::debug!("downloaded attachment {} to {}", current.id, path.display());
-            Ok(path)
-        }
+        ensure!(
+            data.len() as u64 == current.size,
+            "attachment size mismatch"
+        );
+        let root = self.attachments_dir();
+        fs::create_dir_all(&root)?;
+        ensure!(
+            root.symlink_metadata()?.is_dir(),
+            "invalid attachment folder"
+        );
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("{}-", current.id))
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(&root)?;
+        let path = dir.path().join(file_name(&current.name));
+        fs::File::create_new(&path)?.write_all(data)?;
+        self.connection.execute(
+            "UPDATE attachments SET path = ?2 WHERE id = ?1",
+            params![
+                current.id,
+                path.to_str().context("invalid attachment path")?
+            ],
+        )?;
+        let _ = dir.keep();
+        log::debug!("downloaded attachment {} to {}", current.id, path.display());
+        Ok(path)
     }
 
     fn cached_file<'a>(&self, attachment: &'a Attachment) -> Option<&'a Path> {

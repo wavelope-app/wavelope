@@ -5,7 +5,6 @@
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -55,10 +54,11 @@ pub const TRASH_DAYS: i64 = 30;
 /// (`Store::destroy_spam`): mail nobody may have seen yet, come in just before or after.
 pub const SPAM_GRACE_SECONDS: i64 = 30;
 
-/// The schema's version from which mail marked spam elsewhere makes a new sender a spammer
-/// (`Store::spammer_by_spam`). A database from before it has theirs in Sort through filed as it
-/// opens (`Store::file_spammers`).
-const SPAM_MAKES_SPAMMERS: i64 = 31;
+/// The setting that says the spammers' mail in Sort through is still to be filed
+/// (`Store::file_spammers`): migration 31 made new senders with mail in Spam spammers.
+///
+/// Kept in `settings` by migration 32 until it's done, so it is even if the app quits in between.
+const FILE_SPAMMERS: &str = "file_spammers";
 
 /// How much of the body a list row loads for its preview.
 const PREVIEW_CHARS: usize = 300;
@@ -159,6 +159,28 @@ impl Store {
     }
 }
 
+/// `Store::unread_to_sort`, in mailbox `?1`: from its threads (`CROSS JOIN` keeps SQLite to that
+/// order), not from all the mail that came in.
+const UNREAD_TO_SORT: &str = "SELECT count(*)
+     FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
+     WHERE t.mailbox = ?1 AND e.role = 'received' AND NOT e.seen
+       AND coalesce((SELECT c.approved FROM contact_addresses ca
+                     JOIN contacts c ON c.id = ca.contact_id
+                     WHERE ca.id = e.from_address_id), 1)";
+
+/// `Store::threads_of`: contact `?1`, mailbox `?2`.
+static THREADS_OF: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT t.id FROM threads t
+         WHERE t.mailbox = ?2 AND t.id IN ({})
+           AND NOT EXISTS (SELECT 1 FROM emails e
+                           WHERE e.thread_id = t.id AND e.role = 'received' AND NOT {})
+         ORDER BY t.id",
+        contacts::written_in_by("?1"),
+        contacts::theirs("e", "?1")
+    )
+});
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
@@ -222,15 +244,14 @@ impl Store {
             _ => {}
         }
         let store = Self { connection, path };
-        if (1..SPAM_MAKES_SPAMMERS).contains(&version) {
+        if store.setting(FILE_SPAMMERS)?.is_some() {
             store.file_spammers()?;
         }
         store.give_faces()?;
         Ok(store)
     }
 
-    /// Every spammer's mail in Sort through to Spam (`file_spammer`), once, as a database from
-    /// before `SPAM_MAKES_SPAMMERS` opens: the new senders it made spammers had theirs left there.
+    /// Every spammer's mail in Sort through to Spam (`file_spammer`), once (`FILE_SPAMMERS`).
     fn file_spammers(&self) -> Result<()> {
         self.in_transaction(|store| {
             let spammers: Vec<ContactId> = store
@@ -248,6 +269,9 @@ impl Store {
             if moved > 0 {
                 log::info!("moved {moved} threads of spammers to spam");
             }
+            store
+                .connection
+                .execute("DELETE FROM settings WHERE key = ?1", [FILE_SPAMMERS])?;
             Ok(())
         })
     }
@@ -342,30 +366,22 @@ impl Store {
             _ => Role::Received,
         };
         // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
-        let sender = if role != Role::Received || !crate::address::is_valid(email.from.email.trim())
+        let sender = if role == Role::Received && crate::address::is_valid(email.from.email.trim())
         {
-            None
-        } else {
             Some(self.upsert_sender(&email.from, email.received_at)?)
+        } else {
+            None
         };
-        let (blocked, news, approved) = sender.as_ref().map_or((false, false, false), |sender| {
-            (sender.blocked, sender.news, sender.approved)
-        });
-        let spammer = sender.as_ref().is_some_and(|sender| sender.spam) && !approved && !blocked;
-        let mailbox = match email.mailbox {
-            mailbox if blocked && Mailbox::BLOCKED_FROM.contains(&mailbox) => Mailbox::Blocked,
-            Mailbox::Inbox if spammer => Mailbox::Junk,
-            Mailbox::Inbox if news => Mailbox::News,
-            mailbox => mailbox,
+        let mailbox = match &sender {
+            Some(sender) => place_from(sender, email.mailbox),
+            None => email.mailbox,
         };
         // A new sender's mail come in as spam (the server's filter, `Mailbox::Junk`) makes them a
         // spammer, the rest of theirs in Sort through going to Spam with it, once it's in.
-        let new_spammer = sender
-            .as_ref()
-            .filter(|sender| {
-                mailbox == Mailbox::Junk && !sender.spam && !approved && !blocked && !sender.me
-            })
-            .cloned();
+        let new_spammer = sender.as_ref().filter(|sender| {
+            mailbox == Mailbox::Junk
+                && !(sender.spam || sender.approved || sender.blocked || sender.me)
+        });
         let joins = email
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
@@ -387,6 +403,28 @@ impl Store {
                 thread
             }
         };
+        let address = sender.as_ref().map(|sender| sender.address_id);
+        let id = self.insert_row(email, thread, role, address)?;
+        // Insert first so holding out every earlier message cannot delete the thread.
+        if role == Role::Received && joins == Some(thread) {
+            let approved = sender.as_ref().is_some_and(|sender| sender.approved);
+            self.file_into(thread, id, mailbox, email.mailbox, approved)?;
+        }
+        self.queue_filing(id, email.mailbox)?;
+        if let Some(sender) = new_spammer {
+            self.spammer_by_spam(sender)?;
+        }
+        Ok(id)
+    }
+
+    /// Writes the row of message `email`, in `thread`, from the address `from` (none for mine).
+    fn insert_row(
+        &self,
+        email: &Incoming,
+        thread: ThreadId,
+        role: Role,
+        from: Option<AddressId>,
+    ) -> Result<EmailId> {
         let html = (!email.html.is_empty()).then_some(email.html);
         // What the sheet shows, and as plain text, what search and quoting read.
         let shown = rich::incoming(email.text, email.html, email.format);
@@ -404,7 +442,7 @@ impl Store {
                 email.seen,
                 email.from.name,
                 email.from.email,
-                sender.as_ref().map(|sender| sender.address_id),
+                from,
                 email.reply_to,
                 email.to,
                 email.cc,
@@ -424,16 +462,7 @@ impl Store {
                 email.bcc,
             ],
         )?;
-        let id = EmailId(self.connection.last_insert_rowid());
-        // Insert first so holding out every earlier message cannot delete the thread.
-        if role == Role::Received && joins == Some(thread) {
-            self.file_into(thread, id, mailbox, email.mailbox, approved)?;
-        }
-        self.queue_filing(id, email.mailbox)?;
-        if let Some(sender) = new_spammer {
-            self.spammer_by_spam(&sender)?;
-        }
-        Ok(id)
+        Ok(EmailId(self.connection.last_insert_rowid()))
     }
 
     fn queue_filing(&self, id: EmailId, before: Mailbox) -> Result<()> {
@@ -799,13 +828,7 @@ impl Store {
     pub fn unread_to_sort(&self) -> Result<usize> {
         let count: i64 = self
             .connection
-            .prepare_cached(
-                "SELECT count(*) FROM threads t JOIN emails e ON e.thread_id = t.id
-                 WHERE t.mailbox = ?1 AND e.role = 'received' AND NOT e.seen
-                   AND coalesce((SELECT c.approved FROM contact_addresses ca
-                                 JOIN contacts c ON c.id = ca.contact_id
-                                 WHERE ca.id = e.from_address_id), 1)",
-            )?
+            .prepare_cached(UNREAD_TO_SORT)?
             .query_row([Mailbox::Inbox], |row| row.get(0))?;
         Ok(count as usize)
     }
@@ -939,7 +962,7 @@ impl Store {
             } else {
                 (Mailbox::News, Mailbox::Inbox)
             };
-            store.move_senders_threads(contact, &[from], to)
+            store.move_senders_threads(contact, from, ThreadState::at(to))
         })
     }
 
@@ -948,21 +971,11 @@ impl Store {
     /// elsewhere, or come in as spam. Returns the threads moved, each as it was before (for an
     /// undo). Their later mail follows (`insert_incoming`).
     pub fn file_spammer(&self, contact: ContactId) -> Result<Vec<(ThreadId, ThreadState)>> {
-        self.in_transaction(|store| {
-            let mut moved = Vec::new();
-            for thread in store.threads_of(contact, Mailbox::Inbox)? {
-                let Some(before) = store.thread_state(thread)? else {
-                    continue;
-                };
-                let after = ThreadState {
-                    spam_from: Some(Mailbox::Inbox),
-                    ..ThreadState::at(Mailbox::Junk)
-                };
-                store.set_thread_state(thread, after)?;
-                moved.push((thread, before));
-            }
-            Ok(moved)
-        })
+        let spam = ThreadState {
+            spam_from: Some(Mailbox::Inbox),
+            ..ThreadState::at(Mailbox::Junk)
+        };
+        self.in_transaction(|store| store.move_senders_threads(contact, Mailbox::Inbox, spam))
     }
 
     /// A new sender's mail marked spam by the server's filter (come in to Junk) or by another app
@@ -995,66 +1008,69 @@ impl Store {
     pub fn set_sender_blocked(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             store.set_sender_flags(contact, false, false, blocked)?;
-            store.file_blocked(contact, blocked)
+            if blocked {
+                store.file_as_blocked(contact)
+            } else {
+                store.file_as_unblocked(contact)
+            }
         })
     }
 
-    /// Files a sender's mail as being blocked (`blocked`) or not has it, their flags as they are
+    /// Files a sender's mail as being blocked has it, their flags as they are
     /// (`set_sender_blocked`).
-    fn file_blocked(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
+    fn file_as_blocked(&self, contact: ContactId) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             let mut refiled = Vec::new();
-            if blocked {
-                let mut moved = HashSet::new();
-                for place in Mailbox::BLOCKED_FROM {
-                    for thread in store.threads_of(contact, place)? {
-                        if !moved.insert(thread) {
-                            continue;
-                        }
-                        let Some(before) = store.thread_state(thread)? else {
-                            continue;
-                        };
-                        let blocked_from = before
-                            .mailbox
-                            .filter(|place| Mailbox::GOES_BACK_TO.contains(place));
-                        let after = ThreadState {
-                            blocked_from,
-                            ..ThreadState::at(Mailbox::Blocked)
-                        };
-                        store.set_thread_state(thread, after)?;
-                        refiled.push(Refiled::Moved(thread, before));
-                    }
-                }
-                for mailbox in Mailbox::BLOCKED_FROM {
-                    for thread in store.others_threads_with(contact, mailbox)? {
-                        let emails = store.senders_emails_in(thread, contact)?;
-                        // Read where they were: put back, the thread stays where it is then.
-                        let state = ThreadState {
-                            blocked_from: Some(mailbox),
-                            ..ThreadState::at(Mailbox::Blocked)
-                        };
-                        let (out, _) = store.hold_out(&emails, state, None)?;
-                        refiled.push(Refiled::HeldOut(out));
-                    }
-                }
-            } else {
-                for thread in store.others_threads_with(contact, Mailbox::Blocked)? {
-                    let before = store.thread_state(thread)?.context("the thread is gone")?;
-                    refiled.extend(store.separate_blocked(thread, before)?);
-                }
-                for thread in store.threads_of(contact, Mailbox::Blocked)? {
-                    if let Some((back, _)) = store.put_back(thread)? {
-                        refiled.push(Refiled::PutBack(back));
-                    }
-                }
-                for thread in store.threads_of(contact, Mailbox::Blocked)? {
-                    let Some(before) = store.thread_state(thread)? else {
-                        continue;
+            for place in Mailbox::BLOCKED_FROM {
+                let blocked_from = Some(place).filter(|at| Mailbox::GOES_BACK_TO.contains(at));
+                let after = ThreadState {
+                    blocked_from,
+                    ..ThreadState::at(Mailbox::Blocked)
+                };
+                refiled.extend(
+                    (store
+                        .move_senders_threads(contact, place, after)?
+                        .into_iter())
+                    .map(|(thread, before)| Refiled::Moved(thread, before)),
+                );
+            }
+            for mailbox in Mailbox::BLOCKED_FROM {
+                for thread in store.others_threads_with(contact, mailbox)? {
+                    let emails = store.senders_emails_in(thread, contact)?;
+                    // Read where they were: put back, the thread stays where it is then.
+                    let state = ThreadState {
+                        blocked_from: Some(mailbox),
+                        ..ThreadState::at(Mailbox::Blocked)
                     };
-                    let to = before.blocked_from.unwrap_or(Mailbox::Inbox);
-                    store.set_thread_state(thread, ThreadState::at(to))?;
-                    refiled.push(Refiled::Moved(thread, before));
+                    let (out, _) = store.hold_out(&emails, state, None)?;
+                    refiled.push(Refiled::HeldOut(out));
                 }
+            }
+            Ok(refiled)
+        })
+    }
+
+    /// Files a sender's mail as no longer being blocked has it, their flags as they are
+    /// (`set_sender_blocked`).
+    fn file_as_unblocked(&self, contact: ContactId) -> Result<Vec<Refiled>> {
+        self.in_transaction(|store| {
+            let mut refiled = Vec::new();
+            for thread in store.others_threads_with(contact, Mailbox::Blocked)? {
+                let before = store.thread_state(thread)?.context("the thread is gone")?;
+                refiled.extend(store.separate_blocked(thread, before)?);
+            }
+            for thread in store.threads_of(contact, Mailbox::Blocked)? {
+                if let Some((back, _)) = store.put_back(thread)? {
+                    refiled.push(Refiled::PutBack(back));
+                }
+            }
+            for thread in store.threads_of(contact, Mailbox::Blocked)? {
+                let Some(before) = store.thread_state(thread)? else {
+                    continue;
+                };
+                let to = before.blocked_from.unwrap_or(Mailbox::Inbox);
+                store.set_thread_state(thread, ThreadState::at(to))?;
+                refiled.push(Refiled::Moved(thread, before));
             }
             Ok(refiled)
         })
@@ -1063,60 +1079,51 @@ impl Store {
     /// A contact's threads in `mailbox`: those where all the mail that came in is theirs, from any
     /// of their addresses (`contacts::theirs`). (A thread of only mine is nobody's.)
     fn threads_of(&self, contact: ContactId, mailbox: Mailbox) -> Result<Vec<ThreadId>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
-            format!(
-                "SELECT t.id FROM threads t
-                 WHERE t.mailbox = ?2
-                   AND EXISTS (SELECT 1 FROM emails e
-                               WHERE e.thread_id = t.id AND e.role = 'received')
-                   AND NOT EXISTS (SELECT 1 FROM emails e
-                                   WHERE e.thread_id = t.id AND e.role = 'received'
-                                     AND NOT {})
-                 ORDER BY t.id",
-                contacts::theirs("e", "?1")
-            )
-        });
-        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let mut statement = self.connection.prepare_cached(&THREADS_OF)?;
         let rows = statement.query_map(params![contact, mailbox], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Files a contact's mail where their flags say, all of their addresses' (as other contacts
     /// are merged into them: `merge_contacts`): blocked, in Blocked; otherwise out of it, and in
-    /// News or Sort through, as the switch on their card says.
+    /// News or Sort through, as the switch on their card says; a spammer's in Sort through, in
+    /// Spam.
     fn refile_contact(&self, id: ContactId) -> Result<()> {
         let Some(contact) = self.contact(id)? else {
             return Ok(());
         };
-        self.file_blocked(id, contact.blocked)?;
-        if !contact.blocked {
-            let (from, to) = if contact.news {
-                (Mailbox::Inbox, Mailbox::News)
-            } else {
-                (Mailbox::News, Mailbox::Inbox)
-            };
-            self.move_senders_threads(id, &[from], to)?;
+        if contact.blocked {
+            self.file_as_blocked(id)?;
+            return Ok(());
+        }
+        self.file_as_unblocked(id)?;
+        let (from, to) = if contact.news {
+            (Mailbox::Inbox, Mailbox::News)
+        } else {
+            (Mailbox::News, Mailbox::Inbox)
+        };
+        self.move_senders_threads(id, from, ThreadState::at(to))?;
+        if contact.status() == ContactStatus::Spammer {
+            self.file_spammer(id)?;
         }
         Ok(())
     }
 
-    /// Moves a sender's threads in any of the mailboxes `from` to `to`. Returns the threads
-    /// moved, each as it was before.
+    /// Moves a sender's threads (`threads_of`) in `from` to `to`. Returns the threads moved, each
+    /// as it was before.
     fn move_senders_threads(
         &self,
         contact: ContactId,
-        from: &[Mailbox],
-        to: Mailbox,
+        from: Mailbox,
+        to: ThreadState,
     ) -> Result<Vec<(ThreadId, ThreadState)>> {
         let mut moved = Vec::new();
-        for &from in from {
-            for thread in self.threads_of(contact, from)? {
-                let Some(before) = self.thread_state(thread)? else {
-                    continue;
-                };
-                self.set_thread_state(thread, ThreadState::at(to))?;
-                moved.push((thread, before));
-            }
+        for thread in self.threads_of(contact, from)? {
+            let Some(before) = self.thread_state(thread)? else {
+                continue;
+            };
+            self.set_thread_state(thread, to)?;
+            moved.push((thread, before));
         }
         Ok(moved)
     }
@@ -1166,6 +1173,18 @@ impl Store {
             bail!("cannot move a draft or missing message to another thread");
         }
         Ok(())
+    }
+}
+
+/// Where mail from `sender` that came for `mailbox` goes: a blocked sender's to Blocked (but in
+/// the Trash), and what came for the inbox, a spammer's to Spam and a newsletter's to News.
+fn place_from(sender: &Sender, mailbox: Mailbox) -> Mailbox {
+    let spammer = sender.spam && !sender.approved && !sender.blocked;
+    match mailbox {
+        mailbox if sender.blocked && Mailbox::BLOCKED_FROM.contains(&mailbox) => Mailbox::Blocked,
+        Mailbox::Inbox if spammer => Mailbox::Junk,
+        Mailbox::Inbox if sender.news => Mailbox::News,
+        mailbox => mailbox,
     }
 }
 

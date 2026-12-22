@@ -9,12 +9,25 @@ use anyhow::{Context as _, Result};
 use rusqlite::{OptionalExtension, params};
 
 use super::changes::Change;
-use super::contacts::theirs;
+use super::contacts::{theirs, written_in_by};
 use super::rows::MAILBOX_OF;
 use super::{
     ContactId, EmailId, HeldOut, Mailbox, Moved, PutBack, Refiled, Store, ThreadId, ThreadState,
     file_new_mail,
 };
+
+/// `Store::others_threads_with`: contact `?1`, mailbox `?2`.
+pub(super) static OTHERS_THREADS_WITH: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT t.id FROM threads t
+         WHERE t.mailbox = ?2 AND t.id IN ({})
+           AND EXISTS (SELECT 1 FROM emails e
+                       WHERE e.thread_id = t.id AND e.role = 'received' AND NOT {})
+         ORDER BY t.id",
+        written_in_by("?1"),
+        theirs("e", "?1")
+    )
+});
 
 impl Store {
     /// Whether all the mail that came in `thread` is from contact `contact`, from any of its
@@ -56,20 +69,7 @@ impl Store {
         contact: ContactId,
         mailbox: Mailbox,
     ) -> Result<Vec<ThreadId>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
-            let theirs = theirs("e", "?1");
-            format!(
-                "SELECT t.id FROM threads t
-                 WHERE t.mailbox = ?2
-                   AND EXISTS (SELECT 1 FROM emails e
-                               WHERE e.thread_id = t.id AND e.role = 'received' AND {theirs})
-                   AND EXISTS (SELECT 1 FROM emails e
-                               WHERE e.thread_id = t.id AND e.role = 'received'
-                                 AND NOT {theirs})
-                 ORDER BY t.id"
-            )
-        });
-        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let mut statement = self.connection.prepare_cached(&OTHERS_THREADS_WITH)?;
         let rows = statement.query_map(params![contact, mailbox], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -182,7 +182,8 @@ impl Store {
     /// to; or stays where it is, if they were there already as its sender was blocked
     /// (`ThreadState::blocked_from`). Notes for the server each message whose mailbox changed.
     /// Returns what was put back, and the thread's own messages that moved with it; `None` if
-    /// `held` isn't held out of a thread (or that one's gone).
+    /// `held` isn't held out of a thread (or that one's gone, or in the Trash, which would delete
+    /// what's put back by the thread's date there): it's filed on its own then.
     pub fn put_back(&self, held: ThreadId) -> Result<Option<(PutBack, Vec<Moved>)>> {
         self.in_transaction(|store| {
             let place: Option<(ThreadState, Option<ThreadId>)> = store
@@ -201,7 +202,7 @@ impl Store {
             };
             let before = store.thread_state(into)?.context("the thread is gone")?;
             // The original sender may have been blocked since this message was held out.
-            if store.blocked_sender_in(into)?.is_some() {
+            if before.mailbox == Some(Mailbox::Trash) || store.blocked_sender_in(into)?.is_some() {
                 return Ok(None);
             }
             let filed = if state.blocked_from.is_some() {
@@ -244,6 +245,9 @@ impl Store {
                 store.move_to_thread(id, into)?;
                 let to = store.place_of(id)?.context("the message is gone")?;
                 if from != to {
+                    if from == Mailbox::Trash {
+                        store.forget_trash_date(id)?;
+                    }
                     store.record_change(id, Change::Mailbox(to))?;
                     moved.push(Moved { id, from, to });
                 }

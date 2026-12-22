@@ -1293,3 +1293,220 @@ fn mail_from_my_address_loads_remote_content_only_when_fastmail_said_it_passed_d
     store.set_headers(stranger, "").unwrap();
     assert_eq!(store.without_headers(10).unwrap(), []);
 }
+
+#[test]
+fn older_mail_and_mine_dont_follow_a_message_deleted_alone_to_the_trash() {
+    // The newest first, as the backfill brings them in, and the oldest first.
+    for newest_first in [true, false] {
+        let (store, map) = store();
+        let gone = server("M4", "X", &["T"], "jana@example.sk", 30);
+        let mine = server("M3", "X", &["S"], "me@example.com", 20);
+        let older = server("M2", "X", &["A"], "jana@example.sk", 10);
+        let oldest = server("M1", "X", &["A"], "jana@example.sk", 0);
+        let mut order = [&gone, &mine, &older, &oldest];
+        if !newest_first {
+            order.reverse();
+        }
+        for email in order {
+            import(&store, &map, email);
+        }
+        let id = |email: &ServerEmail| store.email_by_jmap_id(&email.jmap_id).unwrap().unwrap();
+        assert_eq!(place(&store, id(&gone)), Mailbox::Trash);
+        assert_eq!(place(&store, id(&mine)), Mailbox::Sent);
+        assert_eq!(place(&store, id(&older)), Mailbox::Archive);
+        assert_eq!(place(&store, id(&oldest)), Mailbox::Archive);
+        // Nothing for the server to move, and the rest are one thread, the server's.
+        assert_eq!(store.pending_count().unwrap(), 0);
+        let thread = store.thread_of(id(&older)).unwrap();
+        assert_eq!(store.thread_of(id(&mine)).unwrap(), thread);
+        assert_eq!(store.thread_of(id(&oldest)).unwrap(), thread);
+        assert_ne!(store.thread_of(id(&gone)).unwrap(), thread);
+        assert_eq!(store.local_thread_for("X").unwrap(), thread);
+        // A new one comes in to them; the one deleted stays deleted.
+        let new = import(
+            &store,
+            &map,
+            &server("M5", "X", &["I"], "jana@example.sk", 40),
+        );
+        assert_eq!(store.thread_of(new).unwrap(), thread);
+        assert_eq!(place(&store, id(&older)), Mailbox::Inbox);
+        assert_eq!(place(&store, id(&gone)), Mailbox::Trash);
+    }
+}
+
+#[test]
+fn new_mail_takes_its_thread_out_of_the_trash() {
+    let (store, map) = store();
+    let gone = import(
+        &store,
+        &map,
+        &server("M1", "X", &["T"], "jana@example.sk", 0),
+    );
+    let new = import(
+        &store,
+        &map,
+        &server("M2", "X", &["I"], "jana@example.sk", 5),
+    );
+    assert_eq!(
+        store.thread_of(new).unwrap(),
+        store.thread_of(gone).unwrap()
+    );
+    assert_eq!(place(&store, gone), Mailbox::Inbox);
+    assert_eq!(store.pending_changes(gone).unwrap(), ["mailbox=inbox"]);
+}
+
+/// A draft to `to`.
+fn note(to: &str) -> Draft {
+    Draft {
+        to: to.into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Shall we?".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    }
+}
+
+#[test]
+fn mine_sent_from_here_doesnt_join_its_server_thread_in_the_trash() {
+    let (store, map) = store();
+    let gone = import(
+        &store,
+        &map,
+        &server("M1", "X", &["T"], "jana@example.sk", 0),
+    );
+    let mine = store
+        .save_draft(None, &note("jana@example.sk"), at(5))
+        .unwrap();
+    store.send_draft(mine, "", at(6)).unwrap();
+    store.set_server_thread(mine, "X").unwrap();
+    assert_eq!(place(&store, mine), Mailbox::Sent);
+    assert_eq!(place(&store, gone), Mailbox::Trash);
+    // A reply comes in to mine.
+    let reply = import(
+        &store,
+        &map,
+        &server("M2", "X", &["I"], "jana@example.sk", 10),
+    );
+    assert_eq!(
+        store.thread_of(reply).unwrap(),
+        store.thread_of(mine).unwrap()
+    );
+    assert_eq!(place(&store, gone), Mailbox::Trash);
+}
+
+#[test]
+fn mail_put_in_the_trash_again_is_dated_then_not_as_it_went_there_before() {
+    let (store, map) = store();
+    let long_ago = "2026-01-02T00:00:00.000Z";
+    let read = |thread: &str| {
+        store
+            .connection
+            .execute(
+                "INSERT INTO trash_dates (jmap_thread_id, trashed_at) VALUES (?1, ?2)",
+                [thread, long_ago],
+            )
+            .unwrap();
+    };
+    read("X");
+    let id = import(
+        &store,
+        &map,
+        &server("M1", "X", &["T"], "jana@example.sk", 0),
+    );
+    let thread = store.thread_of(id).unwrap().unwrap();
+    let trashed_at = || {
+        let state = store.thread_state(thread).unwrap().unwrap();
+        state.trash.unwrap().at
+    };
+    assert_eq!(timestamp(trashed_at()), long_ago);
+    // Taken out here, and put there again elsewhere before the Trash's record is written.
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    store
+        .connection
+        .execute("DELETE FROM pending_changes", [])
+        .unwrap();
+    store
+        .update_from_server(&map, id, &ids(&["T"]), &[])
+        .unwrap();
+    assert_eq!(place(&store, id), Mailbox::Trash);
+    assert!(Utc::now() - trashed_at() < Duration::minutes(1));
+    assert_eq!(
+        store
+            .destroy_trash(Purge::Before(Utc::now() - Duration::days(30)))
+            .unwrap(),
+        []
+    );
+}
+
+#[test]
+fn someone_i_wrote_to_is_known_however_long_their_address() {
+    let (store, map) = store();
+    // Longer than a `LIKE` pattern may be (50,000 bytes).
+    let long = format!("{}@example.sk", "a".repeat(50_001));
+    import(
+        &store,
+        &map,
+        &server("S1", "X", &["S"], "me@example.com", 0),
+    );
+    let id = import(&store, &map, &server("M1", "Y", &["I"], &long, 5));
+    assert!(!store.sender_of(id).unwrap().unwrap().approved);
+    assert!(!store.wrote_to(&long).unwrap());
+    let mut mine = server("S2", "Z", &["S"], "me@example.com", 10);
+    mine.to = long.clone();
+    import(&store, &map, &mine);
+    assert!(store.wrote_to(&long).unwrap());
+    // `%` and `_` in an address are themselves.
+    let mut mine = server("S3", "W", &["S"], "me@example.com", 15);
+    mine.to = "a_b@example.sk".into();
+    import(&store, &map, &mine);
+    assert!(store.wrote_to("a_b@example.sk").unwrap());
+    assert!(!store.wrote_to("a%b@example.sk").unwrap());
+}
+
+#[test]
+fn a_thread_left_with_only_mine_as_the_server_deletes_the_rest_is_in_no_drawer() {
+    let (store, map) = store();
+    let theirs = import(
+        &store,
+        &map,
+        &server("M1", "X", &["I"], "jana@example.sk", 0),
+    );
+    let mine = import(
+        &store,
+        &map,
+        &server("M2", "X", &["S"], "me@example.com", 5),
+    );
+    let thread = store.thread_of(theirs).unwrap().unwrap();
+    assert_eq!(store.thread_of(mine).unwrap(), Some(thread));
+    assert!(store.server_destroyed(&"M1".parse().unwrap()).unwrap());
+    assert_eq!(
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState::default())
+    );
+    assert_eq!(place(&store, mine), Mailbox::Sent);
+    assert_eq!(store.count(Mailbox::Inbox).unwrap(), 0);
+    assert_eq!(store.pending_count().unwrap(), 0);
+}
+
+#[test]
+fn mine_in_the_servers_trash_is_put_back_in_sent_with_others_mail_in_its_thread() {
+    let (store, map) = store();
+    import(
+        &store,
+        &map,
+        &server("M1", "X", &["A"], "jana@example.sk", 0),
+    );
+    let mine = import(
+        &store,
+        &map,
+        &server("M2", "X", &["S", "T"], "me@example.com", 5),
+    );
+    assert_eq!(store.email(mine).unwrap().unwrap().role, Role::Sent);
+    assert_eq!(place(&store, mine), Mailbox::Sent);
+    assert_eq!(store.pending_changes(mine).unwrap(), ["mailbox=sent"]);
+}

@@ -2882,9 +2882,394 @@ fn a_version_30_database_has_new_senders_with_mail_in_spam_as_spammers() {
         )
         .unwrap();
     assert_eq!(records, 1);
-    // Opened again, nothing more moves.
-    store.file_spammers().unwrap();
-    assert_eq!(store.pending_count().unwrap(), 1);
+    // Done, so it isn't done again.
+    assert_eq!(store.setting(FILE_SPAMMERS).unwrap(), None);
+}
+
+#[test]
+fn a_database_updated_as_the_app_quit_has_its_spammers_mail_filed_as_it_opens_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    // From version 30, the schema brought up to date and nothing more done.
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 30;
+             INSERT INTO contacts (id, name) VALUES (10, 'Parcel');
+             INSERT INTO contact_addresses (id, address, contact_id)
+             VALUES (10, 'parcel@example.com', 10);
+             INSERT INTO threads (id, mailbox) VALUES (10, 'junk'), (11, 'inbox');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (10, 10, 'received', 'Pay', '2026-01-01T09:00:00Z', 10),
+                    (11, 11, 'received', 'Waiting', '2026-01-01T08:00:00Z', 10);",
+            MIGRATIONS[..29].join(" ")
+        ))
+        .unwrap();
+    for to in 31..=latest_version() {
+        migrate(&connection, MIGRATIONS[to as usize - 2], to).unwrap();
+    }
+    drop(connection);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(place(&store, EmailId(11)), Mailbox::Junk);
+    assert_eq!(store.setting(FILE_SPAMMERS).unwrap(), None);
+}
+
+#[test]
+fn a_version_31_database_gets_its_indexes_and_forgets_dates_of_mail_out_of_the_trash() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 31;
+             INSERT INTO threads (id, mailbox) VALUES (10, 'inbox'), (11, 'trash');
+             INSERT INTO emails (id, thread_id, role, received_at, jmap_thread_id)
+             VALUES (10, 10, 'received', '2026-01-01T09:00:00Z', 'T1'),
+                    (11, 11, 'received', '2026-01-01T09:00:00Z', 'T2'),
+                    (12, 10, 'received', '2026-01-01T09:00:00Z', NULL);
+             INSERT INTO trash_dates (jmap_thread_id, trashed_at)
+             VALUES ('T1', '2026-01-02T00:00:00.000Z'), ('T2', '2026-01-02T00:00:00.000Z'),
+                    ('T3', '2026-01-02T00:00:00.000Z');",
+            MIGRATIONS[..30].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let indexes: i64 = store
+        .connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name IN (
+                 'emails_by_thread_role', 'emails_by_in_reply_to', 'threads_by_held_out_of',
+                 'emails_without_headers')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(indexes, 4);
+    assert_eq!(store.trash_date_of("T1").unwrap(), None);
+    assert!(store.trash_date_of("T2").unwrap().is_some());
+    assert!(
+        store.trash_date_of("T3").unwrap().is_some(),
+        "its mail still to come"
+    );
+}
+
+/// How SQLite goes through `sql`, a line for each step.
+fn plan(store: &Store, sql: &str) -> String {
+    let mut statement = store
+        .connection
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap();
+    let mut rows = statement.raw_query();
+    let mut steps = Vec::new();
+    while let Some(row) = rows.next().unwrap() {
+        steps.push(row.get::<_, String>("detail").unwrap());
+    }
+    steps.join("\n")
+}
+
+#[test]
+fn queries_over_a_large_mailbox_go_by_the_threads_or_senders_not_all_the_mail() {
+    let store = Store::open_in_memory().unwrap();
+    for (sql, by) in [
+        (
+            THREADS_OF.as_str(),
+            "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (
+            held::OTHERS_THREADS_WITH.as_str(),
+            "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (contacts::CONTACT_EMAILS.as_str(), "(from_address_id=?)"),
+        (
+            UNREAD_TO_SORT,
+            "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (
+            changes::SPAM_DOOMED,
+            "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (sync::WITHOUT_HEADERS, "emails_without_headers"),
+        // What a deleted message's and thread's foreign keys look for.
+        (
+            "SELECT id FROM emails WHERE in_reply_to = ?1",
+            "emails_by_in_reply_to",
+        ),
+        (
+            "SELECT id FROM threads WHERE held_out_of = ?1",
+            "threads_by_held_out_of",
+        ),
+    ] {
+        let plan = plan(&store, sql);
+        assert!(plan.contains(by), "{sql}\n{plan}");
+        assert!(!plan.contains("emails_by_role"), "{sql}\n{plan}");
+        for line in plan.lines().filter(|line| line.starts_with("SCAN")) {
+            assert!(line.contains("emails_without_headers"), "{sql}\n{plan}");
+        }
+    }
+}
+
+#[test]
+fn the_queries_by_a_contacts_mail_find_what_going_through_all_of_it_does() {
+    let store = sample_store();
+    // Someone blocked, so Blocked has threads too, some held out of others'.
+    let sarah = id_of(&store, "sarah@millerlabs.io");
+    let hers = store.contact_emails_after(sarah, None, 1).unwrap()[0].id;
+    store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, hers)),
+            ..incoming("tom@millerlabs.io", "Re: Roadmap", "Me too.", 0)
+        })
+        .unwrap();
+    let theirs = |email: &str| contacts::theirs(email, "?1");
+    let threads_of = format!(
+        "SELECT t.id FROM threads t
+         WHERE t.mailbox = ?2
+           AND EXISTS (SELECT 1 FROM emails e WHERE e.thread_id = t.id AND e.role = 'received')
+           AND NOT EXISTS (SELECT 1 FROM emails e
+                           WHERE e.thread_id = t.id AND e.role = 'received' AND NOT {})
+         ORDER BY t.id",
+        theirs("e")
+    );
+    let others = format!(
+        "SELECT t.id FROM threads t
+         WHERE t.mailbox = ?2
+           AND EXISTS (SELECT 1 FROM emails e
+                       WHERE e.thread_id = t.id AND e.role = 'received' AND {0})
+           AND EXISTS (SELECT 1 FROM emails e
+                       WHERE e.thread_id = t.id AND e.role = 'received' AND NOT {0})
+         ORDER BY t.id",
+        theirs("e")
+    );
+    let emails = format!(
+        "SELECT e.id FROM emails e
+         WHERE {} AND NOT EXISTS (SELECT 1 FROM emails n
+                                  WHERE n.thread_id = e.thread_id AND {}
+                                    AND (n.received_at, n.id) > (e.received_at, e.id))
+         ORDER BY e.received_at DESC, e.id DESC",
+        theirs("e"),
+        theirs("n")
+    );
+    let (mut threads, mut shared, mut messages) = (0, 0, 0);
+    for blocked in [false, true] {
+        if blocked {
+            store.set_sender_blocked(sarah, true).unwrap();
+        }
+        let ids = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Vec<i64> {
+            let mut statement = store.connection.prepare(sql).unwrap();
+            let rows = statement.query_map(params, |row| row.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<_>>().unwrap()
+        };
+        for contact in ids("SELECT id FROM contacts ORDER BY id", &[]) {
+            for mailbox in drawers() {
+                let old = ids(&threads_of, &[&contact, &mailbox]);
+                let new = store.threads_of(ContactId(contact), mailbox).unwrap();
+                assert_eq!(new, old.iter().map(|&id| ThreadId(id)).collect::<Vec<_>>());
+                threads += new.len();
+                let old = ids(&others, &[&contact, &mailbox]);
+                let new = store.others_threads_with(ContactId(contact), mailbox);
+                let new = new.unwrap();
+                assert_eq!(new, old.iter().map(|&id| ThreadId(id)).collect::<Vec<_>>());
+                shared += new.len();
+            }
+            let old = ids(&emails, &[&contact]);
+            let new = store.contact_emails_after(ContactId(contact), None, 1000);
+            let new: Vec<i64> = new.unwrap().iter().map(|email| email.id.0).collect();
+            assert_eq!(new, old);
+            messages += new.len();
+        }
+        let unread = ids(
+            "SELECT count(*) FROM threads t JOIN emails e ON e.thread_id = t.id
+             WHERE t.mailbox = 'inbox' AND e.role = 'received' AND NOT e.seen
+               AND coalesce((SELECT c.approved FROM contact_addresses ca
+                             JOIN contacts c ON c.id = ca.contact_id
+                             WHERE ca.id = e.from_address_id), 1)",
+            &[],
+        );
+        assert_eq!(store.unread_to_sort().unwrap() as i64, unread[0]);
+        assert!(unread[0] > 0);
+        let spam = ids(
+            "SELECT e.id FROM emails e JOIN threads t ON t.id = e.thread_id
+             WHERE t.mailbox = 'junk' AND e.role = 'received' ORDER BY e.id",
+            &[],
+        );
+        let far = Utc::now() + Duration::days(1);
+        let count = store.spam_to_destroy(far).unwrap();
+        assert_eq!((count.doomed, count.kept), (spam.len(), 0));
+        assert!(count.doomed > 0);
+    }
+    assert!(threads > 0 && shared > 0 && messages > 0);
+}
+
+fn drawers() -> [Mailbox; 8] {
+    [
+        Mailbox::Inbox,
+        Mailbox::Archive,
+        Mailbox::Later,
+        Mailbox::News,
+        Mailbox::ReadLater,
+        Mailbox::Junk,
+        Mailbox::Trash,
+        Mailbox::Blocked,
+    ]
+}
+
+#[test]
+fn a_reply_takes_mail_that_came_in_to_the_trash_to_sort_through_or_the_news() {
+    let store = Store::open_in_memory().unwrap();
+    let into_trash = |from, minutes| {
+        store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Trash,
+                ..incoming(from, "Hello", "Hi.", minutes)
+            })
+            .unwrap()
+    };
+    let reply = |to: EmailId| {
+        let draft = Draft {
+            to: "someone@example.com".into(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: "Re: Hello".into(),
+            body: "Hello.".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to: Some(to),
+        };
+        let id = store.save_draft(None, &draft, at(10)).unwrap();
+        store.send_draft(id, "", at(11)).unwrap();
+        id
+    };
+    let jana = into_trash("jana@example.com", 0);
+    let mine = reply(jana);
+    assert_eq!(thread_of(&store, mine), thread_of(&store, jana));
+    assert_eq!(place(&store, jana), Mailbox::Inbox);
+    let listed = store.emails(Mailbox::Inbox, 10).unwrap();
+    assert_eq!(listed.len(), 1);
+    let weekly = into_trash("weekly@example.com", 1);
+    let sender = store.contact_of("weekly@example.com").unwrap().unwrap();
+    store.set_sender_news(sender, true).unwrap();
+    reply(weekly);
+    assert_eq!(place(&store, weekly), Mailbox::News);
+}
+
+#[test]
+fn mail_held_out_of_a_thread_now_in_the_trash_isnt_put_back_in_it() {
+    let store = Store::open_in_memory().unwrap();
+    let jana = store
+        .insert_incoming(&incoming("jana@example.com", "Plan", "Hi.", 0))
+        .unwrap();
+    let thread = thread_of(&store, jana);
+    let ivan = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("ivan@example.com", "Re: Plan", "Hello.", 1)
+        })
+        .unwrap();
+    let sender = store.contact_of("ivan@example.com").unwrap().unwrap();
+    store.set_sender_blocked(sender, true).unwrap();
+    let held = thread_of(&store, ivan);
+    assert_ne!(held, thread);
+
+    let trash = ThreadState {
+        trash: Some(TrashEntry {
+            from: Some(Mailbox::Inbox),
+            at: at(0),
+        }),
+        ..ThreadState::at(Mailbox::Trash)
+    };
+    store.set_thread_state(thread, trash).unwrap();
+    let before = store.thread_state(held).unwrap().unwrap();
+    assert!(store.put_back(held).unwrap().is_none());
+    let moved = store.set_sender_blocked(sender, false).unwrap();
+    assert_eq!(moved, [Refiled::Moved(held, before)]);
+    assert_eq!(thread_of(&store, ivan), held);
+    assert_eq!(place(&store, ivan), Mailbox::Inbox);
+    assert_eq!(place(&store, jana), Mailbox::Trash);
+    // Undone, it's in Blocked, still held out of it.
+    store.set_thread_state(held, before).unwrap();
+    assert_eq!(place(&store, ivan), Mailbox::Blocked);
+    // That thread out of the Trash again, it goes back in it.
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    store.set_sender_blocked(sender, false).unwrap();
+    assert_eq!(thread_of(&store, ivan), thread);
+}
+
+#[test]
+fn a_drafts_file_is_kept_as_the_database_opens_in_another_folder() {
+    let old = tempfile::tempdir().unwrap();
+    let store = Store::open(&old.path().join("mail.sqlite")).unwrap();
+    let draft = Draft {
+        to: "jana@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Here.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(1)).unwrap();
+    let file = store
+        .attach_data(id, "plan.pdf", "application/pdf", b"%PDF")
+        .unwrap();
+    let copy = file.path.unwrap();
+    let kept = copy.strip_prefix(old.path().canonicalize().unwrap());
+    let kept = kept.unwrap().to_path_buf();
+    drop(store);
+    let new = tempfile::tempdir().unwrap();
+    let moved = new.path().join("Waterway");
+    std::fs::rename(old.path(), &moved).unwrap();
+    let store = Store::open(&moved.join("mail.sqlite")).unwrap();
+    assert_eq!(store.sweep_attachments().unwrap(), 0);
+    assert!(moved.join(kept).exists());
+}
+
+#[test]
+fn someone_merged_into_a_spammer_has_their_mail_in_spam() {
+    let store = Store::open_in_memory().unwrap();
+    let mail = |from, minutes| {
+        let id = store.insert_incoming(&incoming(from, "Hello", "Hi.", minutes));
+        id.unwrap()
+    };
+    mail("prize@example.com", 0);
+    let theirs = mail("winner@example.com", 1);
+    let spammer = store.contact_of("prize@example.com").unwrap().unwrap();
+    let other = store.contact_of("winner@example.com").unwrap().unwrap();
+    store.set_sender_spam(spammer, true).unwrap();
+    store.file_spammer(spammer).unwrap();
+    assert_eq!(place(&store, theirs), Mailbox::Inbox);
+    store.merge_contacts(&[spammer, other]).unwrap();
+    assert_eq!(place(&store, theirs), Mailbox::Junk);
+    let state = store.thread_state(thread_of(&store, theirs)).unwrap();
+    assert_eq!(state.unwrap().spam_from, Some(Mailbox::Inbox));
+}
+
+#[test]
+fn a_spam_thread_with_mine_in_it_is_mine_alone_once_spam_is_emptied() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("prize@example.com", "Prize", "Claim it", 0))
+        .unwrap();
+    let thread = thread_of(&store, first);
+    let mine = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Sent,
+            thread: Some(thread),
+            ..incoming("me@example.com", "Re: Prize", "No.", 1)
+        })
+        .unwrap();
+    let second = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread),
+            ..incoming("prize@example.com", "Prize", "Claim it", 2)
+        })
+        .unwrap();
+    move_thread(&store, first, Mailbox::Junk);
+    let far = Utc::now() + Duration::days(1);
+    assert_eq!(store.destroy_spam(far).unwrap(), [first, second]);
+    let state = store.thread_state(thread).unwrap();
+    assert_eq!(state, Some(ThreadState::default()));
+    assert_eq!(place(&store, mine), Mailbox::Sent);
 }
 
 #[test]

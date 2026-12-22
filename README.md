@@ -84,7 +84,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - **There's no screener.** A new sender's mail lands in the inbox, their name in purple with a question mark, until they're approved (`q`) or blocked (`e`). A band over their message shows their whole address, with Approve and Block.
 - **Spam** goes before a sender being new. The band is red and offers only Not spam, which `q` does there too: the thread goes back to the drawer `x` took it from, or to Sort through, or to Latest news for a news sender. It approves no one. `e` still blocks.
 - **A spammer** is a new sender whose mail was marked as spam, by `x`, the server's filter or another app. The rest of their mail in Sort through goes to Spam, and so does their later mail. They stay one until their mail is taken out of Spam or they're approved, blocked or made a new sender in Contacts. Deleting their spam changes nothing. An approved sender stays approved.
-- **Blocking** moves all of a sender's mail to Blocked, except what's in the Trash, and later mail goes there too. `q` lets them in as approved, each thread back where it was. `s` lets them in as a new sender and takes that thread to Sort through. Nothing is sent to anyone blocked: Send is refused until they're taken out or let in, and a reply leaves them out.
+- **Blocking** moves all of a sender's mail to Blocked, except what's in the Trash, and later mail goes there too. `q` lets them in as approved, each thread back where it was (but never into the Trash). `s` lets them in as a new sender and takes that thread to Sort through. Nothing is sent to anyone blocked: Send is refused until they're taken out or let in, and a reply leaves them out.
 - **News** (`⇧N`) sends a sender's mail to the News tab from now on, approving them. Taking them out moves their latest news to Sort through; News archive and Read later keep theirs. In News's drawers, `a`, `s` and `d` go to News's drawers.
 
 ### Threads
@@ -92,7 +92,8 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - A thread is in one place. A draft is a thread of its own until it's sent, then joins the thread it answers.
 - A thread of only mine is in no drawer until it's put in one.
 - New mail brings an archived, deleted or mine-only thread to Sort through, or to where its sender's mail goes. A thread in Get back to or Read later stays. One in Spam stays unless the sender is approved.
-- A spammer's or blocked sender's message in someone else's thread is held out of it, on a thread of its own. The band links to where it was written. `s`, or letting the sender in, puts it back.
+- A spammer's or blocked sender's message in someone else's thread is held out of it, on a thread of its own. The band links to where it was written. `s`, or letting the sender in, puts it back, unless that thread is in the Trash: then it's filed on its own.
+- A message deleted alone in another app is a thread of its own in the Trash. Older mail and mine don't follow it there.
 
 ### Trash and emptying Spam
 

@@ -12,7 +12,7 @@ Findings, 2026-12-22. The operator asked whether Waterway could let Fastmail emp
 ## What Waterway does now
 
 - `Mail::purge_trash` (`src/mail.rs`) runs as the app starts and then every hour (`PURGE_EVERY`). It calls `Store::destroy_trash(Purge::Before(now − TRASH_DAYS))` (`src/store/changes.rs`), and `TRASH_DAYS` is 30 (`src/store.rs`).
-- **It goes by thread.** A thread is deleted when it has been in the Trash 30 days, counting from `threads.trashed_at` (`Store::doomed`, `src/store/changes.rs`).
+- **It goes by thread.** A thread is deleted when it has been in the Trash 30 days, counting from `threads.trashed_at` (`Store::doomed`, `src/store/changes.rs`). Taken out and put there again, it counts from then.
 - **The date is the same on every Mac.** It travels in the Trash's dates record (`store/records.rs`, [remote-sync.md](remote-sync.md)), so every Mac counts the 30 days from the same day.
 - **Undo keeps the date.** Undoing a move out of the Trash keeps the original `trashed_at`.
 - **The server destroys the mail too.** Each message deleted queues `Change::Destroy`.

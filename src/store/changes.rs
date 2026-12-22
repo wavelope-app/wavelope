@@ -2,6 +2,8 @@
 //! is read, the Trash and Spam emptied, and what the server is told of it (`pending_changes`,
 //! which the sync in Phase 6 sends, a message's at a time).
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
@@ -59,6 +61,17 @@ impl std::str::FromStr for Change {
         })
     }
 }
+
+/// A message to delete for good, and its id on the server, if it has one.
+type Doomed = (EmailId, Option<JmapEmailId>);
+
+/// `Store::spam_doomed`: from the threads in Spam (`CROSS JOIN` keeps SQLite to that order), not
+/// from all the mail that came in.
+pub(super) const SPAM_DOOMED: &str = "SELECT e.id, e.jmap_id, e.thread_id
+     FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
+     WHERE t.mailbox = 'junk' AND e.role = 'received'
+       AND (t.arrived_at IS NULL OR t.arrived_at < ?1)
+     ORDER BY e.id";
 
 pub(super) fn read_state(row: &rusqlite::Row) -> rusqlite::Result<ThreadState> {
     let mailbox = row.get("mailbox")?;
@@ -165,8 +178,13 @@ impl Store {
                     spam_from
                 ],
             )?;
+            let leaves_trash =
+                before.mailbox == Some(Mailbox::Trash) && state.mailbox != Some(Mailbox::Trash);
             let mut moved = Vec::new();
             for (email, role) in store.roles_in(id)? {
+                if leaves_trash {
+                    store.forget_trash_date(email)?;
+                }
                 if Some(email) == arriving {
                     continue;
                 }
@@ -185,6 +203,32 @@ impl Store {
             }
             Ok(moved)
         })
+    }
+
+    /// What the Trash's record says of when message `id`'s thread on the server went there
+    /// (`trash_dates`), forgotten: it's out of the Trash, or gone. Put there again, it's dated
+    /// then.
+    pub(super) fn forget_trash_date(&self, id: EmailId) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "DELETE FROM trash_dates
+                 WHERE jmap_thread_id = (SELECT jmap_thread_id FROM emails WHERE id = ?1)",
+            )?
+            .execute([id])?;
+        Ok(())
+    }
+
+    /// Takes a thread left with no mail that came in out of its drawer, as one of only mine is in
+    /// none (not out of the Trash, which has mine too). Nothing if it's gone.
+    pub(super) fn leave_drawer(&self, thread: ThreadId) -> Result<()> {
+        let only_mine = (self.roles_in(thread)?.iter()).all(|(_, role)| *role != Role::Received);
+        if let Some(state) = self.thread_state(thread)?
+            && only_mine
+            && !matches!(state.mailbox, None | Some(Mailbox::Trash))
+        {
+            self.set_thread_state(thread, ThreadState::default())?;
+        }
+        Ok(())
     }
 
     /// A thread's messages and what each is, oldest first.
@@ -214,7 +258,7 @@ impl Store {
     /// names (all of them, those there since before a time, or one), mine not sent yet too (its
     /// sending is held there: `store/sync.rs`'s `HELD`). Each with its id on the server, if it
     /// has one.
-    pub(super) fn doomed(&self, purge: Purge) -> Result<Vec<(EmailId, Option<JmapEmailId>)>> {
+    pub(super) fn doomed(&self, purge: Purge) -> Result<Vec<Doomed>> {
         let (before, thread) = match purge {
             Purge::All => (None, None),
             Purge::Before(before) => (Some(timestamp(before)), None),
@@ -251,26 +295,22 @@ impl Store {
 
     /// What `destroy_spam(before)` deletes: the messages that came in, in threads in Spam that
     /// came there, and last had a message come in, before then (`threads.arrived_at`; none,
-    /// before it was kept). Each with its id on the server, if it has one.
-    fn spam_doomed(&self, before: DateTime<Utc>) -> Result<Vec<(EmailId, Option<JmapEmailId>)>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT e.id, e.jmap_id FROM emails e JOIN threads t ON t.id = e.thread_id
-             WHERE t.mailbox = 'junk' AND e.role = 'received'
-               AND (t.arrived_at IS NULL OR t.arrived_at < ?1)
-             ORDER BY e.id",
-        )?;
+    /// before it was kept). Each with its id on the server, if it has one; and those threads.
+    fn spam_doomed(&self, before: DateTime<Utc>) -> Result<(Vec<Doomed>, BTreeSet<ThreadId>)> {
+        let mut statement = self.connection.prepare_cached(SPAM_DOOMED)?;
         let rows = statement.query_map([timestamp(before)], |row| {
-            Ok((row.get("id")?, row.get("jmap_id")?))
+            let doomed: Doomed = (row.get("id")?, row.get("jmap_id")?);
+            Ok((doomed, row.get::<_, ThreadId>("thread_id")?))
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        rows.map(|row| Ok(row?)).collect()
     }
 
     /// How many messages in Spam `destroy_spam(before)` deletes, and how many it leaves, come
     /// there since.
     pub fn spam_to_destroy(&self, before: DateTime<Utc>) -> Result<SpamCount> {
-        let doomed = self.spam_doomed(before)?.len();
+        let doomed = self.spam_doomed(before)?.0.len();
         let all: usize = self.connection.query_row(
-            "SELECT count(*) FROM emails e JOIN threads t ON t.id = e.thread_id
+            "SELECT count(*) FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
              WHERE t.mailbox = 'junk' AND e.role = 'received'",
             [],
             |row| row.get(0),
@@ -288,20 +328,11 @@ impl Store {
     /// drawer, as a thread of only mine is. Returns the message ids deleted.
     pub fn destroy_spam(&self, before: DateTime<Utc>) -> Result<Vec<EmailId>> {
         let destroyed = self.in_transaction(|store| {
-            let doomed = store.spam_doomed(before)?;
-            let mut threads = Vec::new();
-            for (id, _) in &doomed {
-                let thread = store.thread_of(*id)?.context("the message is gone")?;
-                if !threads.contains(&thread) {
-                    threads.push(thread);
-                }
-            }
+            let (doomed, threads) = store.spam_doomed(before)?;
             let destroyed = store.destroy_rows(doomed)?;
             // Gone with its last message, but for mine.
             for thread in threads {
-                if store.thread_state(thread)?.is_some() {
-                    store.set_thread_state(thread, ThreadState::default())?;
-                }
+                store.leave_drawer(thread)?;
             }
             Ok(destroyed)
         })?;
@@ -312,10 +343,7 @@ impl Store {
     /// each dropped, and told to destroy what it has instead. A thread emptied goes with its last
     /// message (`emails_after_delete`). Returns each with its attachments, for
     /// `remove_downloads` once it's committed.
-    fn destroy_rows(
-        &self,
-        doomed: Vec<(EmailId, Option<JmapEmailId>)>,
-    ) -> Result<Vec<(EmailId, Vec<Attachment>)>> {
+    fn destroy_rows(&self, doomed: Vec<Doomed>) -> Result<Vec<(EmailId, Vec<Attachment>)>> {
         let mut destroyed = Vec::with_capacity(doomed.len());
         for (id, jmap_id) in doomed {
             let attachments = self.attachments(id)?;
@@ -324,8 +352,10 @@ impl Store {
             if let Some(jmap_id) = jmap_id {
                 self.record_change(id, Change::Destroy(jmap_id))?;
             }
+            self.forget_trash_date(id)?;
             self.connection
-                .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+                .prepare_cached("DELETE FROM emails WHERE id = ?1")?
+                .execute([id])?;
             destroyed.push((id, attachments));
         }
         Ok(destroyed)

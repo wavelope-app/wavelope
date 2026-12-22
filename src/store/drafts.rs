@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
 use super::{
-    Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadState, preview,
+    Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadId, ThreadState, preview,
     settings::with_signature, timestamp,
 };
 use crate::{address, rich::Rich};
@@ -323,7 +323,8 @@ impl Store {
     }
 
     /// Puts the message with `id` (mine, sent) in the thread of `original`, the one it answers,
-    /// bringing that thread out of the Trash (back where it was) if it's there. Nothing for the
+    /// bringing that thread out of the Trash if it's there: back where it was, or, with nothing
+    /// saying where (it came in to the Trash), where its sender's mail goes. Nothing for the
     /// server: it works the thread out from the headers.
     fn join_thread_of(&self, id: EmailId, original: EmailId) -> Result<()> {
         let Some(thread) = self.thread_of(original)? else {
@@ -341,14 +342,35 @@ impl Store {
             self.set_thread_state(
                 thread,
                 ThreadState {
-                    mailbox: back,
-                    trash: None,
-                    blocked_from: None,
-                    spam_from: None,
+                    mailbox: match back {
+                        Some(back) => Some(back),
+                        None => self.new_mails_place(thread)?,
+                    },
+                    ..ThreadState::default()
                 },
             )?;
         }
         self.move_to_thread(id, thread)
+    }
+
+    /// Where the mail that came in `thread` goes as new mail does: the latest news if its latest
+    /// sender is in the news, Sort through if not. `None` with none come in: in no drawer.
+    fn new_mails_place(&self, thread: ThreadId) -> Result<Option<Mailbox>> {
+        let news: Option<Option<bool>> = self
+            .connection
+            .query_row(
+                "SELECT (SELECT c.news FROM contact_addresses a
+                         JOIN contacts c ON c.id = a.contact_id WHERE a.id = e.from_address_id)
+                 FROM emails e WHERE e.thread_id = ?1 AND e.role = 'received'
+                 ORDER BY e.received_at DESC, e.id DESC LIMIT 1",
+                [thread],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(news.map(|news| match news {
+            Some(true) => Mailbox::News,
+            _ => Mailbox::Inbox,
+        }))
     }
 
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.

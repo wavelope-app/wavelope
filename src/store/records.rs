@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound as _, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -686,7 +686,8 @@ impl Store {
             kind: kind.code().to_string(),
             uid: row.uid.clone(),
             revision,
-            updated: now,
+            // As exactly as the database keeps it, so every Mac compares the same two times.
+            updated: now.trunc_subsecs(3),
             database: database.to_string(),
             fields,
         }
@@ -705,22 +706,33 @@ impl Store {
             .and_then(Value::as_str)
             .zip(picture_blob)
             .map(|(digest, blob)| format!("{digest} {blob}"));
-        self.connection.execute(
-            "UPDATE records SET revision = ?2, jmap_id = ?3, updated_at = ?4, fields = ?5,
-                 picture = ?6,
-                 changed = CASE WHEN changed = ?7 THEN 0 ELSE changed END
-             WHERE uid = ?1",
-            params![
-                write.row.uid,
-                write.file.revision,
-                jmap_id,
-                timestamp(write.file.updated),
-                write.file.fields.to_string(),
-                picture,
-                write.row.changed,
-            ],
-        )?;
-        Ok(())
+        let fields = write.file.fields.to_string();
+        self.in_transaction(|store| {
+            if write.row.kind == RecordKind::Trash {
+                // The dates read before (`apply_trash`) that the server's record no longer has.
+                store.connection.execute(
+                    "DELETE FROM trash_dates
+                     WHERE jmap_thread_id NOT IN (SELECT key FROM json_each(?1, '$.threads'))",
+                    [&fields],
+                )?;
+            }
+            store.connection.execute(
+                "UPDATE records SET revision = ?2, jmap_id = ?3, updated_at = ?4, fields = ?5,
+                     picture = ?6,
+                     changed = CASE WHEN changed = ?7 THEN 0 ELSE changed END
+                 WHERE uid = ?1",
+                params![
+                    write.row.uid,
+                    write.file.revision,
+                    jmap_id,
+                    timestamp(write.file.updated),
+                    fields,
+                    picture,
+                    write.row.changed,
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     /// A tombstone kept long enough is gone from the server: gone here too.

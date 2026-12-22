@@ -49,6 +49,33 @@ pub(super) fn theirs(email: &str, contact: &str) -> String {
     )
 }
 
+/// SQL: the threads where mail from `contact` (an expression: a parameter) came in, from any of
+/// its addresses: found by them (`CROSS JOIN` keeps SQLite to that order), not by going through
+/// all the mail that came in.
+pub(super) fn written_in_by(contact: &str) -> String {
+    format!(
+        "SELECT o.thread_id
+         FROM contact_addresses oa CROSS JOIN emails o ON o.from_address_id = oa.id
+         WHERE oa.contact_id = {contact} AND o.role = 'received'"
+    )
+}
+
+/// `Store::contact_emails_after`: contact `?1`, after the message at `?2` with id `?3`, up to `?4`.
+pub(super) static CONTACT_EMAILS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT {} FROM contact_addresses oa CROSS JOIN emails e ON e.from_address_id = oa.id
+         JOIN threads t ON t.id = e.thread_id
+         WHERE oa.contact_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM emails n
+                           WHERE n.thread_id = e.thread_id AND {}
+                             AND (n.received_at, n.id) > (e.received_at, e.id))
+           AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
+         ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
+        summary_columns(THREAD_SUBJECT, "e.received_at"),
+        theirs("n", "?1"),
+    )
+});
+
 fn sender_row(row: &Row) -> rusqlite::Result<Sender> {
     let first_seen: Option<String> = row.get("first_seen_at")?;
     Ok(Sender {
@@ -111,31 +138,19 @@ impl Store {
     /// How many contacts a group holds (`Contact::status`), as its drawer counts them: those
     /// `contacts` lists, with an address, but me (in Approved, not someone approved).
     pub fn contacts_in(&self, group: ContactStatus) -> Result<usize> {
-        let sql = match group {
-            ContactStatus::Known => {
-                "SELECT count(*) FROM contacts c
-                 WHERE c.approved AND NOT c.blocked AND NOT c.me
-                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
-            }
-            ContactStatus::New => {
-                "SELECT count(*) FROM contacts c
-                 WHERE NOT c.approved AND NOT c.blocked AND NOT c.spam
-                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
-            }
-            ContactStatus::Spammer => {
-                "SELECT count(*) FROM contacts c
-                 WHERE NOT c.approved AND NOT c.blocked AND c.spam
-                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
-            }
-            ContactStatus::Blocked => {
-                "SELECT count(*) FROM contacts c
-                 WHERE c.blocked
-                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
-            }
+        let theirs = match group {
+            ContactStatus::Known => "c.approved AND NOT c.blocked AND NOT c.me",
+            ContactStatus::New => "NOT c.approved AND NOT c.blocked AND NOT c.spam",
+            ContactStatus::Spammer => "NOT c.approved AND NOT c.blocked AND c.spam",
+            ContactStatus::Blocked => "c.blocked",
         };
         let count: i64 = self
             .connection
-            .prepare_cached(sql)?
+            .prepare_cached(&format!(
+                "SELECT count(*) FROM contacts c
+                 WHERE {theirs}
+                   AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
+            ))?
             .query_row([], |row| row.get(0))?;
         Ok(count as usize)
     }
@@ -174,21 +189,7 @@ impl Store {
         after: Option<&EmailSummary>,
         limit: usize,
     ) -> Result<Vec<EmailSummary>> {
-        static SQL: LazyLock<String> = LazyLock::new(|| {
-            format!(
-                "SELECT {} FROM emails e JOIN threads t ON t.id = e.thread_id
-                 WHERE {}
-                   AND NOT EXISTS (SELECT 1 FROM emails n
-                                   WHERE n.thread_id = e.thread_id AND {}
-                                     AND (n.received_at, n.id) > (e.received_at, e.id))
-                   AND (?2 IS NULL OR (e.received_at, e.id) < (?2, ?3))
-                 ORDER BY e.received_at DESC, e.id DESC LIMIT ?4",
-                summary_columns(THREAD_SUBJECT, "e.received_at"),
-                theirs("e", "?1"),
-                theirs("n", "?1"),
-            )
-        });
-        let mut statement = self.connection.prepare_cached(&SQL)?;
+        let mut statement = self.connection.prepare_cached(&CONTACT_EMAILS)?;
         let rows = statement.query_map(
             params![
                 id,

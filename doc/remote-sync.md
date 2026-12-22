@@ -45,7 +45,7 @@ The theme and the window's place belong to the Mac and stay there.
 - **Read before the mail** on a first sync, tombstones first, so a blocked sender's mail is filed as theirs when it comes in.
 - **A record changes the contact, not mail.** The Mac that made the change moved the mail already.
 - **Triggers** mark a record changed in the transaction that changed it. The sync writes its current state, and nothing if the fields come out the same.
-- **Unknown data is kept.** The server's JSON is stored, so the Trash's dates for threads not here yet go on being written.
+- **Unknown data is kept.** The server's JSON is stored, so the Trash's dates for threads not here yet go on being written. A date is forgotten once its mail leaves the Trash.
 - **A restore** writes the restored state as the next revisions, and a contact made since as a tombstone (`reconcile_records`).
 
 ## Keywords for where a thread was
