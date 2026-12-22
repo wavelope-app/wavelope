@@ -13,6 +13,7 @@ use super::{
     SelectLineStart, SelectRight, SelectUp, SelectWordLeft, SelectWordRight, TextField,
     TextFieldEvent, Up, WordLeft, WordRight,
 };
+use crate::rich::Paragraph;
 
 impl TextField {
     pub(super) fn cursor_offset(&self) -> usize {
@@ -401,6 +402,16 @@ pub(super) fn paragraph_end(text: &str, offset: usize) -> usize {
     text[offset..]
         .find('\n')
         .map_or(text.len(), |index| offset + index)
+}
+
+/// Which paragraph `offset` is in, counted from 0.
+pub(super) fn paragraph_at(text: &str, offset: usize) -> usize {
+    text[..offset].matches('\n').count()
+}
+
+/// Makes `paragraphs` as many as `text` has lines: any that were missing are plain.
+pub(super) fn one_for_each_line(paragraphs: &mut Vec<Paragraph>, text: &str) {
+    paragraphs.resize(text.split('\n').count(), Paragraph::default());
 }
 
 /// Where ⌃A goes: the start of the paragraph, or of the previous one when already at a start.

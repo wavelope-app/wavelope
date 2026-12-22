@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use gpui::{Context, Window};
 
+use super::movement::{one_for_each_line, paragraph_at};
 use super::{
     Indent, Outdent, TextField, TextFieldEvent, ToggleBold, ToggleCode, ToggleItalic,
     ToggleStrikethrough,
@@ -29,7 +30,7 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let line = self.content[..offset].split('\n').count() - 1;
+        let line = paragraph_at(&self.content, offset);
         let Some(paragraph) = self.paragraphs.get(line).cloned() else {
             return false;
         };
@@ -55,12 +56,8 @@ impl TextField {
         change: impl FnMut(&mut Paragraph),
     ) {
         self.start_undo_step();
-        let count = self.content.split('\n').count();
-        self.paragraphs.resize(count, Paragraph::default());
-        let end = lines.end.min(count);
-        self.paragraphs[lines.start.min(end)..end]
-            .iter_mut()
-            .for_each(change);
+        one_for_each_line(&mut self.paragraphs, &self.content);
+        self.paragraphs[lines].iter_mut().for_each(change);
         self.revision += 1;
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(TextFieldEvent::Changed);
@@ -69,8 +66,18 @@ impl TextField {
 
     /// The paragraphs the selection is in.
     fn selected_lines(&self) -> Range<usize> {
-        let line = |offset: usize| self.content[..offset].split('\n').count() - 1;
-        line(self.selected_range.start)..line(self.selected_range.end) + 1
+        let selected = &self.selected_range;
+        paragraph_at(&self.content, selected.start)..paragraph_at(&self.content, selected.end) + 1
+    }
+
+    /// Whether all the paragraphs `lines` are as `matches` says.
+    fn all_paragraphs(
+        &mut self,
+        lines: &Range<usize>,
+        matches: impl Fn(&Paragraph) -> bool,
+    ) -> bool {
+        one_for_each_line(&mut self.paragraphs, &self.content);
+        self.paragraphs[lines.clone()].iter().all(matches)
     }
 
     /// ⌘B, ⌘I, ⌘⇧X, ⌘E: the selection (or what's typed next) bold, italic, struck through or
@@ -176,7 +183,7 @@ impl TextField {
             })
         };
         let lines = self.selected_lines();
-        let paragraphs = &rich.paragraphs[lines.start..lines.end.min(rich.paragraphs.len())];
+        let paragraphs = &rich.paragraphs[lines];
         let all = |kind: &dyn Fn(&Kind) -> bool| {
             !paragraphs.is_empty() && paragraphs.iter().all(|paragraph| kind(&paragraph.kind))
         };
@@ -202,11 +209,7 @@ impl TextField {
     /// (a level, for a quote in a quote).
     fn toggle_quote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lines = self.selected_lines();
-        let count = self.content.split('\n').count();
-        self.paragraphs.resize(count, Paragraph::default());
-        let all = self.paragraphs[lines.start..lines.end.min(count)]
-            .iter()
-            .all(|paragraph| paragraph.quote > 0);
+        let all = self.all_paragraphs(&lines, |paragraph| paragraph.quote > 0);
         self.change_paragraphs(lines, window, cx, |paragraph| {
             paragraph.quote = if all {
                 paragraph.quote - 1
@@ -251,11 +254,7 @@ impl TextField {
             (Kind::Item { numbered: a, .. }, Kind::Item { numbered: b, .. }) => a == b,
             (kind, target) => kind == target,
         };
-        let count = self.content.split('\n').count();
-        self.paragraphs.resize(count, Paragraph::default());
-        let all = self.paragraphs[lines.start..lines.end.min(count)]
-            .iter()
-            .all(|paragraph| same(&paragraph.kind));
+        let all = self.all_paragraphs(&lines, |paragraph| same(&paragraph.kind));
         self.change_paragraphs(lines, window, cx, |paragraph| {
             paragraph.kind = match (&paragraph.kind, &target) {
                 _ if all => Kind::Text,

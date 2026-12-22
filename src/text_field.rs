@@ -38,6 +38,7 @@ use element::TextFieldElement;
 use layout::FieldLayout;
 use links::{LinkPopup, LinkTip};
 use menu::ContextMenu;
+use movement::{one_for_each_line, paragraph_end, paragraph_start};
 use pictures::PictureState;
 use words::SpellKey;
 
@@ -562,8 +563,7 @@ impl TextField {
             paragraphs: self.paragraphs.clone(),
             spans: self.spans.clone(),
         };
-        let lines = rich.text.split('\n').count();
-        rich.paragraphs.resize(lines, Paragraph::default());
+        one_for_each_line(&mut rich.paragraphs, &rich.text);
         rich
     }
 
@@ -571,8 +571,7 @@ impl TextField {
     pub fn set_rich(&mut self, rich: &Rich, cursor: usize, cx: &mut Context<Self>) {
         self.set_text(&rich.text, cursor, cx);
         self.paragraphs = rich.paragraphs.clone();
-        self.paragraphs
-            .resize(rich.text.split('\n').count(), Paragraph::default());
+        one_for_each_line(&mut self.paragraphs, &rich.text);
         self.spans = rich.spans.clone();
     }
 
@@ -583,8 +582,7 @@ impl TextField {
             paragraphs: std::mem::take(&mut self.paragraphs),
             spans: std::mem::take(&mut self.spans),
         };
-        let lines = rich.text.split('\n').count();
-        rich.paragraphs.resize(lines, Paragraph::default());
+        one_for_each_line(&mut rich.paragraphs, &rich.text);
         let result = change(&mut rich);
         self.content = rich.text;
         self.paragraphs = rich.paragraphs;
@@ -725,10 +723,8 @@ impl TextField {
                 self.select_to(word.end, window, cx);
             }
             3 => {
-                let start = self.content[..offset].rfind('\n').map_or(0, |i| i + 1);
-                let end = self.content[offset..]
-                    .find('\n')
-                    .map_or(self.content.len(), |i| offset + i);
+                let start = paragraph_start(&self.content, offset);
+                let end = paragraph_end(&self.content, offset);
                 self.move_to(start, window, cx);
                 self.select_to(end, window, cx);
             }

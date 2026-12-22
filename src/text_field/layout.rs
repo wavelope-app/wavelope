@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use super::TextField;
+use super::movement::paragraph_at;
 use super::pictures::{self, Shown};
 use crate::rich::{self, Kind, Paragraph, Span};
 use crate::theme::{self, theme};
@@ -19,7 +20,8 @@ use crate::theme::{self, theme};
 /// The shaped text from the last paint, one entry per hard line ("\n"-separated).
 pub(super) struct FieldLayout {
     pub(super) lines: Vec<HardLine>,
-    /// Window position of the text's top-left corner (shifted left when a single-line field scrolls).
+    /// Window position of the text's top-left corner (shifted left when a single-line field
+    /// scrolls).
     pub(super) text_origin: Point<Pixels>,
     pub(super) total_height: Pixels,
     /// The images drawn among text, in the room the text makes for them.
@@ -479,7 +481,7 @@ fn shaped_text(
             Shown::Chip => continue,
             Shown::Hidden => pictures::nothing(range.len()),
             Shown::Drawn { size, .. } => {
-                let line = field.content[..range.start].matches('\n').count();
+                let line = paragraph_at(&field.content, range.start);
                 let paragraph = field.paragraphs.get(line).unwrap_or(&plain);
                 let font_size = font_size_of(paragraph, base);
                 let letter = match letter_widths.iter().find(|(of, _)| *of == font_size) {

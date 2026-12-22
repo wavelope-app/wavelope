@@ -21,20 +21,8 @@ use crate::rich;
 use crate::theme::{self, theme};
 
 impl TextField {
-    /// The link at `offset` (touching it counts), if there's one.
-    pub(super) fn link_around(&self, offset: usize) -> Option<Range<usize>> {
-        self.spans
-            .iter()
-            .find(|span| {
-                matches!(span.style, rich::Style::Link(_))
-                    && span.range.start <= offset
-                    && offset <= span.range.end
-            })
-            .map(|span| span.range.clone())
-    }
-
     /// The link `offset` is in or at either end of: its words and URL.
-    fn link_span_around(&self, offset: usize) -> Option<(Range<usize>, String)> {
+    pub(super) fn link_around(&self, offset: usize) -> Option<(Range<usize>, String)> {
         self.spans.iter().find_map(|span| match &span.style {
             rich::Style::Link(url) if span.range.start <= offset && offset <= span.range.end => {
                 Some((span.range.clone(), url.clone()))
@@ -73,7 +61,7 @@ impl TextField {
         }
         let selected = self.selected_range.clone();
         let (range, url) = if selected.is_empty() {
-            match self.link_span_around(selected.start) {
+            match self.link_around(selected.start) {
                 Some((range, url)) => (range, Some(url)),
                 None => return,
             }
@@ -158,7 +146,7 @@ impl TextField {
         // Not if that's what all of the words link to already. One link's URL isn't all of them:
         // a selection can go past it, or over another.
         let linked = url.as_ref().is_some_and(|url| {
-            (self.link_span_around(range.start))
+            (self.link_around(range.start))
                 .is_some_and(|(link, to)| to == *url && link.end >= range.end)
         });
         if !linked && (url.is_some() || was_link) {
@@ -229,7 +217,7 @@ impl TextField {
             return;
         }
         let link = (self.selected_range.is_empty())
-            .then(|| self.link_span_around(self.cursor_offset()))
+            .then(|| self.link_around(self.cursor_offset()))
             .flatten();
         let Some((range, url)) = link else {
             return self.close_link_popup(window, cx);

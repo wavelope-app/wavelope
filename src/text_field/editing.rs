@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use gpui::{App, ClipboardEntry, ClipboardItem, Context, Window};
 
-use super::movement::{paragraph_end, paragraph_start};
+use super::movement::{paragraph_at, paragraph_end, paragraph_start};
 use super::{
     Backspace, Copy, Cut, Delete, DeleteToLineStart, DeleteToParagraphEnd, DeleteToParagraphStart,
     DeleteWordLeft, Newline, Paste, Redo, TextField, Undo,
@@ -65,7 +65,7 @@ impl TextField {
     /// a numbered one's, `> ` a quote, as Notes and Pages do. ⌘Z puts the characters back.
     fn autoformat(&mut self, cursor: usize, window: &mut Window, cx: &mut Context<Self>) {
         let start = paragraph_start(&self.content, cursor);
-        let line = self.content[..cursor].split('\n').count() - 1;
+        let line = paragraph_at(&self.content, cursor);
         let Some(paragraph) = self.paragraphs.get(line).cloned() else {
             return;
         };
