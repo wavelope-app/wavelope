@@ -65,6 +65,7 @@ use gpui::{
 };
 
 use crate::LogErr;
+use crate::address::{self, Address};
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
 use crate::debug_log;
@@ -562,7 +563,7 @@ impl Texts {
         // Nothing in it shows as text (a picture, say): its original has it, and with no button
         // for it, the note says its key.
         let (body, muted, fold) = if body.has_text() || !email.has_html || !forwards.is_empty() {
-            let muted = signature(&body);
+            let muted = signature(&body, &sender_names(&email.from, cx.global::<Store>()));
             (body, muted, fold)
         } else {
             let note =
@@ -606,7 +607,10 @@ impl Texts {
         }
         for (text, mut forward) in self.forwards.iter_mut().zip(forwards) {
             let body = some_paragraph(std::mem::take(&mut forward.body));
-            let muted = signature(&body);
+            let names = (address::parse_list(&forward.from).into_iter().next())
+                .map(|from| sender_names(&from, cx.global::<Store>()))
+                .unwrap_or_default();
+            let muted = signature(&body, &names);
             let drawn = match self.images_load {
                 true => pictures(&body, email, text.body.downgrade(), &self.failed, cx),
                 false => HashMap::new(),
@@ -864,12 +868,26 @@ fn log_unsent(email: &Email, before: Option<&Option<Unsent>>) {
     }
 }
 
-/// A message's signature, muted: from its `-- ` line to the end.
-fn signature(rich: &Rich) -> Vec<Range<usize>> {
-    rich.lines()
+/// A message's signature, muted: from its `-- ` line to the end, and the line that signs it off
+/// with its sender's name (`Rich::sign_off`; `names`, theirs: `sender_names`).
+fn signature(rich: &Rich, names: &[String]) -> Vec<Range<usize>> {
+    let sign_off = (rich.sign_off(names)).and_then(|index| rich.lines().nth(index));
+    let signature = (rich.lines())
         .find(|line| matches!(rich.text[line.clone()].trim_end(), "--"))
-        .map(|line| std::iter::once(line.start..rich.text.len()).collect())
-        .unwrap_or_default()
+        .map(|line| line.start..rich.text.len());
+    sign_off.into_iter().chain(signature).collect()
+}
+
+/// The names `from` may sign a message with (`Rich::sign_off`): the From's, and their contact's.
+fn sender_names(from: &Address, store: &Store) -> Vec<String> {
+    let contact = (store.sender(&from.email))
+        .log_err("read a sender's name")
+        .flatten()
+        .map(|sender| sender.name);
+    std::iter::once(from.name.clone())
+        .chain(contact)
+        .filter(|name| !name.trim().is_empty())
+        .collect()
 }
 
 impl EmailView {
@@ -3149,13 +3167,25 @@ mod tests {
 
     #[test]
     fn a_body_mutes_its_signature() {
-        let body = rich::from_text("Hi,\n\nYes.\n> Can you?\n\n-- \nMe\n\n", Default::default());
-        let muted: Vec<&str> = signature(&body)
-            .iter()
-            .map(|range| &body.text[range.clone()])
-            .collect();
-        assert_eq!(muted, ["-- \nMe"]);
-        assert!(signature(&rich::from_text("No -- signature", Default::default())).is_empty());
+        let muted = |text: &str, names: &[&str]| {
+            let body = rich::from_text(text, Default::default());
+            let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            (signature(&body, &names).iter())
+                .map(|range| body.text[range.clone()].to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            muted("Hi,\n\nYes.\n> Can you?\n\n-- \nMe\n\n", &[]),
+            ["-- \nMe"]
+        );
+        assert!(muted("No -- signature", &[]).is_empty());
+        // The line that signs it off with the sender's name, and the signature under it.
+        let signed = "Hi,\n\nYes.\n—Tom\n\n-- \nTom Baker\nAcme";
+        assert_eq!(
+            muted(signed, &["Tom Baker"]),
+            ["—Tom", "-- \nTom Baker\nAcme"]
+        );
+        assert_eq!(muted(signed, &["Jana"]), ["-- \nTom Baker\nAcme"]);
     }
 
     #[test]
@@ -3209,6 +3239,22 @@ mod tests {
         assert_eq!(current_after_half_page(&messages, 2, page(0.), half), 1);
         // Not laid out: as it is.
         assert_eq!(current_after_half_page(&[], 0, page(0.), half), 0);
+    }
+
+    #[test]
+    fn a_sender_signs_off_with_the_froms_name_or_their_contacts() {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        let names = |name: &str, email: &str| sender_names(&Address::new(name, email), &store);
+        // A From with no name: their contact's.
+        assert_eq!(names("", "sarah@millerlabs.io"), ["Sarah Miller"]);
+        assert_eq!(
+            names("S. M.", "sarah@millerlabs.io"),
+            ["S. M.", "Sarah Miller"]
+        );
+        // No contact: the From's alone, or none.
+        assert_eq!(names("Pat Doe", "pat@example.com"), ["Pat Doe"]);
+        assert!(names(" ", "pat@example.com").is_empty());
     }
 
     #[test]

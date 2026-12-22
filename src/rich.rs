@@ -579,6 +579,38 @@ impl Rich {
         Some(shown)
     }
 
+    /// The line that signs it off with its sender's name: the last of what's written, before a
+    /// `-- ` signature and the quote at the end (`end_quote`), blank lines aside, with text above
+    /// it. Their first name, the whole of it, or its first and last words, maybe after a dash
+    /// ("—Tom", "- Tom Baker"), case and diacritics aside (`sign_offs`). `names`: theirs
+    /// (as the From has it, as their contact does). None when it isn't one.
+    pub fn sign_off(&self, names: &[impl AsRef<str>]) -> Option<usize> {
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        if lines.len() != self.paragraphs.len() {
+            return None;
+        }
+        let line = |index: usize| &self.text[lines[index].clone()];
+        let signature = (0..lines.len())
+            .find(|&index| line(index).trim_end() == "--" && self.paragraphs[index].quote == 0);
+        let quote = self.end_quote().map(|quote| quote.start);
+        let end = signature.into_iter().chain(quote).min();
+        let last = (0..end.unwrap_or(lines.len()))
+            .rev()
+            .find(|&index| !is_blank_line(line(index)))?;
+        let text_above = (0..last).any(|index| !is_blank_line(line(index)));
+        let paragraph = &self.paragraphs[last];
+        let signed = line(last)
+            .trim()
+            .trim_start_matches(['-', '‐', '–', '—', '―', '~'])
+            .split_whitespace()
+            .map(crate::contacts::fold)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let theirs = !signed.is_empty()
+            && (names.iter()).any(|name| sign_offs(name.as_ref()).contains(&signed));
+        (text_above && paragraph.quote == 0 && paragraph.kind.is_text() && theirs).then_some(last)
+    }
+
     /// `other` after this, from a new paragraph.
     pub fn append(&mut self, other: &Rich) {
         let offset = self.text.len() + 1;
@@ -1174,6 +1206,28 @@ fn is_blank_line(line: &str) -> bool {
         .all(|c| c.is_whitespace() || c == 'ᐧ' || c == IMAGE)
 }
 
+/// What someone named `name` may sign off with (`Rich::sign_off`), folded (`contacts::fold`):
+/// the whole name, its first word, and its first and last words. Written last name first
+/// ("Baker, Tom"), as if it were the other way round; after a comma otherwise ("Tom
+/// Baker, PhD"), without what follows it. None for an address (a From with no name but it).
+fn sign_offs(name: &str) -> Vec<String> {
+    if name.contains('@') {
+        return Vec::new();
+    }
+    let name = match name.split_once(',') {
+        Some((last, first)) if !last.trim().contains(char::is_whitespace) => {
+            format!("{first} {last}")
+        }
+        Some((name, _)) => name.to_string(),
+        None => name.to_string(),
+    };
+    let words: Vec<String> = name.split_whitespace().map(crate::contacts::fold).collect();
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return Vec::new();
+    };
+    vec![words.join(" "), first.clone(), format!("{first} {last}")]
+}
+
 /// The content id an inline image's source names (`cid:…`), one of its message's attachments.
 pub fn content_id(source: &str) -> Option<&str> {
     let (scheme, content_id) = source.split_once(':')?;
@@ -1612,6 +1666,81 @@ mod tests {
         // All of it deleted but the quote: no line is added before it.
         let (empty, _) = quote.split_reply_quote().unwrap();
         assert_eq!(empty.with_quote(&quote), quote);
+    }
+
+    #[test]
+    fn a_message_signed_off_with_its_senders_name_says_on_which_line() {
+        // The line that signs it off, as text, or none.
+        let signed = |text: &str, names: &[&str]| {
+            let rich = from_text(text, TextFormat::default());
+            let lines: Vec<_> = rich.lines().collect();
+            (rich.sign_off(names)).map(|index| rich.text[lines[index].clone()].to_string())
+        };
+        let tom = &["Tom Baker"];
+        // Their first name, or all of it, alone on the last line, maybe after a dash.
+        assert_eq!(signed("Thanks!\n—Tom", tom).as_deref(), Some("—Tom"));
+        assert_eq!(
+            signed("Thanks!\n\n– Tom Baker\n\n", tom).as_deref(),
+            Some("– Tom Baker")
+        );
+        assert_eq!(signed("Thanks!\n-tom", tom).as_deref(), Some("-tom"));
+        assert_eq!(signed("Thanks!\n~ Tom", tom).as_deref(), Some("~ Tom"));
+        assert_eq!(
+            signed("Thanks!\nTOM  BAKER", tom).as_deref(),
+            Some("TOM  BAKER")
+        );
+        assert_eq!(signed("Sure.\n\nTom", tom).as_deref(), Some("Tom"));
+        // Their first and last names, without the middle one; diacritics aside.
+        let middle = &["Tom J. Baker"];
+        assert_eq!(
+            signed("Sure.\nTom Baker", middle).as_deref(),
+            Some("Tom Baker")
+        );
+        let jana = &["Jana Nováková"];
+        assert_eq!(
+            signed("Áno.\nJana Novakova", jana).as_deref(),
+            Some("Jana Novakova")
+        );
+        // Any of the names they go by: the From's, their contact's.
+        assert_eq!(
+            signed("Sure.\nTommy", &["Tom", "Tommy"]).as_deref(),
+            Some("Tommy")
+        );
+        // Written last name first, or with what follows a comma.
+        assert_eq!(
+            signed("Sure.\nTom", &["Baker, Tom"]).as_deref(),
+            Some("Tom")
+        );
+        assert_eq!(
+            signed("Sure.\nTom Baker", &["Baker, Tom"]).as_deref(),
+            Some("Tom Baker")
+        );
+        assert_eq!(
+            signed("Sure.\nTom", &["Tom Baker, PhD"]).as_deref(),
+            Some("Tom")
+        );
+        // Before a signature, and before the quote at the end, shown or not.
+        let above = "Sure.\nTom\n\n-- \nTom Baker\nAcme";
+        assert_eq!(signed(above, tom).as_deref(), Some("Tom"));
+        let reply = "Sure.\n—Tom\n\nOn Friday, Jana wrote:\n> Lunch?\n>\n> Jana\n";
+        assert_eq!(signed(reply, tom).as_deref(), Some("—Tom"));
+        let shown = from_text(reply, TextFormat::default())
+            .without_end_quote()
+            .unwrap();
+        assert_eq!(shown.sign_off(tom), Some(1));
+        // Not someone else's name, nor a name in a sentence, nor one with nothing above it, nor
+        // one quoted, nor an address, nor what's above the last line.
+        assert_eq!(signed("Thanks!\n—Jana", tom), None);
+        assert_eq!(signed("Thanks!\nTomas", tom), None);
+        assert_eq!(signed("Thanks, Tom", tom), None);
+        assert_eq!(signed("Thanks!\nTom.", tom), None);
+        assert_eq!(signed("Tom", tom), None);
+        assert_eq!(signed("\n\n—Tom\n", tom), None);
+        assert_eq!(signed("Sure.\n> Tom", tom), None);
+        assert_eq!(signed("Sure.\ntom@example.com", &["tom@example.com"]), None);
+        assert_eq!(signed("Tom\nSure.", tom), None);
+        assert_eq!(signed("Thanks!\n—Tom", &[]), None);
+        assert_eq!(signed("Thanks!\n—", &[""]), None);
     }
 
     #[test]
