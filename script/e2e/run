@@ -1543,8 +1543,8 @@ scenario_window() {
   check "the message still in the inbox" equals "$(mailbox_of "$build")" inbox
   log_mark
   key $KEY_Z cmd
-  check "⌘Z, the question gone, undoes m" \
-    wait_for 3 log_since_matching "undid Marked as (read|unread) of email $build in thread $build_thread\$"
+  sleep 0.5
+  check "⌘Z, the question gone, undoes nothing: that's the main window's" not_logged_since "undid"
   log_mark
   key $KEY_W cmd
   check "⌘W closes the window" wait_for 3 log_since "closed the window of email $build"

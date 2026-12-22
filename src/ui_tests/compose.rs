@@ -87,6 +87,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let left = ui.log_since("showed tab inbox");
     ui.check("switching tabs waits for the save too", !left)?;
     ui.key("cmd-shift-backspace");
+    ui.key("enter");
+    let went = ui.log_since("went ahead with discarding");
+    ui.check("⇧⌘⌫ asks; Return goes ahead", went)?;
     let left = ui.log_since("showed list");
     ui.check("discard waits for a successful save", !left)?;
     db.execute_batch("DROP TRIGGER reject_draft; DROP TRIGGER reject_edit;")
@@ -331,10 +334,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.key("backspace");
     ui.wait(ms(350));
+    let asked = ui.log_since(&format!("asked about discarding draft {draft}"));
+    ui.check("⌫ asks first", asked)?;
+    ui.shot("discard-in-drafts");
+    ui.key("enter");
+    ui.wait(ms(350));
     let deleted = ui.log_since(&format!("deleted draft {draft} for good"));
-    ui.check("⌫ deletes it for good, without asking", deleted)?;
-    let asked = ui.log_since("asked about");
-    ui.check("no question", !asked)?;
+    ui.check("Return deletes it for good", deleted)?;
     let gone = ui.sql(&format!("select count(*) from emails where id = {draft}"));
     ui.equals("gone from the database", gone.as_str(), "0")?;
     let now = ui.sql(&format!(
@@ -445,7 +451,32 @@ pub fn run(ui: &mut Ui) -> Checked {
     let discarded: i64 = saved.parse().unwrap();
     ui.key_logs(
         "cmd-shift-backspace",
-        "⇧⌘⌫ discards it",
+        "⇧⌘⌫ asks first",
+        &format!("asked about discarding draft {discarded}"),
+    )?;
+    ui.wait(ms(400));
+    let pointed = ui.log_since("question points at the discard button");
+    ui.check("in a bubble over the bin", pointed)?;
+    ui.shot("discard-question");
+    ui.key_logs(
+        "escape",
+        "Escape: no",
+        &format!("cancelled discarding draft {discarded}"),
+    )?;
+    ui.type_text("!");
+    ui.advance(ms(2000));
+    let text = ui.sql(&format!(
+        "select body like '%!%' from emails where id = {discarded}"
+    ));
+    ui.equals("the keyboard's back in the text", text.as_str(), "1")?;
+    let bin = ui.at("band discard").expect("the bin");
+    ui.log_mark();
+    ui.click(bin);
+    let asked = ui.log_since(&format!("asked about discarding draft {discarded}"));
+    ui.check("a click on the bin asks too", asked)?;
+    ui.key_logs(
+        "enter",
+        "Return discards it",
         &format!("discarded draft {discarded}"),
     )?;
     let back = ui.log_since("showed list");

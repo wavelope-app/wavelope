@@ -42,6 +42,8 @@ use archiver::{Archiver, LeftOver};
 pub const RECOVERY_DAYS: i64 = 30;
 /// How far behind the oldest moment kept a generation's base may get before it's rolled forward.
 const ROLL_DAYS: i64 = 7;
+/// How long what's deleted for good can still be in the archive, at most.
+pub const KEPT_DAYS: i64 = RECOVERY_DAYS + ROLL_DAYS;
 
 /// What time it is, for the archive: the Mac's clock, or a test's.
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;

@@ -521,6 +521,65 @@ pub fn delete_thread<T: Asks>(
     ask(this, question, what, about, window, cx, yes);
 }
 
+/// What brings a draft back once it's discarded (`Words::discard_draft`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back {
+    /// ⌘Z.
+    Undo,
+    /// ⌘Z, but not here: a message's own window undoes only what's typed in it.
+    UndoInMainWindow,
+    /// It's gone already: there's no draft to bring back.
+    Nothing,
+}
+
+/// What a question about deleting mail for good says of it: ⌘Z doesn't bring it back, and the
+/// recovery archive (`recovery.rs`) has it a while still.
+fn for_good() -> String {
+    format!(
+        "It can't be undone. A recovery copy stays on this Mac for up to {} days.",
+        crate::recovery::KEPT_DAYS
+    )
+}
+
+/// Asks `question` over the page of whatever window this is (the main one, or a message's own),
+/// for a view in it that doesn't ask itself; yes calls `yes`.
+pub fn ask_in_window(
+    question: Words,
+    what: String,
+    about: Vec<About>,
+    window: &mut Window,
+    cx: &mut App,
+    yes: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    if let Some(Some(root)) = window.root::<crate::root::Root>() {
+        root.update(cx, |root, cx| {
+            ask(
+                root,
+                question,
+                what,
+                about,
+                window,
+                cx,
+                move |_, window, cx| yes(window, cx),
+            )
+        });
+    } else if let Some(Some(message)) = window.root::<crate::email_window::EmailWindow>() {
+        message.update(cx, |message, cx| {
+            ask(
+                message,
+                question,
+                what,
+                about,
+                window,
+                cx,
+                move |_, window, cx| yes(window, cx),
+            )
+        });
+    } else {
+        log::error!("no window to ask in about {what}");
+    }
+}
+
 /// What's asked: the title, what it does, and the yes button; whether saying yes loses
 /// something (mail to Spam or Blocked, deleted for good, replaced): its button's red. Or what's
 /// said (`tell`), with OK alone.
@@ -594,9 +653,23 @@ impl Words {
                 ),
                 "Move to Trash",
             ),
+            Ask::Discard => return Words::discard_draft(Back::Undo),
         };
         let loses = ask.loses();
         Words::question(title, detail, yes, loses)
+    }
+
+    /// Whether to discard a draft, being written or in Drafts, and what would bring it `back`.
+    pub fn discard_draft(back: Back) -> Self {
+        let detail = match back {
+            Back::Undo => "It's deleted, not moved to the Trash. ⌘Z brings it back until you quit.",
+            Back::UndoInMainWindow => {
+                "It's deleted, not moved to the Trash. ⌘Z in the main window brings it back until \
+                 you quit."
+            }
+            Back::Nothing => "It was deleted elsewhere: what you've written since goes for good.",
+        };
+        Words::question("Discard this draft?", detail, "Discard", true)
     }
 
     /// About `count` messages marked at once (`MailList::targets`), some of which ask (an
@@ -639,6 +712,12 @@ impl Words {
                      {TRASH_DAYS} days."
                 ),
                 "Move to Trash",
+            ),
+            Ask::Discard => (
+                format!("Discard {count} drafts?"),
+                "They're deleted, not moved to the Trash. ⌘Z brings them back until you quit."
+                    .to_string(),
+                "Discard",
             ),
         };
         let loses = ask.loses();
@@ -716,7 +795,10 @@ impl Words {
         };
         Words::question(
             "Permanently delete all?",
-            format!("This permanently deletes {messages} in the Trash. It can't be undone."),
+            format!(
+                "This permanently deletes {messages} in the Trash. {}",
+                for_good()
+            ),
             "Delete all",
             true,
         )
@@ -740,7 +822,10 @@ impl Words {
         };
         Words::question(
             "Permanently delete all spam?",
-            format!("This permanently deletes {messages} in Spam.{kept} It can't be undone."),
+            format!(
+                "This permanently deletes {messages} in Spam.{kept} {}",
+                for_good()
+            ),
             "Delete all",
             true,
         )
@@ -782,7 +867,7 @@ impl Words {
         };
         Words::question(
             "Permanently delete this thread?",
-            format!("This permanently deletes {messages}. It can't be undone."),
+            format!("This permanently deletes {messages}. {}", for_good()),
             "Delete thread",
             true,
         )
@@ -830,11 +915,13 @@ mod tests {
         let detail = |count| Words::empty_trash(count).detail;
         assert_eq!(
             detail(1),
-            "This permanently deletes the message in the Trash. It can't be undone."
+            "This permanently deletes the message in the Trash. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         assert_eq!(
             detail(3),
-            "This permanently deletes all 3 messages in the Trash. It can't be undone."
+            "This permanently deletes all 3 messages in the Trash. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
     }
 
@@ -843,21 +930,25 @@ mod tests {
         let detail = |doomed, kept| Words::empty_spam(SpamCount { doomed, kept }).detail;
         assert_eq!(
             detail(1, 0),
-            "This permanently deletes the message in Spam. It can't be undone."
+            "This permanently deletes the message in Spam. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         assert_eq!(
             detail(4, 0),
-            "This permanently deletes all 4 messages in Spam. It can't be undone."
+            "This permanently deletes all 4 messages in Spam. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         assert_eq!(
             detail(1, 1),
             "This permanently deletes 1 message in Spam. The one that came in the last 30 \
-             seconds stays. It can't be undone."
+             seconds stays. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         assert_eq!(
             detail(4, 2),
             "This permanently deletes 4 messages in Spam. The 2 that came in the last 30 \
-             seconds stay. It can't be undone."
+             seconds stay. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
     }
 
@@ -866,11 +957,13 @@ mod tests {
         let detail = |count| Words::delete_thread(count).detail;
         assert_eq!(
             detail(1),
-            "This permanently deletes its message. It can't be undone."
+            "This permanently deletes its message. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         assert_eq!(
             detail(3),
-            "This permanently deletes all 3 of its messages. It can't be undone."
+            "This permanently deletes all 3 of its messages. It can't be undone. \
+             A recovery copy stays on this Mac for up to 37 days."
         );
         let words = Words::delete_thread(1);
         assert_eq!(words.title, "Permanently delete this thread?");

@@ -66,7 +66,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     let id = write(ui, "Discarded")?;
     delete_on_server(ui, id);
     ui.type_text(" and more");
-    ui.key_logs("cmd-shift-backspace", "⇧⌘⌫ discards it", "showed list")?;
+    ui.key_logs(
+        "cmd-shift-backspace",
+        "⇧⌘⌫ asks: what's written since is lost",
+        &format!("asked about discarding draft {id}"),
+    )?;
+    ui.wait(ms(400));
+    ui.shot("discard-lost");
+    ui.key_logs("enter", "Return discards it", "showed list")?;
     let kept = drafts(ui, "Discarded");
     ui.equals("and it stays deleted", kept, String::new())?;
 

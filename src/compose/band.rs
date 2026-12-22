@@ -22,6 +22,7 @@ use gpui::{
 };
 
 use super::ComposeView;
+use crate::confirm::{self, About};
 use crate::debug_log;
 use crate::email_view::SHEET_PADDING;
 use crate::layout;
@@ -420,7 +421,7 @@ impl ComposeView {
         ui::round_button("band discard", false, false, theme)
             .tooltip(ui::tooltip_with_key("Discard (⌘Z brings it back)", "⇧⌘⌫"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.discard(&super::DiscardDraft, window, cx)
+                this.ask_to_discard(&super::DiscardDraft, window, cx)
             }))
             .child(
                 svg()
@@ -431,6 +432,7 @@ impl ComposeView {
                     .group_hover("band discard", move |style| style.text_color(text)),
             )
             .child(layout::logged("band discard"))
+            .child(confirm::mark(About::Button("discard")))
             .into_any_element()
     }
 

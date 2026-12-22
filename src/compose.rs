@@ -53,9 +53,11 @@ mod files;
 use crate::LogErr;
 use crate::address::{self, Address};
 use crate::avatars;
+use crate::confirm::{self, About, Back, Words};
 use crate::contacts::{self, Suggestion};
 use crate::debug_log;
 use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
+use crate::email_window::EmailWindow;
 use crate::flight;
 use crate::format;
 use crate::input_source;
@@ -1728,9 +1730,44 @@ impl ComposeView {
         true
     }
 
+    /// ⇧⌘⌫, or the band's bin: discards the draft, asking first if anything's written.
+    fn ask_to_discard(&mut self, _: &DiscardDraft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finished {
+            return;
+        }
+        let draft = self.draft(cx);
+        let kept = self.still_draft(cx);
+        let loses = match self.draft_id {
+            // Deleted or sent elsewhere: only what's written since is lost.
+            Some(_) => kept || self.saved.as_ref() != Some(&draft),
+            None => self.touched && !self.is_empty(&draft),
+        };
+        if !loses {
+            return self.discard(window, cx);
+        }
+        let back = match window.root::<EmailWindow>().flatten() {
+            _ if self.draft_id.is_some() && !kept => Back::Nothing,
+            Some(_) => Back::UndoInMainWindow,
+            None => Back::Undo,
+        };
+        let what = match self.draft_id {
+            Some(id) => format!("discarding draft {id}"),
+            None => "discarding a draft".to_string(),
+        };
+        let this = cx.entity().downgrade();
+        // The window's root asks: not from within this view's own update.
+        window.defer(cx, move |window, cx| {
+            let words = Words::discard_draft(back);
+            let about = vec![About::Button("discard")];
+            confirm::ask_in_window(words, what, about, window, cx, move |window, cx| {
+                this.update(cx, |this, cx| this.discard(window, cx)).ok();
+            });
+        });
+    }
+
     /// Deletes the draft for good (`MailAction::Delete` on a draft: ⌘Z brings it back), with
     /// what's written since it was last saved.
-    fn discard(&mut self, _: &DiscardDraft, window: &mut Window, cx: &mut Context<Self>) {
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.finished {
             return;
         }
@@ -2327,7 +2364,7 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::next_field))
             .on_action(cx.listener(Self::previous_field))
             .on_action(cx.listener(Self::toggle_language))
-            .on_action(cx.listener(Self::discard))
+            .on_action(cx.listener(Self::ask_to_discard))
             .on_action(cx.listener(Self::previous_misspelling))
             .on_action(cx.listener(Self::toggle_quote))
             .on_action(

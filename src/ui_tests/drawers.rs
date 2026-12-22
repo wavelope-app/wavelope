@@ -130,7 +130,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Drafts empty says 0 (no check: that's Sort through's and Get back to's)");
     let draft = ui.selected().expect("a draft selected");
     ui.key_logs(
-        "backspace",
+        "backspace enter",
         "⌫ deletes the only draft",
         &format!("deleted draft {draft} for good"),
     )?;

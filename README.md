@@ -77,7 +77,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
-- `⌘Z` undoes the last action, on mail or contacts, one after another. Rows marked and moved together are undone together.
+- `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together.
 - **What asks first:** moving an approved sender's mail to Spam, blocking an approved sender, moving a sender into or out of the news, moving anything to the Trash, deleting for good, blocking or merging contacts, and replacing the mail with another account's. Return answers yes, Escape or a click elsewhere no. The answer is red when something is lost.
 
 ### Senders
@@ -102,7 +102,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - `s` takes a thread out of the Trash, and one of only mine goes back where it was. A reply sent into a thread there brings it back.
 - "Permanently delete all" empties it, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.
-- A draft never goes to the Trash. `⌫` in Drafts, or discarding while writing, deletes it at once, and `⌘Z` brings it back.
+- A draft never goes to the Trash. `⌫` in Drafts, or discarding while writing, asks and deletes it, and `⌘Z` brings it back. With nothing written, it doesn't ask.
 - "Permanently delete all spam" leaves what came to Spam in the last 30 seconds before the click, so nothing unseen goes. Mine in a thread there stays in Sent. With nothing older, it says so and deletes nothing.
 
 ### Contacts
@@ -301,7 +301,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text first) |
 | `o` / `⌘O`, ⌘-click | Open in a new window |
 | `r` / `⌘R`, `f` | Reply to everyone, forward |
-| `⌘Z` | Undo the last of these (not under a question) |
+| `⌘Z` | Undo the last of these, in the main window (not under a question) |
 
 ### Moving around
 

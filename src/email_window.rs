@@ -2,7 +2,8 @@
 //! news alongside the inbox. The same keys work in it (on the current message of its thread);
 //! archiving the message, deleting it, or anything else that moves it, closes the window.
 //! Escape closes it too. As in the main window, it's marked read once it's been open a while.
-//! A reply is written at the bottom of the thread, here; a forward in the main window.
+//! A reply is written at the bottom of the thread, here; a forward in the main window. ⌘Z undoes
+//! only what's typed here: what was done to mail, in any window, is the main window's to undo.
 
 use gpui::{
     App, AppContext, Context, Entity, Focusable, SharedString, Subscription, TitlebarOptions,
@@ -191,7 +192,6 @@ impl Asks for EmailWindow {
 impl Render for EmailWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
-        let can_undo = mail::mail(cx).read(cx).can_undo();
         self.wheel
             .on(div())
             .key_context("Mail EmailWindow")
@@ -215,13 +215,6 @@ impl Render for EmailWindow {
             .on_action(cx.listener(|this, _: &Forward, window, cx| {
                 this.write(ComposeKind::Forward(this.current(cx)), window, cx)
             }))
-            // As in the main window: not with a question open (Edit → Undo greyed out under it).
-            .when(can_undo && self.asking.is_none(), |this| {
-                this.on_action(cx.listener(|_, _: &text_field::Undo, _, cx| {
-                    let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
-                    result.log_err("undo");
-                }))
-            })
             .size_full()
             .flex()
             .flex_col()

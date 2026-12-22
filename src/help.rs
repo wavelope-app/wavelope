@@ -156,7 +156,7 @@ const SECTIONS: &[Section] = &[
             (&["⌃Q"], "Show or hide a reply's quote"),
             (
                 &["⇧⌘⌫"],
-                "Discard the draft (deleted for good; ⌘Z brings it back)",
+                "Discard the draft, asking first (⌘Z brings it back)",
             ),
             (&["Esc", "⌘W"], "Close, keeping the draft"),
         ],

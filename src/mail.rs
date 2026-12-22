@@ -256,7 +256,7 @@ pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App
 
 /// What an action asks before it's done: whether a sender's mail goes to News from now on (or
 /// to the inbox again, out of the news), an approved sender's message to spam, an approved sender
-/// blocked, a message's thread to the Trash.
+/// blocked, a message's thread to the Trash, a draft discarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     News,
@@ -264,6 +264,8 @@ pub enum Ask {
     Spam,
     Block,
     Trash,
+    /// A draft, deleted: it doesn't go to the Trash.
+    Discard,
 }
 
 impl Ask {
@@ -274,14 +276,14 @@ impl Ask {
             Ask::OutOfNews => MailAction::OutOfNews,
             Ask::Spam => MailAction::Spam,
             Ask::Block => MailAction::Block,
-            Ask::Trash => MailAction::Delete,
+            Ask::Trash | Ask::Discard => MailAction::Delete,
         }
     }
 
     /// Whether saying yes loses something (mail to Spam, Blocked or the Trash): its answer's red.
     /// Into the news or out of it, nothing is: the accent's blue.
     pub fn loses(self) -> bool {
-        matches!(self, Ask::Spam | Ask::Block | Ask::Trash)
+        matches!(self, Ask::Spam | Ask::Block | Ask::Trash | Ask::Discard)
     }
 
     /// What's logged as it's asked about `count` messages at once, marked (`perform_all`).
@@ -292,6 +294,7 @@ impl Ask {
             Ask::Spam => format!("moving {count} emails to spam"),
             Ask::Block => format!("blocking the senders of {count} emails"),
             Ask::Trash => format!("moving {count} emails to trash"),
+            Ask::Discard => format!("discarding {count} drafts"),
         }
     }
 
@@ -303,6 +306,7 @@ impl Ask {
             Ask::Spam => format!("moving email {id} to spam"),
             Ask::Block => format!("blocking sender {}", sender.email),
             Ask::Trash => format!("moving email {id} to trash"),
+            Ask::Discard => format!("discarding draft {id}"),
         }
     }
 }
@@ -310,9 +314,9 @@ impl Ask {
 /// What `action` on message `id` asks first, and about whom: moving the sender's mail to News
 /// (from now on), or out of it (`⇧N` on a news sender's newsletter in News's drawers), moving an
 /// approved sender's message to spam or blocking them (they were let in), and moving a thread to
-/// the Trash, mine too. `None` if it just does it (or does nothing): a new sender's spam, what's
-/// in Spam, News, Blocked or the Trash already, a draft (deleted, not put in the Trash), your own
-/// mail but to the Trash. An error is no leave to do it unasked: whoever asks does nothing.
+/// the Trash, mine too, or discarding a draft. `None` if it just does it (or does nothing): a new
+/// sender's spam, what's in Spam, News, Blocked or the Trash already, your own mail but to the
+/// Trash. An error is no leave to do it unasked: whoever asks does nothing.
 pub fn asks_first(
     store: &Store,
     action: MailAction,
@@ -322,8 +326,11 @@ pub fn asks_first(
         return Ok(None);
     };
     if action == MailAction::Delete {
-        let trashes = email.role != Role::Draft && email.thread_mailbox != Some(Mailbox::Trash);
-        return Ok(trashes.then_some((Ask::Trash, email.from)));
+        let ask = match email.role {
+            Role::Draft => Some(Ask::Discard),
+            _ => (email.thread_mailbox != Some(Mailbox::Trash)).then_some(Ask::Trash),
+        };
+        return Ok(ask.map(|ask| (ask, email.from)));
     }
     if email.is_outgoing() {
         return Ok(None);
@@ -349,15 +356,24 @@ pub fn asks_first(
     Ok(ask.map(|ask| (ask, email.from)))
 }
 
-/// What `action` on messages `ids` asks first: what the first of them that asks does.
+/// What `action` on messages `ids` asks first: what the first of them that asks does, drafts
+/// last (among mail for the Trash, they go along).
 pub fn any_asks_first(
     store: &Store,
     action: MailAction,
     ids: &[EmailId],
 ) -> Result<Option<(Ask, Address)>> {
-    (ids.iter())
-        .find_map(|&id| asks_first(store, action, id).transpose())
-        .transpose()
+    let mut discard = None;
+    for &id in ids {
+        match asks_first(store, action, id)? {
+            Some((Ask::Discard, sender)) => {
+                discard.get_or_insert((Ask::Discard, sender));
+            }
+            Some(asks) => return Ok(Some(asks)),
+            None => {}
+        }
+    }
+    Ok(discard)
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.
@@ -1579,13 +1595,18 @@ mod tests {
         assert_eq!(asks(MailAction::Spam, new), None);
         assert_eq!(asks(MailAction::Block, new), None);
         assert_eq!(asks(MailAction::News, new), Some(Ask::News));
-        // The Trash, anyone's, mine too; not a draft (deleted, not put there), nor what's there.
+        // The Trash, anyone's, mine too; not what's there. A draft is discarded.
         assert_eq!(asks(MailAction::Delete, approved), Some(Ask::Trash));
         assert_eq!(asks(MailAction::Delete, new), Some(Ask::Trash));
         let sent = first(&store, Mailbox::Sent, |_| true);
         assert_eq!(asks(MailAction::Delete, sent), Some(Ask::Trash));
         let draft = first(&store, Mailbox::Drafts, |_| true);
-        assert_eq!(asks(MailAction::Delete, draft), None);
+        assert_eq!(asks(MailAction::Delete, draft), Some(Ask::Discard));
+        // With mail for the Trash, drafts go along: it's the Trash that's asked about.
+        let both = any_asks_first(&store, MailAction::Delete, &[draft, sent]).unwrap();
+        assert_eq!(both.map(|(ask, _)| ask), Some(Ask::Trash));
+        let drafts = any_asks_first(&store, MailAction::Delete, &[draft]).unwrap();
+        assert_eq!(drafts.map(|(ask, _)| ask), Some(Ask::Discard));
         let (ask, sender) = asks_first(&store, MailAction::Delete, new)
             .unwrap()
             .unwrap();

@@ -11,7 +11,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
     let draft = ui.selected().expect("a draft");
     ui.key_logs(
-        "backspace",
+        "backspace enter",
         "Delete an unrelated draft",
         &format!("deleted draft {draft} for good"),
     )?;

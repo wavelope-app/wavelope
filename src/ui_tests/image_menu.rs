@@ -152,7 +152,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(400));
     ui.shot("her-picture");
     let shown = ui.at(place);
-    ui.equals("her message again, scrolled where it was", shown, Some(scrolled))?;
+    ui.equals(
+        "her message again, scrolled where it was",
+        shown,
+        Some(scrolled),
+    )?;
     ui.right_click(scrolled);
     let opened = ui.log_since("opened the menu of image cid:photo@hey.com");
     ui.check("the photo's there under the mouse", opened)?;
