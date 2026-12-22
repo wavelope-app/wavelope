@@ -1,7 +1,7 @@
 //! Merging contacts: on the index, contacts marked with `v` (or a count's), `m` merges them into
-//! the first, once asked (Escape at the question first): its name and its addresses first, the
-//! others' addresses its own after them, their mail with them, filed as its is. One alone has
-//! nothing to merge with.
+//! the one selected, the gold dot (else the first), once asked (Escape at the question first):
+//! its name and its addresses first, the others' addresses its own after them, their mail with
+//! them, filed as its is. One alone has nothing to merge with.
 
 use std::time::Duration;
 
@@ -41,7 +41,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let asked = ui.log_since("asked about merging");
     ui.check("nothing asked", !asked)?;
 
-    ui.step("Jana and Rust Digest marked, in two stretches; m asks first, and Escape leaves them");
+    ui.step(
+        "Jana and Rust Digest marked, in two stretches; m asks first, about merging into Rust Digest, the gold dot; Escape leaves them",
+    );
     ui.key_logs(
         "v",
         "v marks from Jana",
@@ -57,7 +59,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("v", "v again stops", "stopped marking")?;
     ui.wait(Duration::from_millis(300));
     ui.shot("marked");
+    ui.log_mark();
     ui.key_logs("m", "m asks first", "asked about merging 2 contacts")?;
+    let into = ui.log_since(&format!("asked to merge into contact {digest}"));
+    ui.check("into Rust Digest, with the gold dot on it", into)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("asked");
     ui.key_logs("escape", "Escape: no", "cancelled merging 2 contacts")?;
@@ -66,8 +71,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     let unmarked = ui.log_since("marked contacts: none");
     ui.check("both still marked", !unmarked)?;
 
-    ui.step("Return merges them into Jana, the first: Rust Digest's address hers, its mail too");
+    ui.step(
+        "k up to Jana, the gold dot on her: Return merges them into her, Rust Digest's address hers, its mail too",
+    );
+    ui.log_mark();
+    for _ in 0..20 {
+        if ui.log_since(&format!("selected contact {jana}")) {
+            break;
+        }
+        ui.key("k");
+    }
+    let there = ui.log_since(&format!("gold dot on contact {jana}"));
+    ui.check("k up to Jana", there)?;
+    ui.log_mark();
     ui.key("m");
+    let into = ui.log_since(&format!("asked to merge into contact {jana}"));
+    ui.check("m asks about merging into her", into)?;
     ui.key_logs(
         "enter",
         "Return merges them",
@@ -100,8 +119,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("one contact fewer in Approved (me among them)", listed)?;
     let unmarked = ui.log_since("marked contacts: none");
     ui.check("none marked any more", unmarked)?;
-    let selected = ui.log_since(&format!("selected contact {jana}"));
-    ui.check("Jana selected", selected)?;
+    let moved = ui.log_since("gold dot on contact") || ui.log_since("no gold dot");
+    ui.check("the gold dot stays on Jana", !moved)?;
     ui.wait(Duration::from_millis(300));
     ui.shot("merged");
     ui.key_logs(

@@ -481,8 +481,9 @@ impl Words {
         }
     }
 
-    /// Whether to merge `count` contacts (`m` on the index) into `into`, the first: `addresses`
-    /// of theirs go after its own.
+    /// Whether to merge `count` contacts (`m` on the index) into `into`, the gold dot's (or me,
+    /// or the first: `ContactList::merge`, `Root::ask_merge_contacts`): `addresses` of theirs go
+    /// after its own.
     pub fn merge_contacts(into: &Contact, count: usize, addresses: usize) -> Self {
         let name = into.shown_name();
         let theirs = match addresses {
