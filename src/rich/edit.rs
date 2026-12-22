@@ -189,6 +189,46 @@ impl Rich {
         self.normalize();
     }
 
+    /// Links `range` to `url` (⌘K's popup, `TextField::open_link_popup`), over any link there:
+    /// a link it covers goes, one it covers part of keeps the rest. With no URL, takes off the
+    /// links over `range`, each whole, leaving the words.
+    pub fn set_link(&mut self, range: Range<usize>, url: Option<String>) {
+        if range.is_empty() {
+            return;
+        }
+        let mut spans = Vec::new();
+        for span in self.spans.drain(..) {
+            let overlaps = span.range.start < range.end && range.start < span.range.end;
+            if !overlaps || !matches!(span.style, Style::Link(_)) {
+                spans.push(span);
+                continue;
+            }
+            if url.is_none() {
+                continue;
+            }
+            if span.range.start < range.start {
+                spans.push(Span {
+                    range: span.range.start..range.start,
+                    style: span.style.clone(),
+                });
+            }
+            if range.end < span.range.end {
+                spans.push(Span {
+                    range: range.end..span.range.end,
+                    style: span.style,
+                });
+            }
+        }
+        if let Some(url) = url {
+            spans.push(Span {
+                range,
+                style: Style::Link(url),
+            });
+        }
+        self.spans = spans;
+        self.normalize();
+    }
+
     /// Takes bold, italic, struck through, monospaced and links off `range` (⌘\): a link goes
     /// whole, as ⌘K takes it off. Images stay.
     pub fn unstyle(&mut self, range: Range<usize>) {
@@ -508,6 +548,37 @@ mod tests {
             ["link"]
         );
     }
+    #[test]
+    fn a_link_set_over_text_replaces_the_links_there_and_none_takes_them_off_whole() {
+        let a = || Style::Link("https://a.example".into());
+        let b = || Style::Link("https://b.example".into());
+        let mut rich = Rich::plain("see our site now");
+        rich.toggle_style(4..7, Style::Bold);
+        rich.set_link(4..12, Some("https://a.example".into()));
+        assert_eq!(styled(&rich, &a()), ["our site"]);
+        // Another URL for the same words: the one link, changed. Bold stays.
+        rich.set_link(4..12, Some("https://b.example".into()));
+        assert_eq!(styled(&rich, &b()), ["our site"]);
+        assert!(styled(&rich, &a()).is_empty());
+        assert_eq!(styled(&rich, &Style::Bold), ["our"]);
+        // Over part of it: the rest keeps its URL.
+        rich.set_link(8..16, Some("https://a.example".into()));
+        assert_eq!(styled(&rich, &b()), ["our "]);
+        assert_eq!(styled(&rich, &a()), ["site now"]);
+        // None over part of either takes both off whole; the words and bold stay.
+        rich.set_link(7..9, None);
+        assert!(
+            rich.spans
+                .iter()
+                .all(|span| !matches!(span.style, Style::Link(_)))
+        );
+        assert_eq!(rich.text, "see our site now");
+        assert_eq!(styled(&rich, &Style::Bold), ["our"]);
+        // Nothing to link: nothing changes.
+        rich.set_link(3..3, Some("https://a.example".into()));
+        assert!(styled(&rich, &a()).is_empty());
+    }
+
     #[test]
     fn plain_text_takes_the_styles_off_the_selection_and_a_link_whole() {
         let mut rich = Rich::plain("bold and a link and a picture");

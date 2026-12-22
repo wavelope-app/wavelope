@@ -122,13 +122,7 @@ const BLOCKS: [FormatButton; 3] = [
     ),
 ];
 const LINKS: [FormatButton; 2] = [
-    button(
-        Format::Link,
-        "icons/link.svg",
-        "Link to the URL copied",
-        "⌘K",
-        "link",
-    ),
+    button(Format::Link, "icons/link.svg", "Link", "⌘K", "link"),
     button(
         Format::Plain,
         "icons/remove-formatting.svg",

@@ -37,6 +37,7 @@ mod history;
 mod hover_card;
 mod image_menu;
 mod later;
+mod link_editor;
 mod link_menu;
 mod lists;
 mod marks;
@@ -95,6 +96,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("attachments", attachments::run),
     ("image-menu", image_menu::run),
     ("link-menu", link_menu::run),
+    ("link-editor", link_editor::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("thread", thread::run),

@@ -380,7 +380,11 @@ Settings page: Integer field, that is populated with a value, to ignore square i
 
 Contact merging: use the currently selected contact (golden dot) for the preferred name, profile picture and email destination (and other fields like that).
 
-## Phase 7.10
+## Phase 7.10  
+
+Inbox > Spam: Permanently delete all spam button. Doing it should prevent an edge case scenario where I press the button and a few seconds before or after a new message arrives into Spam, which I might have not noticed, and wanted to review before permanently deleting. So probably it should delete only records that exist in the DB for at least 30 seconds or so.
+
+## Phase 7.11
 
 Redesign and align all confirmation popups. HTML mockup with variations, that display all confirmation modals we use.
 

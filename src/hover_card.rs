@@ -384,7 +384,7 @@ impl Render for HoverCard {
 
 /// Whether `window` is in front, taking the keys: off screen, where the window never does,
 /// as if it were.
-fn in_front(window: &Window) -> bool {
+pub fn in_front(window: &Window) -> bool {
     window.is_window_active() || crate::off_screen()
 }
 

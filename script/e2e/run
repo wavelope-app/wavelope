@@ -327,9 +327,7 @@ scenario_new_sender() {
   key $KEY_Q
   check "q still works: it approves the sender" wait_for 3 log_has "approved sender emma@talenthub.io"
 
-  # The menu's keys, a click beside it, a chip in a link and the band's address are tested off
-  # screen (src/ui_tests/link_menu.rs). Here, a real right-click, and the real pasteboard.
-  step "A right-click on a link in a message's text opens its menu; Copy URL puts the URL on the pasteboard"
+  step "The build's message, the newest, opened: its link on screen"
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
@@ -340,6 +338,26 @@ scenario_new_sender() {
   check "its link is on screen" wait_for 3 log_has "link of email $build at "
   link=$(at "link of email $build")
   url=https://forge.dev/me/waterway/builds/1182
+
+  # A key, a scroll, a right-click hiding it are tested off screen (src/ui_tests/link_menu.rs).
+  # Here, the real mouse.
+  step "The mouse resting on the link shows its URL under it; off the link, it goes"
+  log_mark
+  move_to "${link%,*}" "${link#*,}"
+  check "its URL shows" wait_for 3 log_since "showed the URL of link $url"
+  sleep 0.2
+  shot 02d-link-url
+  text=$(at "text of email $build")
+  log_mark
+  move_to "${text%,*}" "${text#*,}"
+  check "off the link, it goes" wait_for 3 log_since "hid the URL of link $url"
+  log_mark
+  move_to "${link%,*}" "${link#*,}"
+  check "back on it, it shows again" wait_for 3 log_since "showed the URL of link $url"
+
+  # The menu's keys, a click beside it, a chip in a link and the band's address are tested off
+  # screen (src/ui_tests/link_menu.rs). Here, a real right-click, and the real pasteboard.
+  step "A right-click on a link in a message's text opens its menu; Copy URL puts the URL on the pasteboard"
   log_mark
   right_click "${link%,*}" "${link#*,}"
   check "a right-click on it: its menu" wait_for 3 log_since "opened the menu of link $url"
@@ -959,6 +977,41 @@ scenario_compose() {
   key $KEY_X cmd shift
   type_text "Teraz"
   key $KEY_X cmd shift
+
+  # The rest is off screen (src/ui_tests/link_editor.rs). Here, ⌘K by key code on the Slovak
+  # keyboard, the URL typed through macOS's text system, a real click on the link, and the
+  # keyboard leaving the text for Bcc (a blur, which gpui sends only to an active window).
+  step "⌘K over a word: the URL typed in its popup and Return link it; a click on it opens it again; the keyboard leaving closes it"
+  key $KEY_RETURN
+  key $KEY_RETURN
+  type_text "Mapa"
+  key $KEY_LEFT alt shift
+  log_mark
+  key $KEY_K cmd
+  check "⌘K over the word opens its popup" wait_for 3 log_since "opened the link popup on"
+  type_text "mapy.cz/chata"
+  sleep 0.3
+  shot 08h-link-popup
+  log_mark
+  key $KEY_RETURN
+  check "Return links the word to it" wait_for 3 log_since "to https://mapy.cz/chata"
+  check "and closes the popup" wait_for 3 log_since "closed the link popup"
+  check "its link drawn" wait_for 3 log_has "link in compose at "
+  sleep 0.3
+  link=$(at "link in compose")
+  log_mark
+  click "${link%,*}" "${link#*,}"
+  check "a click on it opens its popup again" wait_for 3 log_since ", a link"
+  sleep 0.3
+  shot 08i-link-clicked
+  log_mark
+  key $KEY_B alt cmd
+  check "⌥⌘B takes the keyboard to Bcc" wait_for 3 log_since "showed the bcc row"
+  check "and the popup goes" wait_for 3 log_since "closed the link popup"
+  key $KEY_B alt cmd
+  check "⌥⌘B again hides Bcc" wait_for 3 log_since "hid the bcc row"
+  key $KEY_DOWN cmd
+
   # The band (the rest is off screen): ⇧⌘9 and ⌘\ by key code on the Slovak keyboard (9 on its
   # number row, ň where \ is), and a click on its Bold, as macOS clicks.
   key $KEY_RETURN
@@ -983,6 +1036,8 @@ scenario_compose() {
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '<p>Beriem aj sánky.</p><ul><li>chlieb</li><li>mlieko</li></ul>'"
   check "and what's bold, after it" \
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -q '</ul><p><b>Pozor</b> na cestu. <s>Teraz</s></p>'"
+  check "and the link" \
+    bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -qF '<p><a href=\"https://mapy.cz/chata\">Mapa</a></p>'"
   check "and the quote, plain" \
     bash -c "sqlite3 '$db' 'select html from emails where id = $silvester' | grep -qF '<blockquote type=\"cite\"><p>Pozdrav</p></blockquote>'"
   check "⌘⇧X struck it through, not opening Spammers" \
