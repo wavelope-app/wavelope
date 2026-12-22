@@ -77,6 +77,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-22 — A signature a little fainter (main)
+
+- [x] Asked: the signature's text a little fainter (2aa1bd2). `Theme::signature`, between `secondary_text` and `placeholder`: light oklch 0.590 (0.520 before; on the sheet 4.1:1, 5.5:1 before), dark 0.635 (0.705 before; 4.7:1, 6.1:1 before). Quotes, image chips and the note that nothing shows as text stay in `secondary_text`.
+- [x] Reading: `TextField::set_faint` for the signature's ranges (`email_view::signature`: the sign-off line and the `-- ` signature), apart from `set_rich_text`'s muted ones; a link in it stays a link. The `-- ` signature above a reply's quote now ends at its last line, so the quote, shown, keeps its own color under it. Writing: the signature under the text (`compose.rs`) in the same color.
+- [x] Checks: formatting and both Clippy runs clean. 522 Rust tests (the muting test: the signature above the quote stops at it, one under it goes to the end). Off screen, 2018 passed, 0 failed. `script/vm/e2e core` 232 passed, 0 failed: in the screenshots the signatures, light and dark and under a reply being written, are lighter than the quotes.
+
 ### 2026-12-22 — A message's sign-off with its sender's name is muted (main)
 
 - [x] Asked: signatures like "—Tom", or the first name or full name alone on the last line, faint as the `-- ` signature is, when it's the sender's name (0482fe2).
