@@ -107,10 +107,12 @@ enum Page {
         view: Entity<SettingsPage>,
         over_index: bool,
     },
-    /// A contact being edited, or added, and the page to go back to (their page, or the index).
+    /// A contact being edited, or added, and the page to go back to: their page, the index, or
+    /// the one their card or an image's menu was on; and the window that was in, if another.
     EditContact {
         view: Entity<ContactEditor>,
         back: Box<Page>,
+        from: Option<AnyWindowHandle>,
     },
     /// A message being written (not a reply: that's at the bottom of its thread), and the page
     /// to go back to once it's sent, closed or discarded.
@@ -225,25 +227,26 @@ pub fn show_in_main_window(id: EmailId, cx: &mut App) {
     in_main_window(cx, move |root, window, cx| root.open_email(id, window, cx));
 }
 
-/// Contact `id`'s page in the main window, the editor over it (Edit on a card over a page:
-/// `hover_card.rs`), deferred as `show_contact_in_main_window` is.
+/// Contact `id`'s editor over the main window's page (Edit on a card over a page:
+/// `hover_card.rs`), deferred as `show_contact_in_main_window` is. Saved or cancelled, it goes
+/// back to that page, or to the window it was opened from (the one in front).
 pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
+    let from = cx.active_window();
     cx.defer(move |cx| {
         in_main_window(cx, move |root, window, cx| {
-            root.show_contact(id, true, window, cx);
-            root.edit_contact(window, cx);
+            root.edit_over_page(id, from, window, cx)
         });
     });
 }
 
-/// Contact `id`'s page in the main window, the editor over it, an image of a message's text
-/// (`request`) under the picture's circle as it's read: Use as Contact's Picture, in the image's
-/// menu (`email_view/image_menu.rs`). Deferred as `edit_contact_in_main_window` is.
+/// Contact `id`'s editor over the main window's page, an image of a message's text (`request`)
+/// under the picture's circle as it's read: Use as Contact's Picture, in the image's menu
+/// (`email_view/image_menu.rs`). Deferred, and going back, as `edit_contact_in_main_window`.
 pub fn take_picture_in_main_window(id: ContactId, request: ImageRequest, cx: &mut App) {
+    let from = cx.active_window();
     cx.defer(move |cx| {
         in_main_window(cx, move |root, window, cx| {
-            root.show_contact(id, true, window, cx);
-            root.edit_contact(window, cx);
+            root.edit_over_page(id, from, window, cx);
             match &root.page {
                 Page::EditContact { view, .. } => {
                     view.update(cx, |editor, cx| editor.take_image(request, window, cx))
@@ -307,7 +310,8 @@ impl Back {
     /// What the toolbar's back button says, going there.
     fn label(&self) -> SharedString {
         match &self.page {
-            Page::Email(_) => "Message".into(),
+            Page::Email(_) | Page::Compose { .. } => "Message".into(),
+            Page::Settings { .. } => "Settings".into(),
             Page::Contacts if self.searching => "Search".into(),
             Page::Contacts | Page::EditContact { .. } => "Contacts".into(),
             _ if self.searching => "Search".into(),
@@ -1786,7 +1790,7 @@ impl Render for Root {
                 let over = matches!(this.page, Page::EditContact { .. } | Page::Compose { .. });
                 if this.in_contacts && !over {
                     log::debug!("adding a contact");
-                    this.open_editor(None, window, cx);
+                    this.open_editor(None, None, window, cx);
                 }
             }))
             .on_action(cx.listener(Self::dismiss))

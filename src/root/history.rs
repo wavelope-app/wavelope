@@ -210,7 +210,7 @@ impl Place {
 impl Page {
     /// The page under one over another (a message being written on a page of its own, a contact
     /// being edited): what the history keeps of it.
-    fn settled(&self) -> Page {
+    pub(super) fn settled(&self) -> Page {
         match self {
             Page::EditContact { back, .. } | Page::Compose { back, .. } => back.settled(),
             page => page.clone(),

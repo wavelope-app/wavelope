@@ -108,15 +108,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("said", said)?;
 
     ui.step(
-        "Use as Contact's Picture: her page, the editor over it, the photo under its circle; Done and Return keep it",
+        "Use as Contact's Picture: the editor over her message, the photo under its circle; Done and Return keep it, and her message is back, scrolled where it was",
     );
     let maria =
         ui.sql("select contact_id from contact_addresses where address = 'maria@acme-design.com'");
+    let place = "image cid:photo@hey.com";
+    let top = ui.at(place).expect("the photo's place");
+    ui.scroll(top, -30, 4, 16);
+    ui.wait(ms(400));
+    let scrolled = ui.at(place).expect("the photo's place");
+    ui.check("the page scrolled down a little", scrolled.1 < top.1)?;
     pick(ui, "use as picture")?;
     ui.wait(ms(300));
+    let page = ui.log_since(&format!("showed contact {maria}"));
+    ui.check("not her page", !page)?;
     for (what, line) in [
-        ("her page", format!("showed contact {maria}")),
-        ("the editor over it", format!("editing contact {maria}")),
+        ("the editor", format!("editing contact {maria}")),
         (
             "the photo under its circle",
             "cropping a picture: 1200×600".to_string(),
@@ -139,11 +146,19 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select length(picture) > 0 from contacts where id = {maria}"
     ));
     ui.equals("her picture, kept", kept.as_str(), "1")?;
-    ui.wait(ms(300));
+    let list = ui.log_since("showed list");
+    ui.check("not the list", !list)?;
+    // Where it's drawn now: logged only as it changes.
+    ui.wait(ms(400));
     ui.shot("her-picture");
+    let shown = ui.at(place);
+    ui.equals("her message again, scrolled where it was", shown, Some(scrolled))?;
+    ui.right_click(scrolled);
+    let opened = ui.log_since("opened the menu of image cid:photo@hey.com");
+    ui.check("the photo's there under the mouse", opened)?;
+    ui.key("escape");
 
     ui.step("A new sender's photos are chips: a right-click there opens nothing");
-    ui.key("escape");
     ui.key("escape");
     let (theirs, _) = ui.deliver_html(
         "someone@new-sender.example",

@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::flights::Gulp;
-use super::{Anchor, Anchors, Page, Root, ToolbarMenu, more_menu};
+use super::{Anchor, Anchors, Back, Page, Root, ToolbarMenu, more_menu};
 use crate::confirm::Asks;
 use crate::debug_log;
 use crate::help;
@@ -178,16 +178,17 @@ impl Root {
                 },
                 false,
             ) => Some("Contacts".into()),
-            // Back to their page (cancelled), or the index.
+            // Back to the page it's over: theirs says who they are.
             (Page::EditContact { back, .. }, _) => Some(match back.as_ref() {
-                Page::List => self
-                    .list
-                    .read(cx)
-                    .contact()
+                Page::List if contact_page => (self.list.read(cx).contact())
                     .map_or("Contacts".into(), |contact| {
                         contact.shown_name().to_string().into()
                     }),
-                _ => "Contacts".into(),
+                page => Back {
+                    page: page.clone(),
+                    ..self.back_here(cx)
+                }
+                .label(),
             }),
             // A message opened from a contact's page: back to them.
             (_, false) if self.in_contacts && contact_page => self

@@ -2,7 +2,7 @@
 //! editor over it, the settings, and a message being written on a page of its own; and the way
 //! back from each.
 
-use gpui::{Context, Focusable, Window, prelude::*};
+use gpui::{AnyWindowHandle, Context, Focusable, Window, prelude::*};
 
 use super::{Page, Root, history};
 use crate::LogErr;
@@ -107,18 +107,45 @@ impl Root {
         let Some(contact) = contact else {
             return;
         };
-        log::debug!("editing contact {}", contact.id);
-        self.open_editor(Some(contact), window, cx);
+        self.open_editor(Some(contact), None, window, cx);
     }
 
-    /// The editor over the page, for `contact`, or a new one: back (Escape, Cancel) goes to the
-    /// page, saving to the contact's page.
-    pub(super) fn open_editor(
+    /// The editor over whatever page shows, for contact `id`: Edit on their card over it, or an
+    /// image of a message for their picture. `from`: the window that was in.
+    pub(super) fn edit_over_page(
         &mut self,
-        contact: Option<Contact>,
+        id: ContactId,
+        from: Option<AnyWindowHandle>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let contact = cx.global::<Store>().contact(id);
+        let Some(contact) = contact.log_err("read a contact").flatten() else {
+            return;
+        };
+        if !save_before_leaving(Some(window), cx) {
+            return;
+        }
+        // One being edited already, left for this one.
+        if let Page::EditContact { back, .. } = &self.page {
+            self.page = back.as_ref().clone();
+        }
+        let from = from.filter(|from| from.window_id() != window.window_handle().window_id());
+        self.open_editor(Some(contact), from, window, cx);
+    }
+
+    /// The editor over the page, for `contact`, or a new one: saved or left (Escape, Cancel), it
+    /// goes back to the page, or to `from`, another window; a new one saved, to their page.
+    pub(super) fn open_editor(
+        &mut self,
+        contact: Option<Contact>,
+        from: Option<AnyWindowHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(contact) = &contact {
+            log::debug!("editing contact {}", contact.id);
+        }
         self.open_menu = None;
         let view = cx.new(|cx| ContactEditor::new(contact, window, cx));
         cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
@@ -130,19 +157,20 @@ impl Root {
         self.page = Page::EditContact {
             view,
             back: Box::new(back),
+            from,
         };
         cx.notify();
     }
 
-    /// Back from the editor, to the page it was over; saved (`saved`), the contact's page (a new
-    /// one's: the index under it), or the index, the contact selected there.
+    /// Back from the editor, to the page it was over as it was left, and to the window it was
+    /// opened from; saved (`saved`), the contact selected on the index, a new one's page shown.
     pub(super) fn leave_editor(
         &mut self,
         saved: Option<ContactId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Page::EditContact { view, back } = self.page.clone() else {
+        let Page::EditContact { view, back, from } = self.page.clone() else {
             return;
         };
         let editing = view.read(cx).id();
@@ -152,7 +180,18 @@ impl Root {
             (None, None) => log::debug!("cancelled adding a contact"),
             _ => {}
         }
-        match (saved, &self.page) {
+        if let Some(from) = from {
+            // Closed meanwhile: the main window stays in front.
+            cx.defer(move |cx| {
+                from.update(cx, |_, window, _| {
+                    if !crate::off_screen() {
+                        window.activate_window();
+                    }
+                })
+                .ok();
+            });
+        }
+        match (saved, self.page.clone()) {
             // A new one: their page.
             (Some(id), _) if editing.is_none() => {
                 self.show_contact(id, false, window, cx);
@@ -164,10 +203,23 @@ impl Root {
                     contacts.select(id, cx);
                 });
             }
+            // The thread as it is now (their name on it, say), scrolled where it was.
+            (_, Page::Email(view)) => {
+                match history::thread_again(&view, cx) {
+                    Some(view) => self.show_email_view(view, window, cx),
+                    None => self.show_list(window, cx),
+                }
+                return;
+            }
             (Some(_), _) => self.list.update(cx, |list, cx| list.reload(cx)),
             (None, _) => {}
         }
-        self.focus_page(window, cx);
+        match &self.page {
+            // Not the search over it: what's selected there stays so.
+            Page::List => window.focus(&self.list.focus_handle(cx), cx),
+            Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
+            _ => self.focus_page(window, cx),
+        }
         cx.notify();
     }
 
@@ -286,12 +338,8 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let over_index = match &self.page {
-            Page::Compose { back, .. } | Page::EditContact { back, .. } => back.as_ref(),
-            page => page,
-        };
-        let over_index = match over_index {
-            Page::Settings { over_index, .. } => *over_index,
+        let over_index = match self.page.settled() {
+            Page::Settings { over_index, .. } => over_index,
             page => matches!(page, Page::Contacts),
         };
         self.open_settings(over_index, window, cx);

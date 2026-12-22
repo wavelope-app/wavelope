@@ -2,7 +2,7 @@
 //! Writings, whom it's to; elsewhere, mine is me), beside their message, in the band over it or on
 //! their pill in To: after a moment, not at once (an address no contact has, a pill of its own, has
 //! a tooltip instead); their name and address to select and copy, the switch for where their mail
-//! goes, Edit opening the editor on their page, their picture their page; staying while the mouse
+//! goes, Edit opening the editor over the page, back there after, their picture their page; staying while the mouse
 //! goes onto it, going once it has left both, with a key, with a click beside it, or with another
 //! page (and not showing over it: a click on her name before it has shown); a name drawn under the
 //! mouse at rest (a message come in) showing none till the mouse moves. A window behind another
@@ -172,7 +172,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let flag = ui.sql(&format!("select news from contacts where id = {emma}"));
     ui.equals("back to the Inbox", flag.as_str(), "0")?;
 
-    ui.step("Its Edit: the editor over her page, in the main window");
+    ui.step("Its Edit: the editor over the page, which is back once it's saved or left");
     let edit = ui
         .at("edit button on the hover card")
         .expect("the card's Edit");
@@ -183,9 +183,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let gone = ui.log_since(&hid);
     ui.check("Edit: the card goes", gone)?;
     let page = ui.log_since(&format!("showed contact {emma}"));
-    ui.check("her page", page)?;
+    ui.check("not her page", !page)?;
     let editing = ui.log_since(&format!("editing contact {emma}"));
-    ui.check("the editor over it", editing)?;
+    ui.check("the editor", editing)?;
     ui.wait(ms(300));
     ui.shot("edit-from-the-card");
     ui.key_logs(
@@ -193,11 +193,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Escape leaves the editor",
         &format!("cancelled editing contact {emma}"),
     )?;
-    ui.key_logs(
-        "escape",
-        "Escape again: back to her message",
-        &format!("went back from contact {emma}"),
-    )?;
+    ui.wait(ms(300));
+    let list = ui.log_since("showed list");
+    ui.check("on her message, not the list", !list)?;
+    ui.shot("back-from-the-editor");
 
     ui.step("A click on her name before her card has shown opens her page, and no card over it");
     ui.mouse_to((40, 700));
