@@ -77,6 +77,11 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-22 — A signature a little smaller than the text
+
+- [x] A message's signature, and a sign-off with its sender's name, is at 90% of the text's size, 18 points for 20 (`FAINT_SCALE`), its lines closer to match: read, in a forward, and under what's being written. Tables and images in one shrink with it.
+- [x] Checks: 621 Rust tests; 2,403 off screen; VM core 243, 0 failed (`target/e2e-vm/20261222-204411/`).
+
 ### 2026-12-22 — Contacts undone together come back as they went
 
 - [x] **Contacts moved together** (marked, or a count's) gather their pictures into the one that flies to the drawer, and `⌘Z` has it come back out, split into theirs, and each card unfold out of its own. The same moves as mail's rows (`flight::Other`), on the index and in a search's results.

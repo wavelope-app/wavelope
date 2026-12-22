@@ -46,6 +46,7 @@ pub use formatting::{Format, Formats};
 #[cfg(feature = "ui-tests")]
 pub use input::ComposeText;
 pub use keys::bind_keys;
+pub use layout::FAINT_SCALE;
 #[cfg(feature = "ui-tests")]
 pub use links::LINK_TIP_AFTER;
 pub use menu::ImageChoice;
@@ -141,7 +142,7 @@ pub struct TextField {
     read_only: bool,
     /// Read-only: parts shown in the secondary text color (a note about a message).
     muted: Vec<Range<usize>>,
-    /// Read-only: parts shown fainter still, in the signature's color (a message's signature:
+    /// Read-only: parts shown fainter still, and smaller, in the signature's color (a message's:
     /// `set_faint`).
     faint: Vec<Range<usize>>,
     /// Rich text: each line's kind and how many quotes it's in (`rich::Paragraph`), and the
@@ -315,7 +316,7 @@ impl TextField {
 
     /// The parts of its rich text (as `set_rich_text` last gave it) to show in the signature's
     /// color (`Theme::signature`), fainter than what's muted, quotes in them too; links stay
-    /// links.
+    /// links. Their lines are smaller (`FAINT_SCALE`).
     pub fn set_faint(&mut self, faint: Vec<Range<usize>>, cx: &mut Context<Self>) {
         if self.faint != faint {
             self.faint = faint;

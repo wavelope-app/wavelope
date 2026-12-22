@@ -354,6 +354,16 @@ pub(super) struct BaseStyle {
 }
 
 impl BaseStyle {
+    /// A signature's: smaller, its lines closer.
+    fn faint(&self) -> Self {
+        Self {
+            font: self.font.clone(),
+            color: self.color,
+            font_size: self.font_size * FAINT_SCALE,
+            line_height: (self.line_height * FAINT_SCALE).round(),
+        }
+    }
+
     pub(super) fn new(window: &Window) -> Self {
         let text_style = window.text_style();
         Self {
@@ -416,6 +426,14 @@ fn heading_scale(level: u8) -> f32 {
     }
 }
 
+/// How big a signature's text is, of the text's (`TextField::set_faint`).
+pub const FAINT_SCALE: f32 = 0.9;
+
+/// Whether the line `line` of a text is in one of its `faint` parts, all of it: it's smaller then.
+fn is_faint_line(faint: &[Range<usize>], line: &Range<usize>) -> bool {
+    (faint.iter()).any(|part| part.start <= line.start && line.end <= part.end)
+}
+
 /// A bullet for each level of nesting.
 fn bullet(depth: u8) -> char {
     ['•', '◦', '▪'][depth as usize % 3]
@@ -474,6 +492,7 @@ fn shaped_text(
 ) -> String {
     let mut shown = field.content.clone();
     let plain = Paragraph::default();
+    let faint = base.faint();
     // How wide an `M` is (`pictures::ROOM_LETTER`), at each size.
     let mut letter_widths: Vec<(Pixels, Pixels)> = Vec::new();
     for (range, _, image) in images {
@@ -483,6 +502,10 @@ fn shaped_text(
             Shown::Drawn { size, .. } => {
                 let line = paragraph_at(&field.content, range.start);
                 let paragraph = field.paragraphs.get(line).unwrap_or(&plain);
+                let base = match is_faint_line(&field.faint, range) {
+                    true => &faint,
+                    false => base,
+                };
                 let font_size = font_size_of(paragraph, base);
                 let letter = match letter_widths.iter().find(|(of, _)| *of == font_size) {
                     Some(&(_, width)) => width,
@@ -594,6 +617,7 @@ pub(super) fn layout_lines(
         &text_system,
     );
     let plain = Paragraph::default();
+    let faint = base.faint();
     let mut lines = Vec::new();
     let mut inline = Vec::new();
     let mut start = 0;
@@ -608,6 +632,10 @@ pub(super) fn layout_lines(
             y += height;
         }
         let end = start + text.len();
+        let base = match is_faint_line(&field.faint, &(start..end)) {
+            true => &faint,
+            false => base,
+        };
         let paragraph = field.paragraphs.get(index).unwrap_or(&plain);
         let heading = match paragraph.kind {
             Kind::Heading(level) => Some(level),
@@ -857,6 +885,7 @@ fn table_columns(
         lines.push(start..start + text.len());
         start += text.len() + 1;
     }
+    let faint = base.faint();
     let mut columns = vec![None; lines.len()];
     let row_of = |index: usize| match field.paragraphs.get(index) {
         Some(Paragraph {
@@ -870,6 +899,10 @@ fn table_columns(
         let Some((_, _, quote)) = row_of(index) else {
             index += 1;
             continue;
+        };
+        let base = match is_faint_line(&field.faint, &lines[index]) {
+            true => &faint,
+            false => base,
         };
         let mut end = index + 1;
         while row_of(end).is_some_and(|(_, first, other)| !first && other == quote) {
@@ -1151,6 +1184,25 @@ mod tests {
         assert_eq!(widths(&[400., 300., 50.], 300.), [115., 115., 50.]);
         // All wide: equal shares.
         assert_eq!(widths(&[500., 500.], 210.), [100., 100.]);
+    }
+
+    #[test]
+    fn a_signatures_lines_are_smaller_and_no_others() {
+        // "Hi", "", "-- ", "Me", "" (the last line, empty), the signature from its dashes on.
+        let text = "Hi\n\n-- \nMe\n";
+        let signature = 4..text.len();
+        let mut start = 0;
+        let faint: Vec<bool> = (text.split('\n'))
+            .map(|line| {
+                let range = start..start + line.len();
+                start = range.end + 1;
+                is_faint_line(std::slice::from_ref(&signature), &range)
+            })
+            .collect();
+        assert_eq!(faint, [false, false, true, true, true]);
+        // Part of a line only: as big as the rest of it.
+        assert!(!is_faint_line(&[1..4, 6..9], &(0..4)));
+        assert!(!is_faint_line(&[], &(0..4)));
     }
 
     #[test]

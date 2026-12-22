@@ -76,7 +76,7 @@ use crate::spelling_walk::{Direction, SpellingWalk};
 use crate::store::{
     Attachment, Contact, Draft, Email, EmailId, Role, Sender, Store, StoreContext as _,
 };
-use crate::text_field::{self, TextField, TextFieldEvent};
+use crate::text_field::{self, FAINT_SCALE, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
 
@@ -2145,8 +2145,9 @@ impl ComposeView {
             .child(
                 div()
                     .mt(px(18.))
-                    .text_size(px(BODY_SIZE))
-                    .line_height(px(BODY_LINE_HEIGHT))
+                    // As it's read (`TextField::set_faint`).
+                    .text_size(px(BODY_SIZE * FAINT_SCALE))
+                    .line_height(px((BODY_LINE_HEIGHT * FAINT_SCALE).round()))
                     .text_color(theme.signature)
                     .when(signature.trim().is_empty(), |this| {
                         this.text_color(theme.placeholder).child(format!(
