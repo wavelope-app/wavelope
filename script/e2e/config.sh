@@ -5,5 +5,6 @@ project=waterway # its folder in the VM, ~/waterway, and its files there (~/e2e-
 app_bundle=target/release/bundle.noindex/Waterway.app
 build_command=script/bundle
 log_prefix='[waterway]' # the app's debug log lines (crate::debug_log), its input lines too
-# Not copied into the VM: the build (the app is copied in on its own), and the operator's mail.
-sync_exclude=(/target /references)
+# Not copied into the VM: the builds (the app is copied in on its own), the operator's mail, and
+# the proof of concept in Rune.
+sync_exclude=(/target /references /ios/target /rune-poc)
