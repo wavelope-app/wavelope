@@ -76,7 +76,8 @@ fi
 pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && sleep 0.5 || true
 mkdir -p "$(dirname "$db")"
 if ((!keep)); then
-  rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments" "$(dirname "$db")"/Waterway.log*
+  rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments" \
+    "$(dirname "$db")/Recovery" "$(dirname "$db")"/Waterway.log*
 fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use chrono::{Duration, TimeZone as _, Utc};
+use chrono::{TimeZone as _, Utc};
 use rusqlite::Connection;
 
 use super::archive::Archive;
@@ -14,8 +14,8 @@ use super::archiver::Archiver;
 use super::wal::Wal;
 use super::*;
 
-/// A clock that starts at `start` (ms) and goes on a millisecond each time it's read, so a wait
-/// for it to move on (`restore_to`) ends; `set` and `advance` move it.
+/// A clock that starts at `start` (ms) and goes on a millisecond each time it's read; `set` and
+/// `advance` move it.
 #[derive(Clone)]
 struct TestClock(Arc<AtomicI64>);
 
@@ -364,12 +364,16 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     }
     let _archiving = Archiving::new();
     clock.advance(1000);
+    // The log's empty: archived all the same, before anything else is written.
     let mut archiver = archiver_again(&path, &clock);
-    archiver.pass(true).unwrap();
+    archiver.flush().unwrap();
+    assert_eq!(generations(), 2, "a write unseen starts a new generation");
+    moments.push((clock.now(), digest(&path)));
+    clock.advance(1000);
     change(&connection, &mut steps);
     archiver.pass(true).unwrap();
     moments.push((clock.now(), digest(&path)));
-    assert_eq!(generations(), 2, "a write unseen starts a new generation");
+    assert_eq!(generations(), 2, "which goes on");
     for (at, expected) in &moments {
         assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
     }
@@ -384,7 +388,7 @@ fn keeps_thirty_days() {
     let dir = tempfile::tempdir().unwrap();
     let _archiving = Archiving::new();
     let (path, connection) = database(dir.path());
-    let day = Duration::days(1).num_milliseconds();
+    let day = chrono::Duration::days(1).num_milliseconds();
     let clock = TestClock::new(START);
     let mut archiver = archiver(&path, &clock, small());
     let mut steps = Steps(3);
@@ -562,6 +566,10 @@ fn reads_times_as_given() {
     assert_eq!(
         local("2026-12-17 14:30").format("%F %T%.3f").to_string(),
         "2026-12-17 14:30:00.000"
+    );
+    assert_eq!(
+        local("2026-12-17T14:30:05").format("%F %T%.3f").to_string(),
+        "2026-12-17 14:30:05.000"
     );
     assert_eq!(
         local("2026-12-17 14:30:05.250")
@@ -903,4 +911,343 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
     restored.card_seen(&card, None).unwrap();
     assert!(restored.contact_of("otto@example.com").unwrap().is_none());
     assert_eq!(restored.cards_to_write().unwrap().destroy, vec![otto_card]);
+}
+
+/// A row in `t` that says `v`.
+fn insert(connection: &Connection, v: &str) {
+    (connection.execute("INSERT INTO t (v) VALUES (?1)", [v])).unwrap();
+}
+
+/// The archive's file at `path` as nothing that can be read.
+fn damage(path: &Path) {
+    std::fs::write(path, b"not one of the archive's").unwrap();
+}
+
+#[test]
+fn a_damaged_archive_starts_a_new_generation_and_the_rest_can_be_restored() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let archive = Archive::of(&path);
+    let clock = TestClock::new(START);
+    let mut moments = Vec::new();
+    let mut archiver = archiver(&path, &clock, small());
+    for v in ["one", "two", "three"] {
+        insert(&connection, v);
+        archiver.pass(true).unwrap();
+        moments.push((clock.now(), digest(&path)));
+        clock.advance(5000);
+    }
+    drop(archiver);
+
+    // Its newest segment can't be read: up to the last commit before it, the generation can be
+    // restored to still.
+    let first = archive.generations().unwrap().pop().unwrap();
+    let before = &first.segments().unwrap()[0].path;
+    moments[1].0 = archive::read_segment_header(before).unwrap().last_time;
+    damage(&first.segments().unwrap().last().unwrap().path);
+    let mut archiver = archiver_again(&path, &clock);
+    archiver.flush().unwrap();
+    assert_eq!(archive.generations().unwrap().len(), 2, "a new one goes on");
+    let second = clock.now();
+    moments.push((second, digest(&path)));
+    for (at, expected) in [&moments[0], &moments[1], &moments[3]] {
+        assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
+    }
+    let out = dir.path().join("lost.sqlite");
+    let error = restore::build(&archive, moments[2].0, &out).unwrap_err();
+    let error = format!("{error:#}");
+    assert!(error.contains("can't be read after"), "{error}");
+
+    // The second can't be read at all, and a third goes on.
+    drop(archiver);
+    let base = archive.generations().unwrap()[1].bases().unwrap().remove(0);
+    damage(&base.path);
+    clock.advance(5000);
+    let mut archiver = archiver_again(&path, &clock);
+    archiver.flush().unwrap();
+    assert_eq!(archive.generations().unwrap().len(), 3);
+    moments.push((clock.now(), digest(&path)));
+    for (at, expected) in [&moments[0], &moments[1], &moments[4]] {
+        assert_eq!(&built(dir.path(), &path, *at), expected, "as of {at}");
+    }
+    let lost = restore::build(&archive, second, &dir.path().join("lost-too.sqlite")).unwrap_err();
+    assert!(lost.to_string().contains("can't be read"), "{lost}");
+    let points = restore_points(&path).unwrap();
+    assert!(points.contains("can be restored to any moment"), "{points}");
+    assert!(points.contains("can't be read"), "{points}");
+    // Kept to its thirty days, it's left there.
+    let now = Utc.timestamp_millis_opt(clock.now()).unwrap();
+    let report = maintain::maintain(&archive, now).unwrap();
+    assert_eq!(report.removed, 0);
+    assert_eq!(archive.generations().unwrap().len(), 3);
+}
+
+/// Stops `running` on a thread of its own: whether everything was archived, or none if it hasn't
+/// ended within a while.
+fn stopped(running: Running) -> Option<bool> {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(running.stop()));
+    wait.recv_timeout(std::time::Duration::from_secs(30)).ok()
+}
+
+#[test]
+fn the_archiver_stops_with_everything_archived_or_never_having_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, connection) = database(dir.path());
+    let prepared = prepare_within(&path, Duration::ZERO).unwrap().unwrap();
+    let running = spawn(prepared).unwrap();
+    change(&connection, &mut Steps(19));
+    assert_eq!(stopped(running), Some(true));
+    let archive = Archive::of(&path);
+    let at = Utc::now().timestamp_millis();
+    assert_eq!(built(dir.path(), &path, at), digest(&path));
+    assert!(archive.lock().unwrap().is_some(), "its lock let go");
+
+    // No database to open: its thread has ended before it's asked to stop.
+    let gone = dir.path().join("gone.sqlite");
+    let prepared = prepare_within(&gone, Duration::ZERO).unwrap().unwrap();
+    assert_eq!(stopped(spawn(prepared).unwrap()), Some(false));
+
+    // One that panicked.
+    let thread = std::thread::spawn(|| panic!("as the test has it"));
+    let stop = Arc::new(AtomicBool::new(false));
+    assert_eq!(stopped(Running { stop, thread }), Some(false));
+}
+
+#[test]
+fn a_second_waterway_is_refused_once_the_first_has_had_time_to_quit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let first = prepare_within(&path, Duration::ZERO).unwrap().unwrap();
+    let second = prepare_within(&path, Duration::from_millis(100));
+    let refused = second.err().expect("refused").to_string();
+    assert!(refused.contains("has this database open"), "{refused}");
+    assert!(!path.exists(), "before anything's written");
+    // The first quitting as the second starts: waited for.
+    let quitting = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(first);
+    });
+    assert!(
+        prepare_within(&path, Duration::from_secs(30))
+            .unwrap()
+            .is_some()
+    );
+    quitting.join().unwrap();
+}
+
+#[test]
+fn a_linked_database_is_archived_beside_the_file_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let (path, connection) = database(&real);
+    let link = dir.path().join("link.sqlite");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let prepared = prepare_within(&link, Duration::ZERO).unwrap().unwrap();
+    assert_eq!(prepared.database, path.canonicalize().unwrap());
+    drop(prepared);
+    change(&connection, &mut Steps(23));
+    vacuum_now(&link).unwrap();
+    let points = restore_points(&link).unwrap();
+    assert!(points.contains("can be restored to any moment"), "{points}");
+    assert!(real.join("Recovery").is_dir());
+    let folders = std::fs::read_dir(dir.path()).unwrap().count();
+    assert_eq!(folders, 2, "nothing beside the link");
+}
+
+#[test]
+fn two_databases_in_a_folder_have_an_archive_each() {
+    let of = |name: &str| Archive::of(&Path::new("/tmp/mail").join(name)).dir;
+    assert_eq!(of("mail.sqlite"), Path::new("/tmp/mail/Recovery"));
+    assert_eq!(
+        of("copy.sqlite"),
+        Path::new("/tmp/mail/copy.sqlite.Recovery")
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let clock = TestClock::new(START);
+    let paths = ["mail.sqlite", "copy.sqlite"].map(|name| {
+        let path = dir.path().join(name);
+        let connection = crate::store::connect(&path).unwrap();
+        let sql = format!("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT DEFAULT '{name}')");
+        connection.execute_batch(&sql).unwrap();
+        path
+    });
+    let mut archivers = paths.each_ref().map(|path| archiver(path, &clock, small()));
+    for archiver in &mut archivers {
+        archiver.flush().unwrap();
+    }
+    for path in &paths {
+        assert_eq!(built(dir.path(), path, clock.now()), digest(path));
+    }
+}
+
+#[test]
+fn a_clock_set_back_holds_nothing_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let path = dir.path().join("mail.sqlite");
+    drop(crate::store::Store::open(&path).unwrap());
+    let connection = crate::store::connect(&path).unwrap();
+    let set = |value: &str| {
+        connection
+            .execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('k', ?1)",
+                [value],
+            )
+            .unwrap();
+    };
+    let value = || -> String {
+        connection
+            .query_row("SELECT value FROM settings WHERE key = 'k'", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    let clock = TestClock::new(START);
+    let thresholds = Thresholds {
+        segment_ms: 1000,
+        ..Thresholds::default()
+    };
+    let mut archiver = archiver(&path, &clock, thresholds);
+    set("one");
+    archiver.flush().unwrap();
+    let one = clock.now();
+    clock.advance(5000);
+    set("two");
+    archiver.flush().unwrap();
+
+    // An hour back: what's committed then is archived at once, after what was before.
+    clock.set(START - 3_600_000);
+    set("three");
+    archiver.pass(false).unwrap();
+    let archived = archiver.last().unwrap().1;
+    assert_eq!(archived, 2, "not once the clock's caught up");
+    drop(archiver);
+
+    // Restored meanwhile, without waiting for the clock, and undone.
+    let at = Utc.timestamp_millis_opt(one).unwrap();
+    let said = restore_to(&path, at, clock.clock()).unwrap();
+    assert_eq!(value(), "one");
+    let undo = said.rsplit_once("--restore-to '").unwrap().1;
+    let undo = undo.trim_end_matches('\'');
+    assert!(DateTime::parse_from_rfc3339(undo).is_ok(), "{undo}");
+    restore_to(&path, parse_time(undo).unwrap(), clock.clock()).unwrap();
+    assert_eq!(value(), "three");
+
+    // A generation started then is the newest all the same, by its name.
+    let archive = Archive::of(&path);
+    let before = archive.generations().unwrap().pop().unwrap();
+    for _ in 0..12 {
+        let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+        let generation = archive.new_generation(at).unwrap();
+        assert!(generation.order() > before.order(), "{}", generation.name);
+        assert_eq!(archive.generations().unwrap().last(), Some(&generation));
+    }
+}
+
+#[test]
+fn a_command_times_what_was_left_in_the_log_by_when_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    take_over(&path, system_clock()).unwrap();
+    insert(&connection, "left");
+    let written = Utc::now().timestamp_millis();
+    // Three hours later, on this clock.
+    let later: Clock = Arc::new(|| Utc::now() + chrono::Duration::hours(3));
+    let (archiver, _held) = take_over(&path, later).unwrap();
+    let time = archiver.last().unwrap().2;
+    assert!(
+        (time - written).abs() < 60_000,
+        "{time}, written at {written}"
+    );
+    drop(archiver);
+
+    // Never later than now: the file's time may be off, or the clock.
+    insert(&connection, "left too");
+    let now = Utc::now() - chrono::Duration::hours(1);
+    let (archiver, _held) = take_over(&path, Arc::new(move || now)).unwrap();
+    assert_eq!(
+        archiver.last().unwrap().2,
+        time,
+        "no later than the one before"
+    );
+}
+
+#[test]
+fn a_copy_leaves_the_files_there_and_is_mine_alone_to_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, _connection) = database(dir.path());
+    let clock = TestClock::new(START);
+    archiver(&path, &clock, small()).flush().unwrap();
+    let into = dir.path().join("copy.sqlite");
+    let theirs = dir.path().join("copy.sqlite.tmp");
+    std::fs::write(&theirs, "someone's").unwrap();
+    let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+    restore_copy(&path, at, &into).unwrap();
+    assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "someone's");
+    let mode = std::fs::metadata(&into).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // Its own name taken by a link that leads nowhere: refused too.
+    let link = dir.path().join("link.sqlite");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &link).unwrap();
+    assert!(restore_copy(&path, at, &link).is_err());
+}
+
+#[test]
+fn upkeep_clears_what_was_cut_short_and_goes_on_past_a_damaged_generation() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let day = chrono::Duration::days(1).num_milliseconds();
+    let clock = TestClock::new(START);
+    let archive = Archive::of(&path);
+    // Two generations of two segments each, on one day, the first's last damaged.
+    for n in 0..2 {
+        let mut archiver = archiver(&path, &clock, small());
+        for v in ["base", "one", "two"] {
+            clock.advance(1000);
+            insert(&connection, v);
+            archiver.pass(true).unwrap();
+        }
+        if n == 0 {
+            let generation = archive.generations().unwrap().remove(0);
+            damage(&generation.segments().unwrap()[1].path);
+        }
+    }
+    let generations = archive.generations().unwrap();
+    let [_, second] = &generations[..] else {
+        panic!("{generations:?}");
+    };
+    // A merge of the second's cut short: its first segment is there still.
+    let cut_short = second.segments().unwrap()[0].clone();
+    let kept = std::fs::read(&cut_short.path).unwrap();
+    let now = Utc.timestamp_millis_opt(START + 3 * day).unwrap();
+    let report = maintain::maintain(&archive, now).unwrap();
+    assert_eq!(
+        report.merged, 1,
+        "the second's, whatever the first's failed at"
+    );
+    std::fs::write(&cut_short.path, kept).unwrap();
+    // What a restore was building: one that may be going on, then one from hours ago.
+    let building = archive.restoring();
+    let journal = archive.dir.join("restoring.sqlite-journal");
+    std::fs::write(&building, "").unwrap();
+    std::fs::write(&journal, "").unwrap();
+    maintain::maintain(&archive, now).unwrap();
+    assert!(building.exists(), "just written");
+    let long_ago = now - chrono::Duration::hours(2);
+    let file = File::options().write(true).open(&building).unwrap();
+    file.set_modified(long_ago.into()).unwrap();
+    maintain::maintain(&archive, now).unwrap();
+    assert!(!building.exists() && !journal.exists());
+    assert!(!cut_short.path.exists(), "in the merged one");
+    let expected = digest(&path);
+    assert_eq!(built(dir.path(), &path, clock.now()), expected);
 }

@@ -1,7 +1,7 @@
 //! Point-in-time recovery: the database can be put back as it was at any moment of the last
 //! `RECOVERY_DAYS`. Every commit to it goes through its write-ahead log, and the archiver
 //! (`archiver.rs`, a thread of its own while the app runs) copies each one from there into
-//! `Recovery/` beside the database (`archive.rs`), with the time it was made, before it lets the
+//! `Recovery/` beside the database (`Archive::of`), with the time it was made, before it lets the
 //! log be checkpointed. From a base and the commits after it the database is built again as of
 //! any of them (`restore.rs`); once a day the archive is kept to the window (`maintain.rs`).
 //!
@@ -27,14 +27,13 @@ pub mod wal;
 use std::ffi::c_int;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
-use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone as _, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, SecondsFormat, TimeZone as _, Utc};
 
 use archive::Archive;
 use archiver::{Archiver, LeftOver};
@@ -74,31 +73,19 @@ impl Default for Thresholds {
 /// How many archivers run in this process: while any does, no connection checkpoints on its own.
 static ARCHIVERS: AtomicUsize = AtomicUsize::new(0);
 
-/// Word for the archivers: a commit, or what's asked of one.
-struct Signal {
-    state: Mutex<SignalState>,
-    changed: Condvar,
-}
+/// Commits to every database this process has, counted, and word of each (and of a stop) for the
+/// archivers.
+static COMMITS: Mutex<u64> = Mutex::new(0);
+static WOKEN: Condvar = Condvar::new();
 
-#[derive(Default)]
-struct SignalState {
-    commits: u64,
-    requests: Vec<(PathBuf, Request)>,
+/// A lock that a panic elsewhere left poisoned is as good as any: what's under these is whole.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
-
-enum Request {
-    /// The same, and the archiver stops.
-    Stop(mpsc::Sender<()>),
-}
-
-static SIGNAL: LazyLock<Signal> = LazyLock::new(|| Signal {
-    state: Mutex::new(SignalState::default()),
-    changed: Condvar::new(),
-});
 
 /// The hook every connection of `Store::open` has, after each commit to its log: it wakes the
 /// archiver. Registering it turns SQLite's own checkpoint after a commit off; with no archiver
-/// running (a test's database, a second Waterway on the same one), it checkpoints as SQLite would.
+/// running (a test's database, one whose archive can't be made), it checkpoints as SQLite would.
 pub fn committed(wal: &rusqlite::hooks::Wal, pages: c_int) -> rusqlite::Result<()> {
     if ARCHIVERS.load(Ordering::SeqCst) == 0 {
         if pages >= 1000 {
@@ -106,10 +93,8 @@ pub fn committed(wal: &rusqlite::hooks::Wal, pages: c_int) -> rusqlite::Result<(
         }
         return Ok(());
     }
-    if let Ok(mut state) = SIGNAL.state.lock() {
-        state.commits += 1;
-    }
-    SIGNAL.changed.notify_all();
+    *locked(&COMMITS) += 1;
+    WOKEN.notify_all();
     Ok(())
 }
 
@@ -139,31 +124,35 @@ pub struct Prepared {
     archiving: Archiving,
 }
 
-/// Ready to archive `database`, before the app opens (and writes to) it: none if another
-/// Waterway archives it, or the archive can't be made (said in the log).
-pub fn prepare(database: &Path) -> Option<Prepared> {
-    let archive = Archive::of(database);
-    let lock = match archive.lock() {
-        Ok(Some(lock)) => lock,
-        Ok(None) => {
-            log::warn!(
-                "recovery: another Waterway archives {}: this one doesn't",
-                database.display()
-            );
-            return None;
-        }
+/// What a second Waterway on a database says, and a command that needs it quit.
+const OPEN_ALREADY: &str = "Waterway has this database open: quit it first";
+
+/// How long a Waterway starting waits for the one before it, which may still be archiving as it
+/// quits.
+const QUITTING: Duration = Duration::from_secs(5);
+
+/// Ready to archive `database`, before the app opens (and writes to) it. Another Waterway has it
+/// open: an error. None if the archive can't be made (said in the log): the mail is there to be
+/// read all the same.
+pub fn prepare(database: &Path) -> Result<Option<Prepared>> {
+    prepare_within(database, QUITTING)
+}
+
+fn prepare_within(database: &Path, quitting: Duration) -> Result<Option<Prepared>> {
+    let database = crate::resolved(database);
+    let lock = match Archive::of(&database).lock_within(quitting) {
+        Ok(lock) => lock.context(OPEN_ALREADY)?,
         Err(error) => {
             log::error!("recovery: can't archive {}: {error:#}", database.display());
-            return None;
+            return Ok(None);
         }
     };
-    let left_over = left_over(database).ok().flatten();
-    Some(Prepared {
-        database: database.to_path_buf(),
+    Ok(Some(Prepared {
+        left_over: left_over(&database).ok().flatten(),
+        database,
         lock,
-        left_over,
         archiving: Archiving::new(),
-    })
+    }))
 }
 
 /// What the log has from before the app started, and when it was last written.
@@ -179,9 +168,11 @@ fn left_over(database: &Path) -> Result<Option<LeftOver>> {
     }))
 }
 
+/// The archiver's thread, and the flag that stops it. It ends with whether everything was
+/// archived.
 struct Running {
-    database: PathBuf,
-    thread: JoinHandle<()>,
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<bool>,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -189,22 +180,11 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 /// The archiver started on a thread of its own, the database open, and the archive's upkeep on
 /// another.
 pub fn start(prepared: Prepared) {
-    let database = prepared.database.clone();
-    let spawned = std::thread::Builder::new()
-        .name("recovery".into())
-        .spawn(move || run(prepared));
-    match spawned {
-        Ok(thread) => {
-            if let Ok(mut running) = RUNNING.lock() {
-                *running = Some(Running {
-                    database: database.clone(),
-                    thread,
-                });
-            }
-        }
+    let archive = Archive::of(&prepared.database);
+    match spawn(prepared) {
+        Ok(running) => *locked(&RUNNING) = Some(running),
         Err(error) => log::error!("recovery: can't start: {error}"),
     }
-    let archive = Archive::of(&database);
     let upkeep = std::thread::Builder::new()
         .name("recovery upkeep".into())
         .spawn(move || upkeep(archive));
@@ -213,13 +193,23 @@ pub fn start(prepared: Prepared) {
     }
 }
 
-/// The archiver's thread: a pass after each commit (or each second), until it's stopped.
-fn run(prepared: Prepared) {
+fn spawn(prepared: Prepared) -> std::io::Result<Running> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = stop.clone();
+    let thread = std::thread::Builder::new()
+        .name("recovery".into())
+        .spawn(move || run(prepared, &stopping))?;
+    Ok(Running { stop, thread })
+}
+
+/// The archiver's thread: a pass after each commit (or each second), until it's stopped, then
+/// everything left archived. Whether it was.
+fn run(prepared: Prepared, stop: &AtomicBool) -> bool {
     let Prepared {
         database,
         lock,
         left_over,
-        archiving,
+        archiving: _archiving,
     } = prepared;
     let opened = Archiver::open(
         &database,
@@ -232,96 +222,63 @@ fn run(prepared: Prepared) {
         Ok(archiver) => archiver,
         Err(error) => {
             log::error!("recovery: can't archive {}: {error:#}", database.display());
-            drop(archiving);
-            return;
+            return false;
         }
     };
     log::info!("recovery: archiving {}", database.display());
-    let mut seen = SIGNAL.state.lock().map(|state| state.commits).unwrap_or(0);
+    let mut seen = *locked(&COMMITS);
     let mut failing = false;
     loop {
-        let requests = take_requests(&database, &mut seen);
-        let stop = requests
-            .iter()
-            .any(|request| matches!(request, Request::Stop(_)));
-        let result = match requests.is_empty() {
-            true => archiver.pass(false),
-            false => archiver.flush(),
+        wait(stop, &mut seen, failing);
+        let stopping = stop.load(Ordering::SeqCst);
+        let result = match stopping {
+            true => archiver.flush(),
+            false => archiver.pass(false),
         };
+        let done = result.is_ok();
         match result {
-            Err(error) if !failing => {
-                log::error!("recovery: archiving failed: {error:#}");
-                failing = true;
-            }
-            Err(_) => {}
-            Ok(()) if failing => {
-                log::info!("recovery: archiving again");
-                failing = false;
-            }
-            Ok(()) => {}
+            Err(error) if !failing => log::error!("recovery: archiving failed: {error:#}"),
+            Ok(()) if failing => log::info!("recovery: archiving again"),
+            _ => {}
         }
-        for request in requests {
-            match request {
-                Request::Stop(done) => done.send(()).ok(),
-            };
-        }
-        if stop {
-            drop(archiving);
-            return;
-        }
-        if failing {
-            std::thread::sleep(Duration::from_secs(5));
+        failing = !done;
+        if stopping {
+            return done;
         }
     }
 }
 
-/// What's asked of `database`'s archiver, once there's a commit or a request (or a second has
-/// gone by).
-fn take_requests(database: &Path, seen: &mut u64) -> Vec<Request> {
-    let Ok(state) = SIGNAL.state.lock() else {
-        return Vec::new();
-    };
-    let ours = |state: &SignalState| state.requests.iter().any(|(of, _)| of == database);
-    let waited = SIGNAL
-        .changed
-        .wait_timeout_while(state, Duration::from_secs(1), |state| {
-            state.commits == *seen && !ours(state)
-        });
-    let Ok((mut state, _)) = waited else {
-        return Vec::new();
-    };
-    *seen = state.commits;
-    let (mine, others) = std::mem::take(&mut state.requests)
-        .into_iter()
-        .partition(|(of, _)| of == database);
-    state.requests = others;
-    mine.into_iter().map(|(_, request)| request).collect()
+/// Waits for a commit after `seen`, a second at most; or, with archiving `failing`, five seconds
+/// whatever's committed. A stop ends either at once.
+fn wait(stop: &AtomicBool, seen: &mut u64, failing: bool) {
+    let longest = Duration::from_secs(if failing { 5 } else { 1 });
+    let waited = WOKEN.wait_timeout_while(locked(&COMMITS), longest, |commits| {
+        !stop.load(Ordering::SeqCst) && (failing || *commits == *seen)
+    });
+    *seen = *waited.unwrap_or_else(PoisonError::into_inner).0;
 }
 
-/// Asks the archiver something and waits for it to be done (none running: done).
-fn ask(request: impl FnOnce(mpsc::Sender<()>) -> Request) -> bool {
-    let Some(database) = RUNNING
-        .lock()
-        .ok()
-        .and_then(|running| running.as_ref().map(|running| running.database.clone()))
-    else {
-        return false;
-    };
-    let (done, wait) = mpsc::channel();
-    if let Ok(mut state) = SIGNAL.state.lock() {
-        state.requests.push((database, request(done)));
+impl Running {
+    /// Stops the archiver and waits for its thread to end, everything archived first: whether it
+    /// was. One that never got going, or panicked, has ended already.
+    fn stop(self) -> bool {
+        {
+            // Under the lock its wait looks at the flag with: not missed between the two.
+            let _commits = locked(&COMMITS);
+            self.stop.store(true, Ordering::SeqCst);
+        }
+        WOKEN.notify_all();
+        self.thread.join().unwrap_or(false)
     }
-    SIGNAL.changed.notify_all();
-    wait.recv().is_ok()
 }
 
 /// The archiver stopped, everything archived first: as the app quits.
 pub fn stop() {
-    if ask(Request::Stop)
-        && let Some(running) = RUNNING.lock().ok().and_then(|mut running| running.take())
-    {
-        running.thread.join().ok();
-        log::info!("recovery: archived everything");
+    let running = locked(&RUNNING).take();
+    match running.map(Running::stop) {
+        Some(true) => log::info!("recovery: archived everything"),
+        Some(false) => log::warn!("recovery: quit without archiving everything"),
+        None => {}
     }
 }
 
@@ -362,17 +319,16 @@ fn done(report: &maintain::Report) -> String {
 // MARK: From the command line
 
 /// Holds the archive's lock and archives everything, for a command: refused while Waterway has
-/// the database open.
+/// the database open. `database` is where it really is (`crate::resolved`).
 fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
     if !database.exists() {
         bail!("there's no database at {}", database.display());
     }
     let archive = Archive::of(database);
-    let lock = archive
-        .lock()?
-        .context("Waterway has this database open: quit it first")?;
+    let lock = archive.lock()?.context(OPEN_ALREADY)?;
     let archiving = Archiving::new();
-    let mut archiver = Archiver::open(database, lock, clock, Thresholds::default(), None)?;
+    let left_over = left_over(database).ok().flatten();
+    let mut archiver = Archiver::open(database, lock, clock, Thresholds::default(), left_over)?;
     archiver.flush()?;
     Ok((archiver, archiving))
 }
@@ -380,7 +336,7 @@ fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
 /// Does `work` to `database` with Waterway quit (refused while one has it open), every commit
 /// it makes archived as the app's are: `--import`'s.
 pub fn with_app_quit<T>(database: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
-    let (mut archiver, _archiving) = take_over(database, system_clock())?;
+    let (mut archiver, _archiving) = take_over(&crate::resolved(database), system_clock())?;
     let done = work();
     archiver.flush()?;
     done
@@ -388,9 +344,22 @@ pub fn with_app_quit<T>(database: &Path, work: impl FnOnce() -> Result<T>) -> Re
 
 /// What `--restore-points` says: what the archive can restore the database to.
 pub fn restore_points(database: &Path) -> Result<String> {
+    let database = &crate::resolved(database);
     let archive = Archive::of(database);
     let spans = restore::spans(&archive)?;
+    let unread = restore::unread(&archive, &spans)?;
+    let unread = unread.iter().map(|generation| {
+        let name = &generation.name;
+        format!(
+            "{name}, in {}, can't be read: the log says why.",
+            archive.dir.display()
+        )
+    });
     let Some(first) = spans.first() else {
+        let unread: Vec<String> = unread.collect();
+        if !unread.is_empty() {
+            return Ok(unread.join("\n"));
+        }
         return Ok(format!(
             "There's nothing in {}'s archive yet: Waterway keeps it while it runs.",
             database.display()
@@ -419,6 +388,7 @@ pub fn restore_points(database: &Path) -> Result<String> {
                 .into(),
         );
     }
+    lines.extend(unread);
     lines.push(format!(
         "The archive ({}) takes {}.",
         archive.dir.display(),
@@ -429,25 +399,24 @@ pub fn restore_points(database: &Path) -> Result<String> {
 
 /// `--restore-to TIME`: the database put back as it was then, in place.
 pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<String> {
-    let (mut archiver, _archiving) = take_over(database, clock.clone())?;
+    let database = &crate::resolved(database);
+    let (mut archiver, _archiving) = take_over(database, clock)?;
     let before = archiver.last().map(|(_, _, time)| time);
     let archive = Archive::of(database);
-    let building = archive.dir.join("restoring.sqlite");
+    let building = archive.restoring();
+    // One cut short left its own: this one has the lock.
+    remove_built(&building);
     let result = (|| {
         let built = restore::build(&archive, at.timestamp_millis(), &building)?;
         restore::check(&building, false)?;
         restore::reconcile(&building, database)?;
-        // The restore made after the last commit before it, to the millisecond: restoring to
-        // that one undoes it.
-        while before.is_some_and(|before| clock().timestamp_millis() <= before) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        // Restoring to the last commit before it undoes it.
+        archiver.next_is_later();
         restore::copy_into(&building, database)?;
         archiver.flush()?;
         Ok::<_, anyhow::Error>(built)
     })();
-    fs::remove_file(&building).ok();
-    maintain::remove_journal(&building);
+    remove_built(&building);
     let built = result?;
     log::info!(
         "recovery: restored {} to how it was at {}",
@@ -461,10 +430,7 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
         local(at.timestamp_millis())
     );
     if let Some(before) = before {
-        said.push_str(&format!(
-            "\nTo undo it: --restore-to '{}'",
-            local_precise(before)
-        ));
+        said.push_str(&format!("\nTo undo it: --restore-to '{}'", precise(before)));
     }
     Ok(said)
 }
@@ -472,11 +438,12 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
 /// `--restore-to TIME --into PATH`: how the database was then, written to a new file to look at.
 /// It has no account and nothing queued, so it never syncs.
 pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<String> {
-    if into.exists() {
+    let database = &crate::resolved(database);
+    if there(into) {
         bail!("{} is there already", into.display());
     }
     let archive = Archive::of(database);
-    let building = archive::tmp_of(into);
+    let building = free_beside(into);
     let result = (|| {
         let built = restore::build(&archive, at.timestamp_millis(), &building)?;
         restore::check(&building, false)?;
@@ -484,8 +451,7 @@ pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<S
         fs::rename(&building, into)?;
         Ok::<_, anyhow::Error>(built)
     })();
-    fs::remove_file(&building).ok();
-    maintain::remove_journal(&building);
+    remove_built(&building);
     let built = result?;
     log::info!(
         "recovery: wrote how {} was at {} to {}",
@@ -501,8 +467,29 @@ pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<S
     ))
 }
 
+/// Whether anything has the name `path`, a link that leads nowhere too.
+fn there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// A name beside `path` that nothing has, to write a file under before it's `path`.
+fn free_beside(path: &Path) -> PathBuf {
+    let mut free = archive::tmp_of(path);
+    while there(&free) {
+        free = archive::tmp_of(&free);
+    }
+    free
+}
+
+/// A database built to restore from, and what SQLite left beside it.
+fn remove_built(building: &Path) {
+    fs::remove_file(building).ok();
+    restore::remove_journal(building);
+}
+
 /// `--vacuum`: the database vacuumed now, with Waterway quit.
 pub fn vacuum_now(database: &Path) -> Result<String> {
+    let database = &crate::resolved(database);
     let (mut archiver, _archiving) = take_over(database, system_clock())?;
     let before = fs::metadata(database)?.len();
     vacuum(&crate::store::connect(database)?, database)?;
@@ -587,11 +574,7 @@ pub fn parse_time(text: &str) -> Result<DateTime<Utc>> {
         return Ok(at.with_timezone(&Utc));
     }
     let text = text.replacen('T', " ", 1);
-    let formats = [
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M",
-    ];
+    let formats = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"];
     let naive = formats
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(&text, format).ok())
@@ -611,10 +594,11 @@ pub fn local(ms: i64) -> String {
     }
 }
 
-/// The same to the millisecond, for a time to give `--restore-to`.
-fn local_precise(ms: i64) -> String {
+/// The same for a time to give `--restore-to`: to the millisecond, and with how far from UTC it
+/// is, as a clock set back for the winter says an hour of times twice.
+fn precise(ms: i64) -> String {
     match Local.timestamp_millis_opt(ms).single() {
-        Some(at) => at.format("%Y-%m-%d %H:%M:%S%.3f").to_string(),
+        Some(at) => at.to_rfc3339_opts(SecondsFormat::Millis, false),
         None => ms.to_string(),
     }
 }

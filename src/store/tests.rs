@@ -1853,6 +1853,41 @@ fn a_database_from_a_newer_waterway_isnt_opened() {
 }
 
 #[test]
+fn a_database_opened_to_read_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    store.set_setting("theme", "dark").unwrap();
+
+    // While Waterway has it open, what's still in the log too.
+    let reading = Store::open_read_only(&path).unwrap();
+    assert_eq!(reading.setting("theme").unwrap().as_deref(), Some("dark"));
+    assert!(reading.set_setting("theme", "light").is_err());
+    drop((reading, store));
+
+    // One of another version isn't opened, nor brought up to date.
+    let latest = latest_version();
+    for (version, said) in [
+        (latest - 1, "earlier Waterway"),
+        (latest + 1, "newer Waterway"),
+    ] {
+        let connection = connect(&path).unwrap();
+        connection
+            .pragma_update(None, "user_version", version)
+            .unwrap();
+        let error = Store::open_read_only(&path).err().unwrap();
+        assert!(error.to_string().contains(said), "{error}");
+        let still: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(still, version);
+    }
+    let none = dir.path().join("none.sqlite");
+    assert!(Store::open_read_only(&none).is_err());
+    assert!(!none.exists(), "not made");
+}
+
+#[test]
 fn a_version_7_database_never_gives_an_id_again_and_checks_what_rows_name() {
     let connection = Connection::open_in_memory().unwrap();
     connection

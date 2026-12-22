@@ -1,20 +1,23 @@
-//! The archive's files, in `Recovery/` beside the database. A generation is one unbroken run of
-//! the database's log, in a folder named for when it started: a base (the whole database as of a
-//! commit, the first as of the generation's start) and segments (each a run of commits: for each,
-//! when it was made, how long it left the database, and the pages it wrote). From a base and the
-//! segments after it, the database can be built again as of any commit (`restore.rs`).
+//! The archive's files, in a folder beside the database (`Archive::of`). A generation is one
+//! unbroken run of the database's log, in a folder named for when it started: a base (the whole
+//! database as of a commit, the first as of the generation's start) and segments (each a run of
+//! commits: for each, when it was made, how long it left the database, and the pages it wrote).
+//! From a base and the segments after it, the database can be built again as of any commit
+//! (`restore.rs`).
 //!
 //! Every file is gzipped, written beside its name first and renamed once it's on the disk, so a
 //! file in the archive is always whole. A base and a segment start with a header in JSON: what
 //! listing the archive needs, without reading the pages.
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -25,17 +28,30 @@ use super::wal::Position;
 const BASE_MAGIC: &[u8; 8] = b"WWBASE01";
 const SEGMENT_MAGIC: &[u8; 8] = b"WWSEGM01";
 
-/// `Recovery/`, beside the database.
+/// The folder beside a database that has what it was (`of`).
 #[derive(Clone, Debug)]
 pub struct Archive {
     pub dir: PathBuf,
 }
 
 impl Archive {
+    /// `mail.sqlite`'s is `Recovery/`; another's is named for it, `copy.sqlite.Recovery/`, so
+    /// two in one folder don't share one.
     pub fn of(database: &Path) -> Self {
-        Self {
-            dir: database.with_file_name("Recovery"),
+        let mut folder = OsString::new();
+        if let Some(name) = database.file_name().filter(|name| *name != "mail.sqlite") {
+            folder.push(name);
+            folder.push(".");
         }
+        folder.push("Recovery");
+        Self {
+            dir: database.with_file_name(folder),
+        }
+    }
+
+    /// Where a restore in place builds the database first.
+    pub fn restoring(&self) -> PathBuf {
+        self.dir.join("restoring.sqlite")
     }
 
     /// The lock a Waterway holds while it archives the database, or a restore while it works:
@@ -59,6 +75,20 @@ impl Archive {
         }
     }
 
+    /// The lock, waited for as long as `quitting` while another has it.
+    pub fn lock_within(&self, quitting: Duration) -> Result<Option<File>> {
+        const AGAIN: Duration = Duration::from_millis(50);
+        let mut waited = Duration::ZERO;
+        loop {
+            let lock = self.lock()?;
+            if lock.is_some() || waited >= quitting {
+                return Ok(lock);
+            }
+            std::thread::sleep(AGAIN);
+            waited += AGAIN;
+        }
+    }
+
     /// Its generations, oldest first.
     pub fn generations(&self) -> Result<Vec<Generation>> {
         let mut generations = Vec::new();
@@ -77,20 +107,28 @@ impl Archive {
                 });
             }
         }
-        generations.sort_by(|a, b| a.name.cmp(&b.name));
+        generations.sort_by(|a, b| a.order().cmp(&b.order()));
         Ok(generations)
     }
 
     /// A new generation's folder, named for `at` (UTC, to the second; a second one in the same
-    /// second has `-2`).
+    /// second has `-2`), or for when the newest there started, if the clock was set back since:
+    /// by their names it's the newest.
     pub fn new_generation(&self, at: DateTime<Utc>) -> Result<Generation> {
         fs::create_dir_all(&self.dir)?;
-        let stem = at.format("%Y-%m-%dT%H%M%SZ").to_string();
-        for n in 1.. {
+        let mut stem = at.format("%Y-%m-%dT%H%M%S").to_string();
+        let mut first = 1;
+        if let Some(newest) = self.generations()?.last() {
+            let (its, n) = newest.order();
+            if its >= stem.as_str() {
+                (stem, first) = (its.to_string(), n + 1);
+            }
+        }
+        for n in first.. {
             let name = if n == 1 {
-                stem.clone()
+                format!("{stem}Z")
             } else {
-                format!("{stem}-{n}")
+                format!("{stem}Z-{n}")
             };
             let dir = self.dir.join(&name);
             match fs::create_dir(&dir) {
@@ -220,6 +258,24 @@ impl Generation {
         name.len() >= 18 && stem.ends_with('Z') && name.as_bytes()[10] == b'T'
     }
 
+    /// What its name says of its place among the others: when it started, then which of those
+    /// that did in the same second.
+    pub fn order(&self) -> (&str, u32) {
+        let (stem, n) = self.name.split_once('Z').unwrap_or((&self.name, ""));
+        (stem, n.trim_start_matches('-').parse().unwrap_or(1))
+    }
+
+    /// When its name says it started, to the second, in ms since 1970.
+    pub fn started(&self) -> Option<i64> {
+        let at = NaiveDateTime::parse_from_str(self.order().0, "%Y-%m-%dT%H%M%S").ok()?;
+        Some(at.and_utc().timestamp_millis())
+    }
+
+    /// Whether its start was cut short, before it had a base: nothing can be restored from it.
+    pub fn unstarted(&self) -> bool {
+        self.bases().is_ok_and(|bases| bases.is_empty())
+    }
+
     /// Its bases, by commit.
     pub fn bases(&self) -> Result<Vec<Named>> {
         let mut bases = self.files(|name| {
@@ -237,22 +293,31 @@ impl Generation {
     /// Its segments in order, each commit in one of them: where a merged one and those it was
     /// made from are both there (a merge cut short), the merged one.
     pub fn segments(&self) -> Result<Vec<Named>> {
+        Ok(self.all_segments()?.0)
+    }
+
+    /// The segments whose every commit is in a merged one too: left by a merge cut short.
+    pub fn superseded(&self) -> Result<Vec<Named>> {
+        Ok(self.all_segments()?.1)
+    }
+
+    /// `segments`, and `superseded`.
+    fn all_segments(&self) -> Result<(Vec<Named>, Vec<Named>)> {
         let mut all = self.files(|name| {
             let (first, last) = name.strip_suffix(".wal.gz")?.split_once('-')?;
             Some((first.parse().ok()?, last.parse().ok()?))
         })?;
         all.sort_by(|a, b| a.first.cmp(&b.first).then(b.last.cmp(&a.last)));
         let mut segments: Vec<Named> = Vec::new();
+        let mut superseded = Vec::new();
         for segment in all {
-            if segments
-                .last()
-                .is_some_and(|before| segment.first <= before.last)
-            {
-                continue;
+            match segments.last() {
+                Some(before) if segment.last <= before.last => superseded.push(segment),
+                Some(before) if segment.first <= before.last => {}
+                _ => segments.push(segment),
             }
-            segments.push(segment);
         }
-        Ok(segments)
+        Ok((segments, superseded))
     }
 
     fn files(&self, parse: impl Fn(&str) -> Option<(u64, u64)>) -> Result<Vec<Named>> {
@@ -318,14 +383,6 @@ impl Generation {
             time: header.time,
             position: header.position,
         }))
-    }
-
-    /// When it starts: its first base's time (what it can be restored to from there on).
-    pub fn start(&self) -> Result<Option<i64>> {
-        match self.bases()?.first() {
-            Some(base) => Ok(Some(read_base_header(&base.path)?.time)),
-            None => Ok(None),
-        }
     }
 }
 

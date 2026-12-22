@@ -36,8 +36,9 @@ installed="$to/Waterway.app"
 ((build)) && script/bundle
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
 
-# The installed Waterway's process, if it's running (its executable's path starts its command).
-running() { pgrep -f "$installed/Contents/MacOS/Waterway" >/dev/null; }
+# The installed Waterway's process, if it's running (its executable's path starts its command, in
+# whatever capitals it was started with: the disk doesn't tell them apart).
+running() { pgrep -if "$installed/Contents/MacOS/Waterway" >/dev/null; }
 was_open=0
 if running; then
   was_open=1

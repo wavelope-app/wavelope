@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::os::unix::fs::FileExt as _;
+use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -26,25 +26,58 @@ pub struct Span {
     pub commits: u64,
 }
 
-/// The archive's generations that can be restored to, oldest first.
+/// The archive's generations that can be restored to, oldest first. One that can't be read is
+/// said in the log and left out (`unread`): the others can be restored to all the same.
 pub fn spans(archive: &Archive) -> Result<Vec<Span>> {
     let mut spans = Vec::new();
     for generation in archive.generations()? {
-        let (Some(start), Some(end)) = (generation.start()?, generation.end()?) else {
-            continue;
-        };
-        let first = match generation.bases()?.first() {
-            Some(base) => read_base_header(&base.path)?.commit,
-            None => continue,
-        };
-        spans.push(Span {
-            generation,
-            start,
-            end: end.time,
-            commits: end.commit - first,
-        });
+        match span(&generation) {
+            Ok(span) => spans.extend(span),
+            Err(error) => log::warn!(
+                "recovery: generation {} can't be read: {error:#}",
+                generation.name
+            ),
+        }
     }
     Ok(spans)
+}
+
+/// What `generation` can be restored to: up to its last segment that can be read. None if its
+/// start was cut short.
+fn span(generation: &Generation) -> Result<Option<Span>> {
+    let bases = generation.bases()?;
+    let (Some(first), Some(last)) = (bases.first(), bases.last()) else {
+        return Ok(None);
+    };
+    let (first, last) = (
+        read_base_header(&first.path)?,
+        read_base_header(&last.path)?,
+    );
+    let (mut commit, mut end) = (last.commit, last.time);
+    for segment in generation.segments()?.iter().rev() {
+        match read_segment_header(&segment.path) {
+            Ok(header) => {
+                (commit, end) = (header.last, header.last_time);
+                break;
+            }
+            Err(error) => log::warn!("recovery: a segment can't be read: {error:#}"),
+        }
+    }
+    Ok(Some(Span {
+        generation: generation.clone(),
+        start: first.time,
+        end,
+        commits: commit.saturating_sub(first.commit),
+    }))
+}
+
+/// The generations that got going but aren't among `spans`: they can't be read.
+pub fn unread(archive: &Archive, spans: &[Span]) -> Result<Vec<Generation>> {
+    let mut generations = archive.generations()?;
+    generations.retain(|generation| {
+        !spans.iter().any(|span| span.generation == *generation) && !generation.unstarted()
+    });
+    Ok(generations)
 }
 
 /// What was built: the database as of commit `commit`, made at `time`.
@@ -58,8 +91,10 @@ pub struct Built {
 /// new file).
 pub fn build(archive: &Archive, at: i64, out: &Path) -> Result<Built> {
     let spans = spans(archive)?;
+    let unread = unread(archive, &spans)?;
     let Some(span) = spans.iter().rev().find(|span| span.start <= at) else {
         match spans.first() {
+            None if !unread.is_empty() => bail!("the archive can't be read: the log says why"),
             Some(oldest) => bail!(
                 "the archive goes back to {} only",
                 super::local(oldest.start)
@@ -67,10 +102,24 @@ pub fn build(archive: &Archive, at: i64, out: &Path) -> Result<Built> {
             None => bail!("there's nothing in the archive yet"),
         }
     };
+    // What the database was then may be in a later one that can't be read: said, rather than
+    // given as it was before.
+    let lost = unread.iter().find(|generation| {
+        generation.order() > span.generation.order()
+            && generation.started().is_some_and(|started| started <= at)
+    });
+    if let Some(lost) = lost {
+        bail!(
+            "generation {}, which has it, can't be read: before it, the archive goes up to {}",
+            lost.name,
+            super::local(span.end)
+        );
+    }
     build_in(&span.generation, at, out)
 }
 
-/// The database as of the last commit at or before `at` in `generation`, built into `out`.
+/// The database as of the last commit at or before `at` in `generation`, built into `out`, a new
+/// file that's mine alone to read, as the mail in it is.
 pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
     let mut base = None;
     for named in generation.bases()? {
@@ -82,10 +131,10 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
     let Some((named, header)) = base else {
         bail!("generation {} starts after that", generation.name);
     };
-    fs::remove_file(out).ok();
     let file = File::options()
         .create_new(true)
         .write(true)
+        .mode(0o600)
         .open(out)
         .with_context(|| format!("creating {}", out.display()))?;
     let page_size = header.page_size;
@@ -110,8 +159,15 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
         if segment.last <= built.commit {
             continue;
         }
-        if read_segment_header(&segment.path)?.first_time > at {
-            break;
+        match read_segment_header(&segment.path) {
+            Ok(header) if header.first_time > at => break,
+            Ok(_) => {}
+            // As of the last commit before it, that's all there is to read.
+            Err(_) if built.time >= at => break,
+            Err(error) => {
+                let last = super::local(built.time);
+                return Err(error.context(format!("the archive can't be read after {last}")));
+            }
         }
         let (mut reader, header) = Reader::segment(&segment.path)?;
         if header.page_size != page_size {
@@ -171,6 +227,13 @@ pub fn check(path: &Path, quick: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether the database attached as `schema` has `table`.
+fn has_table(connection: &Connection, schema: &str, table: &str) -> Result<bool> {
+    let sql = format!("SELECT 1 FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1");
+    let found = connection.query_row(&sql, [table], |_| Ok(())).optional()?;
+    Ok(found.is_some())
+}
+
 /// Where a restore notes the queued changes it took out of the queue: never sent, so not sent
 /// since either (`reconcile`).
 const WITHDRAWN: &str = "withdrawn_changes";
@@ -186,14 +249,7 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
         .to_str()
         .context("the database's path isn't UTF-8")?;
     connection.execute("ATTACH DATABASE ?1 AS live", [live])?;
-    let has = |schema: &str, table: &str| -> Result<bool> {
-        let sql =
-            format!("SELECT 1 FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1");
-        Ok(connection
-            .query_row(&sql, [table], |_| Ok(()))
-            .optional()?
-            .is_some())
-    };
+    let has = |schema: &str, table: &str| has_table(&connection, schema, table);
     let ids = |sql: &str| -> Result<BTreeSet<i64>> {
         let mut statement = connection.prepare(sql)?;
         let ids = statement.query_map([], |row| row.get(0))?;
@@ -347,15 +403,7 @@ fn reconcile_cards(connection: &Connection) -> Result<()> {
 pub fn detach(path: &Path) -> Result<()> {
     let connection = Connection::open(path)?;
     for table in ["sync_state", "pending_changes"] {
-        let exists = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
-                [table],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        if exists {
+        if has_table(&connection, "main", table)? {
             connection.execute(&format!("DELETE FROM {table}"), [])?;
         }
     }
@@ -371,5 +419,14 @@ pub fn copy_into(path: &Path, database: &Path) -> Result<()> {
     match backup.step(-1)? {
         rusqlite::backup::StepResult::Done => Ok(()),
         other => bail!("the restore was cut short ({other:?})"),
+    }
+}
+
+/// What SQLite left beside a database it checked.
+pub fn remove_journal(path: &Path) {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        fs::remove_file(name).ok();
     }
 }

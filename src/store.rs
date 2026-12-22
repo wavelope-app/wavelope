@@ -97,19 +97,37 @@ pub fn latest_version() -> i64 {
 
 /// A connection to the database file at `path`, as every one of Waterway's is: in WAL mode,
 /// archived (`recovery::committed`, which leaves checkpoints to the archiver), never
-/// checkpointing as it closes, and its log cut back to 64 MiB once it starts over.
+/// checkpointing as it closes, and its log cut back to 64 MiB once it starts over. What one does
+/// checkpoint, with no archiver running, is on the disk before the log may start over.
 pub fn connect(path: &Path) -> Result<Connection> {
     let connection =
         Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "checkpoint_fullfsync", true)?;
     connection.pragma_update(None, "journal_size_limit", 64 << 20)?;
+    never_checkpoint_on_close(&connection)?;
+    connection.wal_hook(Some(crate::recovery::committed));
+    Ok(connection)
+}
+
+/// The log left as it is as `connection` closes: only the archiver checkpoints it.
+pub fn never_checkpoint_on_close(connection: &Connection) -> Result<()> {
     connection.set_db_config(
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
         true,
     )?;
-    connection.wal_hook(Some(crate::recovery::committed));
-    Ok(connection)
+    Ok(())
+}
+
+/// The version of the database's schema, one this Waterway knows.
+fn known_version(connection: &Connection) -> Result<i64> {
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let latest = latest_version();
+    if version > latest {
+        bail!("the database is from a newer Waterway (version {version}; this one knows {latest})");
+    }
+    Ok(version)
 }
 
 pub struct Store {
@@ -150,19 +168,38 @@ impl Store {
         Self::with_connection(connection, Some(path.canonicalize()?))
     }
 
+    /// The database at `path` as it is, only to read: for a command that says something of it,
+    /// with Waterway open on it or not. One from an earlier Waterway isn't brought up to date.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("opening {}", path.display()))?;
+        never_checkpoint_on_close(&connection)?;
+        let version = known_version(&connection)?;
+        let latest = latest_version();
+        if version < latest {
+            bail!(
+                "the database is from an earlier Waterway (version {version}; this one knows \
+                 {latest}): open it with this one first, which updates it"
+            );
+        }
+        Ok(Self {
+            connection,
+            path: Some(path.canonicalize()?),
+        })
+    }
+
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Self> {
         Self::with_connection(Connection::open_in_memory()?, None)
     }
 
     fn with_connection(connection: Connection, path: Option<PathBuf>) -> Result<Self> {
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let version = known_version(&connection)?;
         let latest = latest_version();
-        if version > latest {
-            bail!(
-                "the database is from a newer Waterway (version {version}; this one knows {latest})"
-            );
-        }
         // Off while the schema changes: a step that builds a table again drops the old one,
         // which would delete what refers to it. `migrate` checks the keys after each step.
         connection.pragma_update(None, "foreign_keys", "OFF")?;

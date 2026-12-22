@@ -82,6 +82,7 @@ mod wheel;
 mod window_state;
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use gpui::{
@@ -295,7 +296,7 @@ impl Args {
                     "there's no database at {}",
                     self.database.display()
                 );
-                let store = Store::open(&self.database)?;
+                let store = Store::open_read_only(&self.database)?;
                 let records: Vec<serde_json::Value> = (store.record_files()?.into_iter())
                     .map(|(record, message)| serde_json::json!({"message": message, "record": record}))
                     .collect();
@@ -334,7 +335,7 @@ impl Args {
         if dry_run {
             // Only read: the database's account, as it is.
             let account = match self.database.exists() {
-                true => account(&Store::open(&self.database)?)?,
+                true => account(&Store::open_read_only(&self.database)?)?,
                 false => None,
             };
             let report = sync::import_mbox(&self.database, file, account, true, progress)?;
@@ -525,9 +526,10 @@ pub fn now(cx: &App) -> Instant {
     cx.background_executor().now()
 }
 
-/// Whether `WATERWAY_DEBUG` is set: the log goes to stderr.
+/// Whether `WATERWAY_DEBUG` is set, as the app starts: the log goes to stderr.
 pub fn debugging() -> bool {
-    std::env::var_os("WATERWAY_DEBUG").is_some()
+    static SET: LazyLock<bool> = LazyLock::new(|| std::env::var_os("WATERWAY_DEBUG").is_some());
+    *SET
 }
 
 /// A failure there's nothing to do about but go on: `result.log_err("save the draft")` prints
@@ -601,11 +603,11 @@ fn main() {
                 std::process::id()
             );
             args.env_account = overrides.account();
-            // The archive ready before anything is written, so it has every commit.
-            let archiving = recovery::prepare(&args.database);
+            // The archive ready before anything is written, so it has every commit; and only if
+            // no other Waterway has the database open.
+            let archiving = recovery::prepare(&args.database)?;
             let store = args.open()?;
-            // Vacuumed as it starts, if that gives back enough: only by the Waterway that
-            // archives it (another has it open, which a VACUUM would hold up).
+            // Vacuumed as it starts, if that gives back enough, and the archive has what it was.
             let vacuum = archiving.as_ref().and_then(|_| {
                 recovery::vacuum_due(&store)
                     .log_err("see whether to vacuum")
