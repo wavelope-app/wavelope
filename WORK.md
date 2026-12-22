@@ -80,9 +80,9 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 ### 2026-12-22 — The countdown waits for pictures still loading
 
 - [x] A message with a long picture was counted down as read with its end off the page. A picture whose HTML doesn't say its size takes no room until it's loaded, so the end was on the page for a moment, and a countdown goes on once started. It now waits while a picture in the message, in what it forwards or in a message above it is still to come (`Texts::grow`). One that fails holds nothing up, and one from the web has 20 seconds at most.
-- [x] Checks: 610 Rust tests; 2,329 off screen, `long-picture` new and failing without the fix; VM core, `news`, `new-sender` and `window` 326, 0 failed (`target/e2e-vm/20261222-184943/`).
+- [x] Checks: 610 Rust tests; 2,329 off screen, `long-picture` new and failing without the fix; VM core, `news`, `new-sender` and `window` 326, 0 failed (`target/e2e-vm/20261222-184943/`); full before the merge 594, 0 failed (`target/e2e-vm/20261222-190538/`).
 
-### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`)
+### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`, merged)
 
 - [x] **`core/` (`waterway-core`)** has the store, the sync, JMAP, parsing, rich text, spelling, addresses, recovery, sample mail, and what's done to mail and contacts with its undo (`mail::Actions`). It has no gpui. The Mac app in `src/` keeps the drawing, input, windows, globals and events. Nothing changes for whoever uses it.
 - [x] **`script/check-core`** fails if a UI framework gets into the core's dependencies, if the core doesn't lint on its own, or if it doesn't build for an iPhone.
