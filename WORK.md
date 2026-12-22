@@ -68,7 +68,21 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] A picture drawn in a link has the image's menu alone: nothing there copies its link's URL (Safari's menu has Copy Link beside the image's items). A newsletter's buttons and banners are often such pictures.
 - [ ] A link in a message being written (compose) has no Copy URL: a right-click there opens the editing menu (Cut, Copy, Paste), as before.
 
+### Sign-off (2026-12-22)
+
+- [ ] A sign-off on the same line as its closing ("Thanks, Tom", "Best, Tom") isn't muted, nor the closing on the line above it ("Thanks," over "Tom"): only the name alone is.
+- [ ] A sign-off with punctuation after the name ("Tom.", "Tom!"), a nickname their names don't give ("Tommy" for Tom Baker, unless their contact's name is it) or initials ("TB") isn't muted. Nor is a name above a last line that isn't one ("Sent from my iPhone" under it).
+- [ ] The list's preview still shows the sign-off: it leaves out the `-- ` signature only (`Rich::preview` doesn't know the sender).
+- [ ] A `-- ` line in a quote mutes everything after it, the reply's own lines between quotes under it too (`email_view::signature`, as before).
+
 ## Done
+
+### 2026-12-22 — A message's sign-off with its sender's name is muted (main)
+
+- [x] Asked: signatures like "—Tom", or the first name or full name alone on the last line, faint as the `-- ` signature is, when it's the sender's name (0482fe2).
+- [x] `Rich::sign_off`: the last line of what's written (before an unquoted `-- ` line and the quote at the end, so the same line with the quote shown or folded), blank lines and pictures aside, unquoted, plain text, with text above it. After a leading run of `-`, `‐`, `–`, `—`, `―` or `~` and spaces, it's the sender's whole name, first name or first and last names, folded (`contacts::fold`: case and diacritics aside). A name written last name first ("Baker, Tom") is read the other way round, one with a comma after it ("Tom Baker, PhD") without what follows; a From whose name is an address gives none.
+- [x] The names: the From's and the sender's contact's (`email_view::sender_names`, through `Store::sender`, so mine are my card's); a forward's from its own From. `email_view::signature` mutes that line and, as before, the `-- ` line to the end.
+- [x] Checks: formatting and both Clippy runs clean. 522 Rust tests (2 new: the sign-offs muted and not, in rich.rs; the names from the From and the contact, in email_view.rs; the muting test extended). Off screen, 2018 passed, 0 failed. `script/vm/e2e core` 232 passed, 0 failed: in the screenshots Jana's "Jana", Maria's "Maria" over her `-- ` signature, and Tom's "Tom" in the message Maria forwards are faint, "Thanks," above Maria's stays dark.
 
 ### 2026-12-21 — A right-click on a link in a message opens its menu: Copy URL (main)
 
