@@ -9,12 +9,12 @@
 //! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
 //! cursor is marked as the cursor moves (j and k, a count); `v` again stops, those rows staying
 //! marked, so another stretch can be marked elsewhere. Marking, the mouse moving selects nothing,
-//! and a click marks its row rather than opening it (`Marks::click`), the keys going on from
-//! there; a ⇧click, every row from the one selected last to it. Not marking, a ⇧click starts at its
-//! row, as `v` does. `⇧V` unmarks the row the cursor's
-//! on (marking, it stops there, the rest staying marked). Escape unmarks them all. A key that
-//! does something to a message then does it to every row marked (`MailList::targets`), and they're
-//! unmarked. A marked row's sheet is gold.
+//! and a click marks its row rather than opening it, or unmarks one that's marked (`Marks::click`),
+//! the keys going on from there; a ⇧click, every row from the one selected last to it. Not marking,
+//! a ⇧click starts at its row, as `v` does. `⇧V` unmarks the row the cursor's on (marking, it stops
+//! there, the rest staying marked). Escape unmarks them all. A key that does something to a message
+//! then does it to every row marked (`MailList::targets`), and they're unmarked. A marked row's
+//! sheet is gold.
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -31,6 +31,8 @@ pub struct Marks<K> {
     marked: HashSet<K>,
     /// Marking: from this row to the cursor.
     from: Option<K>,
+    /// That row itself isn't: a click unmarked it.
+    without: bool,
 }
 
 impl<K> Default for Marks<K> {
@@ -38,6 +40,7 @@ impl<K> Default for Marks<K> {
         Self {
             marked: HashSet::new(),
             from: None,
+            without: false,
         }
     }
 }
@@ -56,30 +59,34 @@ impl<K: Clone + Eq + Hash> Marks<K> {
     /// `v`: marking from `cursor`, or, marking, stopped, the stretch staying marked (`order` is
     /// the list's rows, in order).
     pub fn toggle(&mut self, cursor: Option<&K>, order: &[K]) {
-        match self.from.take() {
-            Some(from) => {
-                let stretch = stretch(&from, cursor, order);
-                self.marked.extend(order[stretch].iter().cloned());
-            }
-            None => self.from = cursor.cloned(),
+        if self.marking() {
+            self.marked = self.all(cursor, order).into_iter().collect();
+            self.from = None;
+        } else {
+            self.from = cursor.cloned();
         }
+        self.without = false;
     }
 
     /// A click on `clicked`, the cursor still where it was, on `cursor`: marking, that row's marked
-    /// too, what was staying marked; with `shift`, so are those between the two. Marking goes on
-    /// from it. Not marking, one with `shift` starts it, as `v` on that row would. Whether it's
+    /// too, what was staying marked, or unmarked if it was; with `shift`, it's marked, and so are
+    /// those between the two (but `cursor`'s, if a click just unmarked it). Marking goes on from
+    /// it. Not marking, one with `shift` starts it, as `v` on that row would. Whether it's
     /// marking then: a click does what it does otherwise if not.
     pub fn click(&mut self, clicked: &K, shift: bool, cursor: Option<&K>, order: &[K]) -> bool {
-        let Some(from) = self.from.take() else {
+        if !self.marking() {
             self.from = shift.then(|| clicked.clone());
             return shift;
-        };
-        let mut mark = |stretch: Range<usize>| self.marked.extend(order[stretch].iter().cloned());
-        mark(stretch(&from, cursor, order));
-        if shift {
-            mark(stretch(cursor.unwrap_or(&from), Some(clicked), order));
         }
-        self.from = Some(clicked.clone());
+        self.marked = self.all(cursor, order).into_iter().collect();
+        let (before, without) = (self.from.replace(clicked.clone()), self.without);
+        self.without = !shift && self.marked.remove(clicked);
+        if shift && let Some(last) = cursor.or(before.as_ref()) {
+            let unmarked = (without && before.as_ref() == Some(last)).then_some(last);
+            let stretch = &order[stretch(last, Some(clicked), order)];
+            let taken = stretch.iter().filter(|key| Some(*key) != unmarked);
+            self.marked.extend(taken.cloned());
+        }
         true
     }
 
@@ -89,6 +96,9 @@ impl<K: Clone + Eq + Hash> Marks<K> {
         let Some(cursor) = cursor else {
             return false;
         };
+        if !self.all(Some(cursor), order).contains(cursor) {
+            return false;
+        }
         if self.marking() {
             self.toggle(Some(cursor), order);
         }
@@ -102,6 +112,7 @@ impl<K: Clone + Eq + Hash> Marks<K> {
             .filter(|key| keep.contains(key))
             .collect();
         self.from = None;
+        self.without = false;
     }
 
     /// Escape, or done: none marked, `v` off. Whether any were.
@@ -109,6 +120,7 @@ impl<K: Clone + Eq + Hash> Marks<K> {
         let any = !self.is_empty();
         self.marked.clear();
         self.from = None;
+        self.without = false;
         any
     }
 
@@ -118,8 +130,11 @@ impl<K: Clone + Eq + Hash> Marks<K> {
             Some(from) => stretch(from, cursor, order),
             None => 0..0,
         };
+        let unmarked = self.from.as_ref().filter(|_| self.without);
         (order.iter().enumerate())
-            .filter(|(index, key)| stretch.contains(index) || self.marked.contains(key))
+            .filter(|(index, key)| {
+                stretch.contains(index) && Some(*key) != unmarked || self.marked.contains(key)
+            })
             .map(|(_, key)| key.clone())
             .collect()
     }
@@ -133,6 +148,7 @@ impl<K: Clone + Eq + Hash> Marks<K> {
         self.marked.retain(|key| order.contains(key));
         if self.from.as_ref().is_some_and(|from| !order.contains(from)) {
             self.from = None;
+            self.without = false;
         }
     }
 }
@@ -283,9 +299,39 @@ mod tests {
         // The keys go on from the row clicked last.
         assert!(marks.click(&7, false, Some(&3), &order));
         assert_eq!(marks.all(Some(&8), &order), order);
-        // One marked already, clicked, stays so.
-        assert!(marks.click(&1, false, Some(&7), &order));
-        assert_eq!(marks.all(Some(&1), &order), [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn marking_a_click_on_a_marked_row_unmarks_it() {
+        let order = [1, 2, 3, 4, 5, 6];
+        let mut marks = Marks::default();
+        marks.toggle(Some(&1), &order);
+        // In the stretch the cursor's at: it alone goes, marking still on.
+        assert!(marks.click(&2, false, Some(&4), &order));
+        assert!(marks.marking());
+        assert_eq!(marks.all(Some(&2), &order), [1, 3, 4]);
+        // Nothing for ⇧V there. The keys mark on from it, not it; back on it, as it was.
+        assert!(!marks.unmark(Some(&2), &order));
+        assert!(marks.marking());
+        assert_eq!(marks.all(Some(&5), &order), [1, 3, 4, 5]);
+        assert_eq!(marks.all(Some(&2), &order), [1, 3, 4]);
+        // Clicked again, it's marked; and again, not.
+        assert!(marks.click(&2, false, Some(&2), &order));
+        assert_eq!(marks.all(Some(&2), &order), [1, 2, 3, 4]);
+        assert!(marks.click(&2, false, Some(&2), &order));
+        // ⇧click from it: those after it, up to the one clicked, which stays marked if it was.
+        assert!(marks.click(&5, true, Some(&2), &order));
+        assert_eq!(marks.all(Some(&5), &order), [1, 3, 4, 5]);
+        assert!(marks.click(&4, true, Some(&5), &order));
+        assert_eq!(marks.all(Some(&4), &order), [1, 3, 4, 5]);
+        // The last one unmarked: none are, marking still; `v` stops it with nothing left.
+        for key in [1, 3, 4, 5] {
+            assert!(marks.click(&key, false, None, &order));
+        }
+        assert!(marks.all(Some(&5), &order).is_empty());
+        assert!(marks.marking());
+        marks.toggle(Some(&5), &order);
+        assert!(marks.is_empty());
     }
 
     #[test]

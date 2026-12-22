@@ -1393,7 +1393,7 @@ impl MailList {
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                // Marking, a click marks it; a ⇧click starts marking.
+                // Marking, a click marks it, or unmarks it; a ⇧click starts marking.
                 let (cursor, shift) = (this.cursor_thread(), event.modifiers().shift);
                 let marking = this.marks.marking();
                 let marked = (this.marks).click(&thread, shift, cursor.as_ref(), &this.threads());

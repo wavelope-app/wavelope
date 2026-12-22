@@ -30,7 +30,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - A row has the thread's subject, how many messages it has, a paperclip for attachments, the sender's picture and name, and the start of the text. Writings' lists say whom it's to instead.
 - An unread message's subject is semibold and its sheet's corner is folded.
 - Mailboxes other than Sort through and Get back to load as you scroll, under date headings.
-- The gold dot marks the selected row. `j`, `k` or a moving mouse moves it. A `⇧`-click on a row starts marking there, as `v` does. While marking, the mouse moves the dot only with a click, which marks the row instead of opening it, and a `⇧`-click marks every row from the last selected one to it.
+- The gold dot marks the selected row. `j`, `k` or a moving mouse moves it. A `⇧`-click on a row starts marking there, as `v` does. While marking, the mouse moves the dot only with a click, which marks the row instead of opening it, or unmarks a marked one, and a `⇧`-click marks every row from the last selected one to it.
 
 ### Reading
 
@@ -337,7 +337,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `4j`, `4a`, `5G` | A count first: that far, that many rows from the selected one, or to that row |
 | `v` | Start or stop marking rows; a key then acts on all marked, and Escape unmarks them |
 | `⇧`-click | Start marking at that row; while marking, mark every row from the last selected one to it |
-| Click | While marking: mark that row |
+| Click | While marking: mark that row, or unmark it |
 | `⇧V` | Unmark the selected row |
 
 ### Reading

@@ -89,7 +89,7 @@ const SECTIONS: &[Section] = &[
             ),
             (
                 &["⇧Click"],
-                "Start marking at a row; marking, mark all up to it (a click, that one)",
+                "Start marking at a row; marking, mark all up to it (a click marks or unmarks one)",
             ),
             (&["⇧V"], "Unmark the selected row (marking, it stops there)"),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),

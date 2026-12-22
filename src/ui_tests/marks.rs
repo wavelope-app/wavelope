@@ -184,6 +184,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("⇧click up, on the second: all five", up)?;
     ui.wait(ms(100));
     ui.shot("shift-clicked");
+    ui.click(places[2]);
+    let unmarked = ui.log_since(&marked(&[rows[0], rows[1], rows[3], rows[4]]));
+    ui.check("a click on the third, marked, unmarks it", unmarked)?;
+    let opened = ui.log_since("opened email") || ui.log_since("stopped marking");
+    ui.check("not opening it, marking still on", !opened)?;
+    ui.wait(ms(100));
+    ui.shot("click-unmarked");
+    ui.log_mark();
+    ui.click(places[2]);
+    let again = ui.log_since(&marked(&rows[..5]));
+    ui.check("clicked again, it's marked", again)?;
     ui.key_logs("v", "v again stops", "stopped marking")?;
     ui.log_mark();
     ui.mouse_to((places[3].0 + 30, places[3].1));
@@ -424,6 +435,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     };
     let clicked = ui.log_since(&ids(&cards[..2]));
     ui.check("a click marks a card", clicked)?;
+    ui.click(cards[1].1);
+    let unmarked = ui.lines_since().contains(&ids(&cards[..1]));
+    ui.check("again, unmarks it", unmarked)?;
+    ui.click(cards[1].1);
     ui.shift_click(cards[3].1);
     let through = ui.log_since(&ids(&cards));
     ui.check("⇧click, those up to it", through)?;
