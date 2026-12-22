@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: marking as read, a pill on the paper's edge</title>
+<!--
+  Phase 7.11 (TASK.md): "Redesign the "Marking as read" count down. It should not make the email
+  paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and
+  in center bottom, vertically centered and floating over the paper edge."
+
+  Today (email_view.rs, render_countdown): once the current message's end is on the page, above the
+  drawers, a ring 13 across fills up in `success` beside "Marking as read" (13 × 1.05 medium), in
+  the sheet's bottom left corner, 44 in, in the middle of the bottom padding (44, the sides'), for
+  3 seconds (MARK_READ_AFTER); then it's gone and the folded corners unfold. It's drawn over the
+  padding and makes no room of its own, but the padding is where it lives: the bottom of an unread
+  message reads as a margin kept for it.
+
+  Here it's a pill centred on the sheet's bottom edge, half over the paper and half over the page,
+  so nothing in the sheet is for it. Four ways (the list on the left), with Now to compare:
+   2. Tint: the paper's pill in a hairline of green, a pale green filling it from the left, the words
+      in green over it.
+   3. Solid: outlined in green, filled with it from the left, the words turning white (dark: the
+      page's dark) where the green has reached.
+   4. Its edge traced: the paper's pill, its outline drawn round in green, from the top's middle.
+   5. The ring in a pill: today's ring and words, in the pill, on the edge.
+  Read, it says so for a moment (✓ Read) and goes, or goes at once (R). The bottom padding stays 44,
+  or is the top's 34 now that nothing's in it (B).
+
+  Cases: a message alone (the drawers under it); in a thread, the next sheet 16 under it, so the pill
+  (26 high, 13 under the edge) clears it by 3; with a forward, its box ending the sheet.
+
+  What's real: theme.rs's colours (light, and Warm graphite), as oklch; sizes as points, the
+  interface's × 1.05; the window 1280 × 900, the toolbar 56, the drawers' row 56; the column 880;
+  the sheet's padding 34 / 44, the text 20/31, the folded corners 24 lined in the accent; 3 seconds.
+  Made up: the mail. Keys: ← → ways, 1 2 3 cases, T light or dark, R what it says when read, B the
+  bottom padding, Space pauses, the slider scrubs. What's picked is kept in localStorage and in the
+  link (#way=tint&case=thread&theme=dark&read=say&pad=44).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.35; pointer-events: none; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 270px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  #side { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 2px 12px; min-height: 28px; font-size: 12.5px; color: var(--muted); }
+  .above button { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; min-width: 64px; }
+  .above input[type=range] { width: 260px; }
+  .above output { font-variant-numeric: tabular-nums; min-width: 160px; color: var(--ink); }
+  #stage { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The app's window ---- */
+  .win {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); background: var(--background); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+  .page { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding-top: 21px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; }
+  .drawers { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--toolbar-text); background: var(--background); }
+  .drawers::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; background: linear-gradient(transparent, var(--background)); pointer-events: none; }
+  .dw { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; border-radius: 999px; font-size: 16.8px; font-weight: 500; background: var(--drawer-field); box-shadow: var(--ghost-sh); }
+  .dw.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .dw svg { width: 19px; height: 19px; }
+  .dw .n { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12.3px; font-weight: 700; }
+  .dw kbd { min-width: 19px; height: 19px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font: 600 11.55px/1 'Waterway Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+
+  /* A message, who wrote it in the margin */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 18px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .face { flex: none; width: 52px; height: 52px; margin-bottom: 10px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: oklch(0.98 0.01 var(--h)); background: linear-gradient(160deg, oklch(0.72 0.09 var(--h)), oklch(0.52 0.10 var(--h))); }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .msg { position: relative; padding: 34px 44px var(--pad-bottom, 44px); background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 15.5px; }
+  .msg p:last-child { margin: 0; }
+  .memo { display: flex; gap: 28px; align-items: baseline; padding-bottom: 14px; margin: -6px 0 22px; border-bottom: 1px solid var(--separator); font-size: 16.8px; }
+  .memo span { color: var(--secondary); font-size: 14.7px; }
+  .memo b { font-weight: 600; }
+  .dot { position: absolute; left: 18px; top: 43px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .sig { color: var(--signature); }
+  /* A forward's box, ending the sheet (render_forward, Bead) */
+  .fwd { position: relative; margin: 28px -22px 0; padding: 26px 22px 20px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--forward-line); }
+  .fwd .lbl { position: absolute; left: 18px; top: -11px; padding: 0 6px; background: var(--sheet); font-size: 13.65px; font-weight: 600; color: var(--forward-ink); }
+  .fwd .fm { font-size: 15.75px; color: var(--secondary); margin-bottom: 12px; }
+  .fwd .fm b { color: var(--text); font-weight: 600; }
+
+  /* The folded corners of an unread sheet (fold.rs), unfolding once read */
+  .corner { position: absolute; width: 24px; height: 24px; transition: transform 380ms cubic-bezier(0.4, 0, 0.2, 1), opacity 380ms; }
+  .corner.tr { right: 0; top: 0; background: linear-gradient(225deg, var(--background) 50%, var(--fold) 50%); transform-origin: 100% 0; }
+  .corner.bl { left: 0; bottom: 0; background: linear-gradient(45deg, var(--background) 50%, var(--fold) 50%); transform-origin: 0 100%; }
+  .read .corner { transform: scale(0); opacity: 0; }
+
+  /* ---- 1. Now: the ring and its words in the bottom left corner ---- */
+  .now-cd { position: absolute; left: 44px; bottom: 9.4px; height: 25.2px; display: flex; align-items: center; gap: 6px; font-size: 13.65px; font-weight: 500; color: var(--success); }
+  .ring { flex: none; width: 13px; height: 13px; }
+  .ring circle { fill: none; stroke-width: 2; }
+  .ring .track { stroke: color-mix(in oklab, var(--success) 22%, transparent); }
+  .ring .done { stroke: var(--success); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+
+  /* ---- 2 to 5. A pill on the edge ---- */
+  .cd {
+    position: absolute; left: 50%; bottom: 0; z-index: 2; height: 26px; transform: translate(-50%, 50%);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 13px; border-radius: 999px; overflow: hidden;
+    font-size: 13.65px; line-height: 1; font-weight: 500; white-space: nowrap; color: var(--success);
+    background: var(--sheet); box-shadow: var(--cd-sh);
+    transition: opacity 260ms ease-out, transform 260ms ease-out;
+  }
+  /* Its ring, over what fills it */
+  .cd::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 var(--cd-ring-w, 1px) var(--cd-ring); pointer-events: none; }
+  .cd .words { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
+  .cd .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--cd-tint); }
+  .cd svg.tick { width: 13px; height: 13px; }
+  .cd.gone { opacity: 0; transform: translate(-50%, 50%) scale(0.92); }
+  .cd.hidden { opacity: 0; transition: none; }
+  /* 3. Solid: the words over the green in the page's light */
+  .cd.solid { --cd-ring: var(--success); --cd-ring-w: 1.5px; }
+  .cd.solid .over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--success); color: var(--on-success); z-index: 2; }
+  /* 4. Its edge traced */
+  .cd.trace { --cd-ring: var(--border); overflow: visible; }
+  .cd.trace svg.edge { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
+  .cd.trace svg.edge rect { fill: none; stroke: var(--success); stroke-width: 2; stroke-linecap: round; }
+  /* A message's sheet in a thread, after the current one */
+  .next .msg { padding-bottom: 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Marking as read</h1>
+  <div class="group"><span class="label">Case</span><div class="segmented" id="cases"></div></div>
+  <div class="group"><span class="label">Theme</span><div class="segmented" id="themes"></div></div>
+  <div class="group" id="read-group"><span class="label">Once read</span><div class="segmented" id="reads"></div></div>
+  <div class="group"><span class="label">Bottom padding</span><div class="segmented" id="pads"></div></div>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> ways<i>·</i><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> cases<i>·</i><kbd>T</kbd> theme<i>·</i><kbd>R</kbd> once read<i>·</i><kbd>B</kbd> padding<i>·</i><kbd>Space</kbd> pause</div>
+</header>
+<main>
+  <nav id="ways"></nav>
+  <div id="side">
+    <div class="above"><button id="play">Pause</button><input type="range" id="scrub" min="0" max="1000" step="1"><output id="when"></output></div>
+    <div id="stage"></div>
+    <div id="caption"></div>
+  </div>
+</main>
+<script>
+// MARK: The ways and cases
+
+const WAYS = [
+  { id: 'now', name: 'Now', blurb: 'A ring filling in green beside “Marking as read”, in the sheet’s bottom left corner, in the middle of its bottom padding.',
+    caption: '<b>Now.</b> <code>render_countdown</code>: the ring (13 across, a 2 line) and “Marking as read” at 13 × 1.05 medium, in <code>success</code>, 44 in from the sheet’s left, centred in its 44 of bottom padding. It makes no room of its own, but it’s in the padding, so the bottom of an unread message reads as a margin kept for it, and the words sit under the text as if they were the message’s last line.' },
+  { id: 'tint', name: 'Tint', rec: true, blurb: 'A pill on the paper’s bottom edge, centred, half over the page. A pale green fills it from the left; the words in green over it.',
+    caption: '<b>Tint.</b> A pill 26 high, padded 13, centred on the sheet’s bottom edge (its middle on the edge: 13 over the paper, 13 over the page), on the paper’s colour, a 1 hairline of green (<code>success</code> at 35%) and the list sheets’ close shadow. “Marking as read” at 13 × 1.05 medium in <code>success</code>; behind the words, <code>success</code> at 16% (dark 26%) fills it from the left over the 3 seconds. Read, it says “✓ Read” for 400 ms and fades in 260 ms as the corners unfold (R: it fades at once). Nothing in the sheet is for it: the padding is free (B). It starts when all of the pill is on the page, above the drawers, as the line does today: 13 past the edge.' },
+  { id: 'solid', name: 'Solid', blurb: 'Outlined in green, filled with it from the left; the words turn white where the green has reached.',
+    caption: '<b>Solid.</b> The same pill outlined 1.5 in <code>success</code>, filled with it from the left; the words in green, and in the page’s light (white; dark: the page’s dark) where the green has reached them, so the fill reads letter by letter. Stronger: the green bar at the foot of every unread message is the brightest thing on the page for 3 seconds.' },
+  { id: 'trace', name: 'Its edge traced', blurb: 'The paper’s pill in a gray hairline; its outline drawn round in green from the top’s middle, as the ring is now.',
+    caption: '<b>Its edge traced.</b> The pill in the paper’s colour and a hairline of <code>border</code>; a 2 line of <code>success</code> drawn round its outline clockwise from the middle of its top, as today’s ring fills, closing at 3 seconds. The words in green. The quietest of the pills: a thin line moving.' },
+  { id: 'ringpill', name: 'The ring in a pill', blurb: 'Today’s ring and words, in a pill on the edge: the least change, moved.',
+    caption: '<b>The ring in a pill.</b> Today’s ring and words as they are, on the paper’s pill in a green hairline, centred on the edge. The ring says how far it is, the pill only where.' },
+];
+const CASES = [
+  { id: 'alone', name: 'A message' },
+  { id: 'thread', name: 'In a thread' },
+  { id: 'forward', name: 'With a forward' },
+];
+const THEME_NAMES = [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
+const READS = [{ id: 'say', name: '✓ Read, then goes' }, { id: 'fade', name: 'Goes at once' }];
+const PADS = [{ id: '44', name: '44, the sides’ (now)' }, { id: '34', name: '34, the top’s' }];
+
+// The timeline, looping: waiting to be read to its end, counting, read, at rest.
+const WAIT = 700, COUNT = 3000, SAY = 400, FADE = 260, REST = 1600;
+const LOOP = WAIT + COUNT + SAY + FADE + REST;
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const svg = (name, cls = '', width = 2) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)', secondary: 'oklch(0.520 0.011 78)',
+    signature: 'oklch(0.590 0.010 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', success: 'oklch(0.560 0.140 150)',
+    'selection-dot': 'oklch(0.760 0.150 82)', fold: 'oklch(0.580 0.160 250)', 'toolbar-text': 'oklch(0.440 0.011 78)',
+    'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'forward-line': 'oklch(0.850 0.014 88)', 'forward-ink': 'oklch(0.520 0.070 80)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-text': 'oklch(0.360 0.080 75)', 'back-front': 'oklch(0.635 0.195 27)', 'back-text': 'oklch(0.990 0.010 25)',
+    'cd-ring': 'oklch(0.560 0.140 150 / 0.35)', 'cd-tint': 'oklch(0.560 0.140 150 / 0.16)', 'on-success': 'oklch(0.996 0.002 88)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)',
+    signature: 'oklch(0.635 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', success: 'oklch(0.780 0.135 155)',
+    'selection-dot': 'oklch(0.820 0.140 86)', fold: 'oklch(0.620 0.130 245)', 'toolbar-text': 'oklch(0.770 0.010 80)',
+    'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'forward-line': 'oklch(0.405 0.008 70)', 'forward-ink': 'oklch(0.780 0.075 85)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-text': 'oklch(0.240 0.045 80)', 'back-front': 'oklch(0.580 0.140 27)', 'back-text': 'oklch(0.950 0.012 25)',
+    'cd-ring': 'oklch(0.780 0.135 155 / 0.40)', 'cd-tint': 'oklch(0.780 0.135 155 / 0.26)', 'on-success': 'oklch(0.215 0.005 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const shadow = (layers, [l, c, h, a], scale = 1) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha * scale).toFixed(3)})`).join(', ');
+
+// MARK: State
+
+const state = { way: 'tint', case: 'alone', theme: 'light', read: 'say', pad: '44', t: 0, playing: true };
+try { Object.assign(state, JSON.parse(localStorage.getItem('waterway-read-countdown') || '{}'), { t: 0, playing: true }); } catch {}
+const hash = location.hash.slice(1);
+for (const part of hash.split('&')) {
+  const [k, v] = part.split('=');
+  if (k === 'way' && WAYS.some(w => w.id === v)) state.way = v;
+  if (k === 'case' && CASES.some(c => c.id === v)) state.case = v;
+  if (k === 'theme' && THEMES[v]) state.theme = v;
+  if (k === 'read' && READS.some(r => r.id === v)) state.read = v;
+  if (k === 'pad' && PADS.some(p => p.id === v)) state.pad = v;
+  // #at=2200: stopped at that moment of the loop (for pictures of it).
+  if (k === 'at') { state.t = +v; state.playing = false; }
+}
+const save = () => {
+  localStorage.setItem('waterway-read-countdown', JSON.stringify({ way: state.way, case: state.case, theme: state.theme, read: state.read, pad: state.pad }));
+  history.replaceState(null, '', `#way=${state.way}&case=${state.case}&theme=${state.theme}&read=${state.read}&pad=${state.pad}`);
+};
+
+// MARK: The page
+
+const DRAWERS = `<div class="drawers"><span class="dw">Archive<kbd>A</kbd></span><span class="dw open">Sort through<span class="n" style="background:var(--sort-front);color:var(--sort-text)">10</span><kbd>S</kbd></span><span class="dw">Get back to<span class="n" style="background:var(--back-front);color:var(--back-text)">1</span><kbd>D</kbd></span>
+  <div style="position:absolute;right:12px;top:12px;display:flex;gap:12px"><span class="dw" style="padding-left:11px">${svg('ban')}<kbd>E</kbd></span><span class="dw" style="padding-left:11px">${svg('shield')}<kbd>X</kbd></span><span class="dw" style="padding-left:11px">${svg('trash')}<kbd>T</kbd></span></div></div>`;
+
+function countdownMarkup() {
+  if (state.way === 'now') {
+    return `<div class="now-cd" id="cd"><svg class="ring" viewBox="0 0 13 13"><circle class="track" cx="6.5" cy="6.5" r="5.5"/><circle class="done" id="arc" cx="6.5" cy="6.5" r="5.5"/></svg>Marking as read</div>`;
+  }
+  const ring = state.way === 'ringpill' ? '<svg class="ring" viewBox="0 0 13 13"><circle class="track" cx="6.5" cy="6.5" r="5.5"/><circle class="done" id="arc" cx="6.5" cy="6.5" r="5.5"/></svg>' : '';
+  const words = `<span class="words" id="words">${ring}<span id="say">Marking as read</span></span>`;
+  if (state.way === 'solid') return `<div class="cd solid" id="cd">${words}<div class="over" id="over">${ring}<span class="say2">Marking as read</span></div></div>`;
+  if (state.way === 'trace') return `<div class="cd trace" id="cd">${words}<svg class="edge" id="edge"><rect id="edge-rect"/></svg></div>`;
+  return `<div class="cd" id="cd"><div class="fill" id="fill" style="display:${state.way === 'tint' ? 'block' : 'none'}"></div>${words}</div>`;
+}
+
+function sheet({ current, body, fwd, h, name, when, initials, next }) {
+  return `<div class="sw${next ? ' next' : ''}">
+    <div class="who"><div class="face" style="--h:${h}">${initials}</div><b>${name}</b><span>${when}</span></div>
+    <div class="msg" ${current ? 'id="current"' : ''}>${current ? '<i class="dot"></i>' : ''}
+      <div class="memo"><span>To</span><b>you</b></div>${body}${fwd || ''}
+      ${current ? `<i class="corner tr"></i><i class="corner bl"></i>${countdownMarkup()}` : ''}
+    </div></div>`;
+}
+
+function page() {
+  const jana = { h: 350, name: 'Jana Nováková', initials: 'JN' };
+  const body = '<p>Ahoj!</p><p>The weather looks good for Saturday. Shall we take the early train from Poprad at 7:10? We could be at the lake by ten and back before it gets dark.</p><p class="sig">Jana</p>';
+  let sheets;
+  if (state.case === 'alone') {
+    sheets = sheet({ ...jana, when: '10 minutes ago', current: true, body });
+  } else if (state.case === 'thread') {
+    sheets = sheet({ ...jana, when: '2 hours ago', current: true, body: '<p>Ahoj!</p><p>The weather looks good for Saturday. Shall we take the early train from Poprad at 7:10?</p><p class="sig">Jana</p>' })
+      + sheet({ h: 25, name: 'Peter Horváth', initials: 'PH', when: '1 hour ago', next: true, body: '<p>Count me in. I’ll bring the thermos and the map.</p>' });
+  } else {
+    sheets = sheet({ ...jana, when: '1 day ago', current: true, body: '<p>See below, from the hut. They still have beds for Saturday night.</p>',
+      fwd: `<div class="fwd"><span class="lbl">Forwarded</span><div class="fm"><b>Chata pri Zelenom plese</b> · Sent 19 December 2026</div><p>Dobrý deň, on Saturday we have four beds left in the big room. Breakfast is from 7.</p></div>` });
+  }
+  const title = state.case === 'forward' ? 'Fwd: Beds on Saturday' : 'Saturday in the Tatras';
+  return `<div class="bar"><div class="lights"><i></i><i></i><i></i></div><div class="back">${svg('chevronLeft')}<span>Sort through</span></div>
+    <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+    <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="col"><div class="title">${title}</div>${sheets}</div>${DRAWERS}</div>`;
+}
+
+// MARK: Drawing
+
+let scale = 1;
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const stage = document.getElementById('stage');
+  stage.innerHTML = `<div class="win" id="win">${page()}</div>`;
+  const win = document.getElementById('win');
+  const t = THEMES[state.theme];
+  for (const [k, v] of Object.entries(t)) if (k !== 'shadowColor') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadowColor));
+  win.style.setProperty('--ghost-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadowColor, 0.4));
+  win.style.setProperty('--cd-sh', shadow(CARD_SHADOW, t.shadowColor));
+  win.style.setProperty('--pad-bottom', `${state.pad}px`);
+  scale = Math.min(1, stage.clientWidth / 1280);
+  win.style.transform = `scale(${scale})`;
+  stage.style.height = `${900 * scale}px`;
+  // The traced edge: the pill's outline, from the middle of its top.
+  const edge = document.getElementById('edge');
+  if (edge) {
+    const cd = document.getElementById('cd');
+    const w = cd.offsetWidth, h = cd.offsetHeight;
+    edge.setAttribute('width', w); edge.setAttribute('height', h);
+    const rect = document.getElementById('edge-rect');
+    Object.entries({ x: 1, y: 1, width: w - 2, height: h - 2, rx: (h - 2) / 2 }).forEach(([k, v]) => rect.setAttribute(k, v));
+    // An SVG rect's outline starts at its top left corner's end: shift it to the top's middle.
+    const length = 2 * (w - h) + Math.PI * (h - 2);
+    rect.dataset.length = length;
+    rect.style.strokeDasharray = `${length}`;
+    rect.dataset.shift = (w - 2) / 2 - (h - 2) / 2;
+  }
+  chrome();
+  frame();
+}
+
+// Where the loop is: what the countdown shows at `t`.
+function frame() {
+  const t = state.t % LOOP;
+  const cd = document.getElementById('cd');
+  const current = document.getElementById('current');
+  if (!cd) return;
+  const counting = t >= WAIT && t < WAIT + COUNT;
+  const progress = Math.min(1, Math.max(0, (t - WAIT) / COUNT));
+  const read = t >= WAIT + COUNT;
+  const saying = state.way !== 'now' && state.read === 'say' && read && t < WAIT + COUNT + SAY;
+  const gone = read && !saying;
+  current.parentElement.classList.toggle('read', read);
+  if (state.way === 'now') {
+    cd.style.opacity = counting ? 1 : 0;
+  } else {
+    cd.classList.toggle('hidden', t < WAIT);
+    cd.classList.toggle('gone', gone);
+    const say = document.getElementById('say');
+    const label = saying ? 'Read' : 'Marking as read';
+    if (say.textContent !== label) say.textContent = label;
+    const words = document.getElementById('words');
+    const tick = words.querySelector('.tick');
+    if (saying && !tick) words.insertAdjacentHTML('afterbegin', svg('check', 'tick', 2.4));
+    if (!saying && tick) tick.remove();
+  }
+  const p = read ? 1 : progress;
+  const fill = document.getElementById('fill');
+  if (fill) fill.style.width = `${p * 100}%`;
+  const over = document.getElementById('over');
+  if (over) {
+    over.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
+    over.querySelector('.say2').textContent = saying ? 'Read' : 'Marking as read';
+  }
+  const arc = document.getElementById('arc');
+  if (arc) {
+    const c = 2 * Math.PI * 5.5;
+    arc.style.strokeDasharray = `${c * p} ${c}`;
+  }
+  const rect = document.getElementById('edge-rect');
+  if (rect) {
+    const length = +rect.dataset.length;
+    rect.style.strokeDasharray = `${length * p} ${length}`;
+    rect.style.strokeDashoffset = `${-rect.dataset.shift}`;
+  }
+  const phase = t < WAIT ? 'waiting for its end to be on the page' : counting ? `counting: ${(progress * 3).toFixed(1)} of 3 s` : saying ? 'read: says so' : 'read: the corners unfolded';
+  document.getElementById('when').textContent = phase;
+  document.getElementById('scrub').value = Math.round(t / LOOP * 1000);
+}
+
+let last = null;
+function tick(now) {
+  if (last !== null && state.playing) { state.t = (state.t + (now - last)) % LOOP; frame(); }
+  last = now;
+  requestAnimationFrame(tick);
+}
+
+function segmented(id, items, value, set) {
+  const el = document.getElementById(id);
+  el.innerHTML = items.map(i => `<button data-id="${i.id}" class="${i.id === value ? 'on' : ''}">${i.name}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.id); };
+}
+
+function chrome() {
+  const way = WAYS.find(w => w.id === state.way);
+  const nav = document.getElementById('ways');
+  nav.innerHTML = '<p class="intro">“Marking as read” as a pill <b>on the paper’s bottom edge</b>, centred, filling over 3 seconds. Today’s to compare.</p>' +
+    WAYS.map((w, i) => `<button class="item${w.id === state.way ? ' on' : ''}" data-id="${w.id}"><div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.rec ? '<span class="rec">Suggested</span>' : ''}</div><p>${w.blurb}</p></button>`).join('');
+  nav.onclick = (e) => { const b = e.target.closest('.item'); if (b) set({ way: b.dataset.id }); };
+  segmented('cases', CASES.map((c, i) => ({ id: c.id, name: `${i + 1} ${c.name}` })), state.case, id => set({ case: id }));
+  segmented('themes', THEME_NAMES, state.theme, id => set({ theme: id }));
+  segmented('reads', READS, state.read, id => set({ read: id }));
+  segmented('pads', PADS, state.pad, id => set({ pad: id }));
+  document.getElementById('read-group').classList.toggle('off', state.way === 'now');
+  document.getElementById('caption').innerHTML = way.caption;
+  document.getElementById('play').textContent = state.playing ? 'Pause' : 'Play';
+}
+
+function set(change) { Object.assign(state, change); save(); render(); }
+
+document.getElementById('play').onclick = () => { state.playing = !state.playing; chrome(); };
+document.getElementById('scrub').oninput = (e) => { state.playing = false; state.t = e.target.value / 1000 * LOOP; chrome(); frame(); };
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const wi = WAYS.findIndex(w => w.id === state.way);
+  const k = e.key;
+  if (k === 'ArrowRight') set({ way: WAYS[(wi + 1) % WAYS.length].id });
+  else if (k === 'ArrowLeft') set({ way: WAYS[(wi + WAYS.length - 1) % WAYS.length].id });
+  else if (k >= '1' && k <= '3') set({ case: CASES[+k - 1].id });
+  else if (k === 't' || k === 'T') set({ theme: state.theme === 'light' ? 'dark' : 'light' });
+  else if (k === 'r' || k === 'R') set({ read: state.read === 'say' ? 'fade' : 'say' });
+  else if (k === 'b' || k === 'B') set({ pad: state.pad === '44' ? '34' : '44' });
+  else if (k === ' ') { state.playing = !state.playing; chrome(); }
+  else return;
+  e.preventDefault();
+});
+window.addEventListener('resize', render);
+document.fonts.ready.then(render);
+render();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
