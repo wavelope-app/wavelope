@@ -10,10 +10,11 @@
 //! copy no row names any more is cleared as the app starts (`sweep_attachments`).
 
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use rusqlite::params;
@@ -182,7 +183,8 @@ impl Store {
     /// copies once its undo is gone (the app quit), a download whose message went without
     /// taking it along. Before anything else uses the folder, as the app starts. Only a folder
     /// named as Waterway names them (`<id>-…`), and the files in it: nothing else, and nothing
-    /// deeper. Returns how many folders went.
+    /// deeper. Folders go by their names, as the rows' paths are another folder's once the
+    /// database has been moved. Returns how many went.
     pub fn sweep_attachments(&self) -> Result<usize> {
         if self.path.is_none() {
             return Ok(0);
@@ -194,10 +196,11 @@ impl Store {
         let mut statement = self
             .connection
             .prepare("SELECT path FROM attachments WHERE path IS NOT NULL")?;
-        let named: HashSet<PathBuf> = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .filter_map(|path| path.ok())
-            .filter_map(|path| Path::new(&path).parent().map(Path::to_path_buf))
+        let paths: Vec<String> = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let named: HashSet<&OsStr> = (paths.iter())
+            .filter_map(|path| Path::new(path).parent()?.file_name())
             .collect();
         let mut swept = 0;
         for entry in entries.flatten() {
@@ -206,7 +209,7 @@ impl Store {
                 .and_then(|name| name.split_once('-'))
                 .is_some_and(|(id, _)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
             let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            if !ours || !is_dir || named.contains(&dir) {
+            if !ours || !is_dir || named.contains(entry.file_name().as_os_str()) {
                 continue;
             }
             for file in fs::read_dir(&dir).into_iter().flatten().flatten() {

@@ -17,7 +17,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use anyhow::Result;
-use rusqlite::{OptionalExtension as _, params};
+use rusqlite::{OptionalExtension as _, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::records::digest;
@@ -147,30 +147,36 @@ impl CardPlan {
     }
 }
 
+const CARD_COLUMNS: &str = "id, uid, kind, ours, contact_id, emails, written";
+
+fn read_card(row: &Row) -> rusqlite::Result<CardRow> {
+    let emails: String = row.get("emails")?;
+    let written: Option<String> = row.get("written")?;
+    Ok(CardRow {
+        id: row.get("id")?,
+        uid: row.get("uid")?,
+        group: row.get::<_, String>("kind")? == "group",
+        ours: row.get("ours")?,
+        contact_id: row.get("contact_id")?,
+        emails: serde_json::from_str(&emails).unwrap_or_default(),
+        written: written.and_then(|written| serde_json::from_str(&written).ok()),
+    })
+}
+
 impl Store {
     /// The cards as the sync last saw them.
     pub fn card_rows(&self) -> Result<Vec<CardRow>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT id, uid, kind, ours, contact_id, emails, written FROM cards ORDER BY id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let emails: String = row.get(5)?;
-            let written: Option<String> = row.get(6)?;
-            Ok(CardRow {
-                id: row.get(0)?,
-                uid: row.get(1)?,
-                group: row.get::<_, String>(2)? == "group",
-                ours: row.get(3)?,
-                contact_id: row.get(4)?,
-                emails: serde_json::from_str(&emails).unwrap_or_default(),
-                written: written.and_then(|written| serde_json::from_str(&written).ok()),
-            })
-        })?;
+        let mut statement = (self.connection)
+            .prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM cards ORDER BY id"))?;
+        let rows = statement.query_map([], read_card)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     fn card_row(&self, id: &str) -> Result<Option<CardRow>> {
-        Ok(self.card_rows()?.into_iter().find(|row| row.id == id))
+        Ok((self.connection)
+            .prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM cards WHERE id = ?1"))?
+            .query_row([id], read_card)
+            .optional()?)
     }
 
     fn save_card_row(&self, row: &CardRow) -> Result<()> {
@@ -310,8 +316,12 @@ impl Store {
         if !(here.approved || here.me) || here.blocked || here.spam {
             return Ok(None);
         }
-        let taken = (self.card_rows()?.iter())
-            .any(|row| row.id != card.id && !row.group && row.contact_id == Some(id));
+        let taken: bool = (self.connection)
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM cards
+                                WHERE contact_id = ?1 AND id <> ?2 AND kind <> 'group')",
+            )?
+            .query_row(params![id, card.id], |row| row.get(0))?;
         if taken {
             return Ok(None);
         }

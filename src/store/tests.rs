@@ -1120,6 +1120,36 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
 }
 
 #[test]
+fn a_drafts_file_is_kept_as_the_database_opens_in_another_folder() {
+    let old = tempfile::tempdir().unwrap();
+    let store = Store::open(&old.path().join("mail.sqlite")).unwrap();
+    let draft = Draft {
+        to: "jana@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Here.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(1)).unwrap();
+    let file = store
+        .attach_data(id, "plan.pdf", "application/pdf", b"%PDF")
+        .unwrap();
+    let copy = file.path.unwrap();
+    let kept = copy.strip_prefix(old.path().canonicalize().unwrap());
+    let kept = kept.unwrap().to_path_buf();
+    drop(store);
+    let new = tempfile::tempdir().unwrap();
+    let moved = new.path().join("Waterway");
+    std::fs::rename(old.path(), &moved).unwrap();
+    let store = Store::open(&moved.join("mail.sqlite")).unwrap();
+    assert_eq!(store.sweep_attachments().unwrap(), 0);
+    assert!(moved.join(kept).exists());
+}
+
+#[test]
 fn a_drafts_files_are_copied_here_removed_kept_through_a_discard_and_sent() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("mail.sqlite")).unwrap();
