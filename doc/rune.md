@@ -34,3 +34,5 @@ Before committing to it, test what the proof of concept didn't touch:
 - Background sync and notifications, which likely need native code.
 
 If writing mail feels right, keep going with Rune.
+
+The message editor and the animations have since been built in Rune on the Mac, and compared with gpui: [rune-vs-gpui.md](rune-vs-gpui.md).

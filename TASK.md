@@ -423,14 +423,3 @@ Write to or forward messages to AI agents, configured in contacts. Only availabl
 ## Peak
 
 Howering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
-
-## Rune POC
-
-Build a POC of the message editor in [Rune](https://github.com/anomalyco/rune), including EN/SK spellcheck, auto-diacritics, toolbar and all the features the current editor has.
-
-Also build a POC of message animations: folding and flying and unread corners.
-
-Including test coverage, idiomatic to Rune.
-
-Then compare the implementation against what we have with GPUI. The point is to assess whether we should refactor the whole project into Rune, considering that we'll want to in near future build an iOS version of this application, which Rune seems to be well positioned for and a small POC for that is already present in the codebase.
-

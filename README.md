@@ -185,6 +185,8 @@ script/watch-log                  # follow the installed app's log
 
 `ios/` is a proof of concept of Waterway for iPhone, on sample mail only: see [ios/README.md](ios/README.md).
 
+`rune-poc/` is the message editor and the message animations built in Rune, to compare with gpui: see [rune-poc/README.md](rune-poc/README.md) and [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md).
+
 ### Installing, and its log
 
 `script/install` builds the app and swaps it in over the one in /Applications. If Waterway is open, it waits for it to quit and then opens the new build. `--no-build` installs the build there is, and `--to DIR` installs elsewhere and opens nothing. Only the app is replaced: the database, attachments, log and Keychain token stay. A newer build upgrades the database as it opens it, and an older build refuses a database from a newer one.
