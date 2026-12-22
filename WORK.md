@@ -77,14 +77,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
-### 2026-12-22 — Marking with the mouse (`phase-8.1`)
+### 2026-12-22 — Marking with the mouse (`phase-8.1`, merged)
 
-- [x] While `v` marks, the mouse moving selects nothing. A click marks its row instead of opening it, and a `⇧`-click every row from the last selected one to it, both included. In mail lists, search results and Contacts (`Marks::click`).
+- [x] While `v` marks, the mouse moving selects nothing. A click marks its row instead of opening it, or unmarks one that's marked, and a `⇧`-click every row from the last selected one to it, both included. In mail lists, search results and Contacts (`Marks::click`).
 - [x] Not marking, a `⇧`-click starts marking at its row.
-- Decision: while marking, a click on a row marked already leaves it marked (`⇧V` unmarks), and a `⌘`-click marks too, opening no window.
-- [x] Checks: 618 Rust tests; 2,388 off screen (`marks`); VM full 594, 0 failed (`target/e2e-vm/20261222-201122/`). No VM scenario marks with the mouse.
+- Decision: a row unmarked with a click leaves marking on, even with none left marked. `j`, `k` and a `⇧`-click go on from it without marking it again.
+- Decision: while marking, a `⌘`-click marks or unmarks too, opening no window.
+- [x] Checks: 619 Rust tests; 2,392 off screen (`marks`); VM full 594, 0 failed (`target/e2e-vm/20261222-202119/`). No VM scenario marks with the mouse.
 
-### 2026-12-22 — Phase 8.1: what merged contacts differ in is picked (`phase-8.1`)
+### 2026-12-22 — Phase 8.1: what merged contacts differ in is picked (`phase-8.1`, merged)
 
 - [x] **Merging contacts that differ** in name, picture, company, where their mail goes or language has each value to pick from in the question, a line for each: a click, or `←` `→` in a line and `↑` `↓` between them (`h` `l` `k` `j` and Tab too). The one's they merge into is picked at first. Contacts that agree are asked about as before (`store/merge.rs`, `confirm/choices.rs`).
 - [x] **What's picked stays picked on another Mac.** That one read the merge's tombstone first, merged the two its own way, took that for a change of its own and would have written its name over the one picked. A merge that follows a tombstone isn't a change here any more.
