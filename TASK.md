@@ -384,6 +384,8 @@ Contact merging: use the currently selected contact (golden dot) for the preferr
 
 Redesign and align all confirmation popups. HTML mockup with variations, that display all confirmation modals we use.
 
+With that, let's also come up with unified style for all the buttons. I want more of a pill design, and let's review the colors for each style. HTML mockup first.
+
 Redesign the "Marking as read" count down. It should not make the email paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and in center bottom, vertically centered and floating over the paper edge.
 
 ## Misc ideas
