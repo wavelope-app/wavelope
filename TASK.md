@@ -410,6 +410,10 @@ Sticky thread title/subject. As content is scrolled past it, it decreases in fon
 
 Review automatic fetching of contact profile pictures, for approved contacts. Gravatar and the DNS standard for this. We want some reasonable periodic check for updated profile pictures.
 
+## Phase 8.4
+
+When forwarding a message in the editor it should not be editable, rather rendered in the same way as when receiving a forwarded message. Start with HTML mockup first.
+
 ## Misc ideas
 
 ### Attachment security
