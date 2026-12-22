@@ -84,7 +84,6 @@ const NAME_SIZE: f32 = 18. * UI_SCALE;
 const NAME_LINE_HEIGHT: f32 = 24. * UI_SCALE;
 const ADDRESS_SIZE: f32 = 14. * UI_SCALE;
 const ADDRESS_LINE_HEIGHT: f32 = 20. * UI_SCALE;
-/// What an empty index (or search) says, and the room under the last card.
 /// Under the last card, room for the drawers.
 const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
 

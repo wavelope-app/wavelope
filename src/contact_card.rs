@@ -13,8 +13,8 @@
 //! opening the editor on their page in the main window.
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Window, canvas,
-    div, point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Window,
+    canvas, div, point, prelude::*, px, size,
 };
 
 use crate::LogErr;
@@ -364,12 +364,11 @@ pub fn on_card(theme: &Theme) -> Theme {
     }
 }
 
-fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
-    let theme = &on_card(theme(cx));
+/// Who they are, on both cards: their picture, and beside it their name, company and addresses,
+/// where their mail goes and the language mail to them starts in.
+fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
     let contact = &card.contact;
     let size = card.measures();
-    let hovering = card.hovering();
-    let (symbol, word, meaning, color) = status(contact, theme);
     // A field wraps: one too long for the card stays on its line, cut off.
     let name = div()
         .h(px(size.name_line_height))
@@ -429,8 +428,49 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     ))),
             )
     });
-    // Over a page, the word alone: no room for what it means.
-    let status_line = div()
+    let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
+    let picture = if card.hovering() {
+        // Over a page, their picture opens their page.
+        let id = contact.id;
+        div()
+            .id("picture on the hover card")
+            .relative()
+            .flex_none()
+            .cursor_pointer()
+            .on_click(move |_: &ClickEvent, _, cx| {
+                crate::hover_card::hide_all(cx);
+                crate::root::show_contact_in_main_window(id, cx);
+            })
+            .child(picture)
+            .child(position("picture on the hover card".to_string()))
+            .into_any_element()
+    } else {
+        picture.into_any_element()
+    };
+    div()
+        .flex()
+        .gap(px(size.picture_gap))
+        .child(picture)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(name)
+                .children(company)
+                .children(addresses)
+                .child(status_line(card, theme))
+                .children(language_line(card, theme)),
+        )
+        .into_any_element()
+}
+
+/// Where their mail goes, and on their page what that means (over a page, no room for it).
+fn status_line(card: &ContactCard, theme: &Theme) -> impl IntoElement {
+    let size = card.measures();
+    let (symbol, word, meaning, color) = status(&card.contact, theme);
+    div()
         .mt(px(size.status_gap))
         .h(px(size.status_line_height))
         .flex()
@@ -445,7 +485,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 .text_color(color)
                 .child(word),
         )
-        .when(!hovering, |this| {
+        .when(!card.hovering(), |this| {
             this.child(ui::name_dot(theme)).child(
                 div()
                     .min_w_0()
@@ -453,9 +493,13 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .text_color(theme.secondary_text)
                     .child(meaning),
             )
-        });
-    // Anyone else's, the language mail to them starts in, and on their page where that's from.
-    let language = card.language.as_ref().map(|(language, source)| {
+        })
+}
+
+/// Anyone else's, the language mail to them starts in, and on their page where that's from.
+fn language_line(card: &ContactCard, theme: &Theme) -> Option<impl IntoElement> {
+    let size = card.measures();
+    card.language.as_ref().map(|(language, source)| {
         div()
             .h(px(size.status_line_height))
             .flex()
@@ -475,7 +519,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .child(language.label())
                     .child(position(card.spot("language on the card", "language"))),
             )
-            .when(!hovering, |this| {
+            .when(!card.hovering(), |this| {
                 this.child(ui::name_dot(theme)).child(
                     div()
                         .min_w_0()
@@ -484,45 +528,21 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                         .child(SharedString::from(source.clone())),
                 )
             })
-    });
-    let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
-    let picture = if hovering {
-        // Over a page, their picture opens their page.
-        let id = contact.id;
-        div()
-            .id("picture on the hover card")
-            .relative()
-            .flex_none()
-            .cursor_pointer()
-            .on_click(move |_: &ClickEvent, _, cx| {
-                crate::hover_card::hide_all(cx);
-                crate::root::show_contact_in_main_window(id, cx);
-            })
-            .child(picture)
-            .child(position("picture on the hover card".to_string()))
-            .into_any_element()
-    } else {
-        picture.into_any_element()
-    };
-    let who = div().flex().gap(px(size.picture_gap)).child(picture).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(name)
-            .children(company)
-            .children(addresses)
-            .child(status_line)
-            .children(language),
-    );
+    })
+}
+
+fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
+    let theme = &on_card(theme(cx));
+    let contact = &card.contact;
+    let size = card.measures();
+    let hovering = card.hovering();
     let rule = div().my(px(size.rule_gap)).h(px(1.)).bg(theme.separator);
     let sheet = div()
         .px(px(size.padding_x))
         .py(px(size.padding_y))
         .rounded(px(RADIUS))
         .bg(theme.contact_card)
-        .child(who)
+        .child(who(card, theme, cx))
         .child(rule);
     if hovering && contact.me {
         // Mine: no switch, my mail goes nowhere.
