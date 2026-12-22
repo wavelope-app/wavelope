@@ -453,18 +453,7 @@ impl Root {
             })
             .child(self.record_anchor(Anchor::Tab(tab)))
             // Where it is, for the e2e test.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        layout::log_position(format!("tab {}", tab.code()), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(layout::logged(format!("tab {}", tab.code())))
             .child(pill)
             .into_any_element()
     }
@@ -531,18 +520,7 @@ impl Root {
                         }),
                     )
                     // Where it is, for the e2e test to click.
-                    .child(
-                        canvas(
-                            |bounds, _, _| {
-                                layout::log_position("clear search button".into(), bounds.center())
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
+                    .child(layout::logged("clear search button"))
             }))
             .into_any_element()
     }

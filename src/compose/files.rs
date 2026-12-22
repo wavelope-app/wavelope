@@ -31,7 +31,7 @@ use std::time::Duration;
 use anyhow::Result;
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardEntry, Context, DragMoveEvent, ExternalPaths, Focusable,
-    Global, KeyBinding, MouseButton, PathPromptOptions, SharedString, Window, actions, canvas, div,
+    Global, KeyBinding, MouseButton, PathPromptOptions, SharedString, Window, actions, div,
     prelude::*, px, relative,
 };
 
@@ -44,7 +44,7 @@ use crate::email_view::{
     ROW_BUTTON_OUT, ROW_PADDING, SHEET_PADDING, box_line,
 };
 use crate::format;
-use crate::layout::log_position;
+use crate::layout;
 use crate::mail;
 use crate::memo;
 use crate::rich::{self, Rich};
@@ -697,7 +697,7 @@ impl ComposeView {
                 this.attach_files(&AttachFiles, window, cx)
             }))
             .child("Attach files…")
-            .child(position("compose attach files".into()));
+            .child(layout::logged("compose attach files"));
         let slot = dropping.map(|count| {
             let words = match count {
                 1 => "Drop to attach 1 file".to_string(),
@@ -754,7 +754,7 @@ impl ComposeView {
                 .child(div().flex().flex_col().children(rows))
                 .children(slot)
                 .children(notice)
-                .child(position("compose attachments".into()))
+                .child(layout::logged("compose attachments"))
                 .into_any_element(),
         )
     }
@@ -821,7 +821,7 @@ impl ComposeView {
                 }
             }))
             .child(icon("icons/x.svg", 16., glyph))
-            .child(position(format!("remove attachment {id}")));
+            .child(layout::logged(format!("remove attachment {id}")));
         let size = format::size(file.size);
         let line = match &state {
             Some(_) => format!("{size} · "),
@@ -858,7 +858,7 @@ impl ComposeView {
                     this.open_file(opened.clone(), cx);
                 }
             }))
-            .child(position(format!("compose attachment {id}")))
+            .child(layout::logged(format!("compose attachment {id}")))
             .child(icon(attachments::kind_icon(file), 20., theme.icon))
             .child(
                 div()
@@ -903,16 +903,4 @@ impl ComposeView {
             }))
             .into_any_element()
     }
-}
-
-/// Where something of the box is, for the tests to click (`WHAT at X,Y`).
-fn position(what: String) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| log_position(what, bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
 }

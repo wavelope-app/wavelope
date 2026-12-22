@@ -6,8 +6,8 @@
 //! opens it again, with the words looked for last. On any other page ⌘F searches, as `/` does.
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, Focusable, MouseButton, Transformation, Window,
-    canvas, div, prelude::*, px, radians, svg, transparent_black,
+    AnyElement, ClickEvent, Context, Entity, Focusable, MouseButton, Transformation, Window, div,
+    prelude::*, px, radians, svg, transparent_black,
 };
 
 use super::{Page, Root};
@@ -257,14 +257,5 @@ fn find_button(
                 .text_color(color)
                 .with_transformation(Transformation::rotate(radians(turn))),
         )
-        .child(
-            canvas(
-                move |bounds, _, _| layout::log_position(format!("{what} button"), bounds.center()),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::logged(format!("{what} button")))
 }

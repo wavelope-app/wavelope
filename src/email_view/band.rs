@@ -4,7 +4,7 @@
 use gpui::{Action, AnyElement, ClickEvent, Context, canvas, div, prelude::*, px};
 
 use crate::keys::{ApproveSender, Block};
-use crate::layout::log_position;
+use crate::layout;
 use crate::root;
 use crate::store::Mailbox;
 use crate::theme::{Theme, ui_px};
@@ -55,16 +55,7 @@ impl EmailView {
                 }))
                 // Where it is, for the e2e test to click: `approve button`, `not spam button`,
                 // `block button`.
-                .child(
-                    canvas(
-                        move |bounds, _, _| log_position(format!("{id} button"), bounds.center()),
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
+                .child(layout::logged(format!("{id} button")))
         };
         let (what_they_are, color, background, border, symbol) = if spam {
             (
@@ -156,7 +147,7 @@ impl EmailView {
                                                     .read(cx)
                                                     .first_link_position()
                                                 {
-                                                    Some(at) => log_position(
+                                                    Some(at) => layout::log_position(
                                                         format!("address of email {id}"),
                                                         at,
                                                     ),
@@ -210,18 +201,7 @@ impl EmailView {
                         })),
                 )
                 // Where it is, for the e2e test.
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            log_position(format!("band of email {id}"), bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
+                .child(layout::logged(format!("band of email {id}")))
                 .into_any_element(),
         )
     }
@@ -243,18 +223,7 @@ impl EmailView {
             })
             .child(subject)
             // Where it is, for the e2e test to click: `written in link of email N`.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        log_position(format!("written in link of email {id}"), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            );
+            .child(layout::logged(format!("written in link of email {id}")));
         Some(
             div()
                 .flex()

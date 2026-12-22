@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, canvas, div, prelude::*, px};
+use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, div, prelude::*, px};
 
 use super::scrolling::{Destination, offset_to_show};
 use super::{EmailView, GAP};
@@ -406,16 +406,7 @@ impl EmailView {
                     (false, false) => tick.border_1().border_color(theme.found_tick),
                 })
                 // Where it is, for the tests: `find tick 0`.
-                .child(
-                    canvas(
-                        move |bounds, _, _| layout::log_position(what, bounds.center()),
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                );
+                .child(layout::logged(what));
             Some(tick)
         });
         Some(

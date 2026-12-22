@@ -17,7 +17,7 @@ use std::rc::Rc;
 use gpui::{
     Anchor, AnyElement, App, Bounds, ClickEvent, ColorSpace, Context, Element, ElementId,
     GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, canvas, deferred, div, fill,
+    Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, fill,
     linear_color_stop, linear_gradient, point, prelude::*, px, size, svg,
 };
 
@@ -158,7 +158,7 @@ impl ComposeView {
             .on_click(
                 cx.listener(|this, _: &ClickEvent, window, cx| this.send(&super::Send, window, cx)),
             )
-            .child(position("band send"));
+            .child(layout::logged("band send"));
         let band = div()
             .id("compose band")
             .relative()
@@ -188,7 +188,7 @@ impl ComposeView {
             .child(div().flex_1())
             .child(self.render_bin(theme, cx))
             .child(send)
-            .child(position("band"));
+            .child(layout::logged("band"));
         Sticky {
             child: band.into_any_element(),
             scroll: self.scroll.clone(),
@@ -226,7 +226,7 @@ impl ComposeView {
             .child(icon("icons/languages.svg", 15., theme.icon))
             .child(div().min_w(px(21.)).child(self.language.short()))
             .child(icon("icons/chevron-down.svg", 13., theme.icon))
-            .child(position("band language"));
+            .child(layout::logged("band language"));
         div()
             .relative()
             .flex_none()
@@ -297,7 +297,7 @@ impl ComposeView {
                                 }))
                         })
                         .when(matches!(button.code, "bold" | "quote"), |this| {
-                            this.child(position(format!("band {}", button.code)))
+                            this.child(layout::logged(format!("band {}", button.code)))
                         })
                         .into_any_element()
                 })
@@ -356,7 +356,7 @@ impl ComposeView {
                     this.click_menu_button(BandMenu::Heading, event, cx)
                 }))
             })
-            .child(position("band heading"));
+            .child(layout::logged("band heading"));
         div()
             .relative()
             .flex_none()
@@ -410,7 +410,7 @@ impl ComposeView {
                 this.attach_files(&super::files::AttachFiles, window, cx)
             }))
             .child(format_icon("attach", "icons/paperclip.svg", false, theme))
-            .child(position("band attach"))
+            .child(layout::logged("band attach"))
             .into_any_element()
     }
 
@@ -430,7 +430,7 @@ impl ComposeView {
                     .text_color(theme.icon)
                     .group_hover("band discard", move |style| style.text_color(text)),
             )
-            .child(position("band discard"))
+            .child(layout::logged("band discard"))
             .into_any_element()
     }
 
@@ -547,21 +547,7 @@ fn menu_row(id: String, theme: &Theme) -> Stateful<gpui::Div> {
     ui::menu_row(id.clone(), false, theme)
         .min_h(ui_px(30.))
         .hover(move |style| style.bg(lit))
-        .child(position(id))
-}
-
-/// Where something on the band is, for the e2e test (`WHAT at X,Y`): where it's drawn, stuck or
-/// not.
-fn position(what: impl Into<String>) -> impl IntoElement {
-    let what = what.into();
-    canvas(
-        move |bounds, _, _| layout::log_position(what, bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+        .child(layout::logged(id))
 }
 
 /// How far up the band is drawn from where it lies at the sheet's foot (`band`) to stay on the

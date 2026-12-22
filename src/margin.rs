@@ -9,13 +9,13 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, ClickEvent, Div, FontWeight, Image, ObjectFit, SharedString, canvas, div, img,
-    prelude::*, px,
+    AnyElement, ClickEvent, Div, FontWeight, Image, ObjectFit, SharedString, div, img, prelude::*,
+    px,
 };
 
 use crate::confirm::{self, About};
 use crate::hover_card;
-use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP, log_position};
+use crate::layout::{self, Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP};
 use crate::store::EmailId;
 use crate::theme::{Theme, UI_SCALE, ui_px};
 use crate::ui::{self, icon};
@@ -87,16 +87,7 @@ pub fn to_contact(element: Div, link: Option<Link>, what: &str) -> AnyElement {
         .on_hover(move |hovered: &bool, window, cx| {
             hover_card::over(of.clone(), *hovered, window, cx)
         })
-        .child(
-            canvas(
-                move |bounds, _, _| log_position(what.clone(), bounds.center()),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::logged(what))
         .into_any_element()
 }
 

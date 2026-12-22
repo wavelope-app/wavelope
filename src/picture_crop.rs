@@ -556,7 +556,7 @@ impl Render for PictureCrop {
         let button = |id: &'static str, label: &'static str, key: &'static str, kind| {
             ui::key_button(id, label, key, kind, &theme)
                 .relative()
-                .child(position(format!("{id} button")))
+                .child(layout::logged(format!("{id} button")))
         };
         div()
             .id("picture crop")
@@ -642,16 +642,4 @@ impl Render for PictureCrop {
                     ),
             )
     }
-}
-
-/// Where `what` is drawn, for the tests to click (`layout::log_position`).
-fn position(what: String) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| layout::log_position(what.clone(), bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
 }

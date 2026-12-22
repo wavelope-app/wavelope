@@ -72,7 +72,7 @@ use crate::hover_card::Of;
 use crate::keys::{
     DeleteThread, FirstEmail, LastEmail, NextEmail, OpenOriginal, PreviousEmail, ToggleQuote,
 };
-use crate::layout::{Layout, log_position};
+use crate::layout::{self, Layout};
 use crate::mail_list;
 use crate::margin::{self, Side, Who};
 use crate::memo::{self, Memo};
@@ -889,18 +889,7 @@ impl EmailView {
             .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
             .child(shown)
             // Where it is, for the e2e test to click.
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        log_position(format!("date of email {id}"), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(layout::logged(format!("date of email {id}")))
             .into_any_element()
     }
 
@@ -969,21 +958,9 @@ impl EmailView {
                 .absolute()
                 .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
                 .top(px(first_line.0 + (first_line.1 - ui::SELECTION_DOT) / 2.))
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            log_position(
-                                format!("gold dot on the sheet of email {id}"),
-                                bounds.center(),
-                            )
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
+                .child(layout::logged(format!(
+                    "gold dot on the sheet of email {id}"
+                )))
         });
         let sheet_bounds = message.sheet_bounds.clone();
         let in_thread = self.messages.len() > 1;
@@ -1028,12 +1005,15 @@ impl EmailView {
                         // In its top margin, for the e2e test to click.
                         if in_thread {
                             let margin = point(bounds.center().x, bounds.top() + px(14.));
-                            log_position(format!("email {id} in its thread"), margin);
+                            layout::log_position(format!("email {id} in its thread"), margin);
                         }
                         // Where its corner folds up from, unread, for the tests to look at.
                         if received {
                             let corner = bounds.bottom_left();
-                            log_position(format!("bottom left corner of email {id}"), corner);
+                            layout::log_position(
+                                format!("bottom left corner of email {id}"),
+                                corner,
+                            );
                         }
                     },
                     |_, _, _, _| {},
@@ -1092,7 +1072,10 @@ impl EmailView {
                     move |part, _, _| {
                         // Under its label, for the tests to click.
                         let under = point(part.center().x, part.top() + px(BOX_TOP / 2.));
-                        log_position(format!("part of forward {number} of email {id}"), under);
+                        layout::log_position(
+                            format!("part of forward {number} of email {id}"),
+                            under,
+                        );
                     },
                     |_, _, _, _| {},
                 )
@@ -1200,7 +1183,7 @@ impl EmailView {
                                     |bounds, _, _| {
                                         let margin =
                                             point(bounds.center().x, bounds.top() + px(14.));
-                                        log_position("reply in its thread".into(), margin);
+                                        layout::log_position("reply in its thread".into(), margin);
                                     },
                                     |_, _, _, _| {},
                                 )
@@ -1278,16 +1261,7 @@ fn render_quote_button(
             this.flip_quote(index, cx)
         }))
         // Where it is, for the e2e test to click.
-        .child(
-            canvas(
-                move |bounds, _, _| log_position(format!("quote of email {id}"), bounds.center()),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        );
+        .child(layout::logged(format!("quote of email {id}")));
     quote_button::in_gap(message.texts.body.read(cx).gap_at(), button).into_any_element()
 }
 
@@ -1331,10 +1305,10 @@ fn render_text(field: Entity<TextField>, what: String, in_gap: Option<AnyElement
             canvas(
                 move |bounds, window, cx| {
                     let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
-                    log_position(format!("text of {what}"), first_word);
+                    layout::log_position(format!("text of {what}"), first_word);
                     let body = body.read(cx);
                     match body.first_link_position() {
-                        Some(link) => log_position(format!("link of {what}"), link),
+                        Some(link) => layout::log_position(format!("link of {what}"), link),
                         None if body.has_link() => window.request_animation_frame(),
                         None => {}
                     }
@@ -1532,20 +1506,9 @@ fn render_delete_thread(id: EmailId, theme: &Theme) -> AnyElement {
                 .on_click(|_, window, cx| window.dispatch_action(DeleteThread.boxed_clone(), cx))
                 .child(confirm::mark(About::Button("delete-thread")))
                 // Where it is, for the e2e test to click.
-                .child(
-                    canvas(
-                        move |bounds, _, _| {
-                            let what = format!("delete thread button of email {id}");
-                            log_position(what, bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    // From its top left: the button's padding would push it over.
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                ),
+                .child(layout::logged(format!(
+                    "delete thread button of email {id}"
+                ))),
         )
         .into_any_element()
 }

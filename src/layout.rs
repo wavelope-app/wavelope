@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui::{Pixels, Window};
+use gpui::{Pixels, Window, canvas, prelude::*};
 
 use crate::debug_log;
 
@@ -66,14 +66,33 @@ thread_local! {
 /// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
 /// middle of its row), `text of email N` (in the first word of the body), `date of email N`
 /// (the date beside the sheet), `email N in its thread` (the top margin of a sheet in a thread),
-/// and more. See the callers for the labels. Logged once per position.
+/// and more. See the callers for the labels. Logged once per position, and only where the log's
+/// read (`debugging`, the off-screen tests).
 pub fn log_position(what: String, at: gpui::Point<Pixels>) {
+    if !cfg!(feature = "ui-tests") && !crate::debugging() {
+        return;
+    }
     let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
     let changed = LOGGED_POSITIONS
         .with(|logged| logged.borrow_mut().insert(what.clone(), position) != Some(position));
     if changed {
         debug_log(format_args!("{what} at {},{}", position.0, position.1));
     }
+}
+
+/// Laid over what it's a child of (which is `relative`, or drawn at a place of its own), it logs
+/// where that's drawn, its middle, as `what` (`log_position`): for the tests to click.
+pub fn logged(what: impl Into<String>) -> impl IntoElement {
+    let what = what.into();
+    canvas(
+        move |bounds, _, _| log_position(what, bounds.center()),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    // From its top left: a button's padding would push it over.
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 #[cfg(test)]

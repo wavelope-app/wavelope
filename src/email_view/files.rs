@@ -2,14 +2,12 @@
 //! Downloads, and their rows.
 
 use anyhow::Result;
-use gpui::{
-    AnyElement, App, ClickEvent, Context, SharedString, canvas, div, prelude::*, px, relative,
-};
+use gpui::{AnyElement, App, ClickEvent, Context, SharedString, div, prelude::*, px, relative};
 
 use crate::attachments;
 use crate::debug_log;
 use crate::format;
-use crate::layout::log_position;
+use crate::layout;
 use crate::memo::{self};
 use crate::store::{Attachment, EmailId};
 use crate::theme::{Theme, ui_px};
@@ -255,19 +253,9 @@ impl EmailView {
                 }
             }))
             .child("Save all to Downloads")
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        let what = format!("save all attachments of email {id}");
-                        log_position(what, bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            );
+            .child(layout::logged(format!(
+                "save all attachments of email {id}"
+            )));
         let notice = message.notice.clone().map(|notice| {
             div()
                 .mt(px(12.))
@@ -344,16 +332,7 @@ impl EmailView {
             .child(icon("icons/download.svg", ROW_GLYPH, theme.accent))
             .child(
                 // Never "… attachment {id} at": the tests find a row by that, in any line.
-                canvas(
-                    move |bounds, _, _| {
-                        log_position(format!("attachment {id}'s download"), bounds.center())
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+                layout::logged(format!("attachment {id}'s download")),
             );
         div()
             .id(("attachment", id as u64))
@@ -369,16 +348,7 @@ impl EmailView {
                 }
             }))
             // Where it is, for the tests to double-click (logged once per position).
-            .child(
-                canvas(
-                    move |bounds, _, _| log_position(format!("attachment {id}"), bounds.center()),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(layout::logged(format!("attachment {id}")))
             .child(icon(attachments::kind_icon(attachment), 20., theme.icon))
             .child(
                 div()

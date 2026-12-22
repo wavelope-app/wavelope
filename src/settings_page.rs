@@ -11,7 +11,7 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, ClipboardItem, Context, Entity, EventEmitter,
     FocusHandle, Focusable, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription,
-    Task, Window, actions, canvas, div, prelude::*, px,
+    Task, Window, actions, div, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -261,7 +261,7 @@ impl SettingsPage {
                     .child(
                         ui::text_button("copy rule", "Copy the rule", ButtonKind::Plain, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_rule(cx)))
-                            .child(logged("copy rule button")),
+                            .child(layout::logged("copy rule button")),
                     )
                     .children(self.rule_copied.then(|| {
                         div()
@@ -416,7 +416,7 @@ impl SettingsPage {
                     field_box(self.small_squares.clone().into_any_element(), theme)
                         .flex_none()
                         .w(px(64.))
-                        .child(logged("small squares field")),
+                        .child(layout::logged("small squares field")),
                 )
                 .child(
                     div()
@@ -612,16 +612,7 @@ fn switch(on: bool, theme: &Theme) -> impl IntoElement {
                 .bg(knob)
                 .shadow_sm(),
         )
-        .child(
-            canvas(
-                |bounds, _, _| layout::log_position("diacritics switch".into(), bounds.center()),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::logged("diacritics switch"))
 }
 
 /// Shows a language; a click switches to the next one.
@@ -673,18 +664,6 @@ fn field_box(field: AnyElement, theme: &Theme) -> gpui::Div {
         .text_size(ui_px(14.))
         .line_height(ui_px(20.))
         .child(field)
-}
-
-/// Where something is drawn, logged for the tests to click (`WHAT at X,Y`).
-fn logged(what: &'static str) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| layout::log_position(what.into(), bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
 }
 
 impl Focusable for SettingsPage {

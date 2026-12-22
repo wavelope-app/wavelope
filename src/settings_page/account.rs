@@ -7,9 +7,10 @@
 use anyhow::Context as _;
 use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*, px};
 
-use super::{SettingsEvent, SettingsPage, field_box, logged, panel};
+use super::{SettingsEvent, SettingsPage, field_box, panel};
 use crate::account::{self, Connecting};
 use crate::debug_log;
+use crate::layout;
 use crate::store::{Store, SyncAccount};
 use crate::text_field;
 use crate::theme::{Theme, ui_px};
@@ -313,7 +314,7 @@ impl SettingsPage {
         let connect = can_connect.then(|| {
             ui::key_button("connect", "Connect", "↩", ButtonKind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect(cx)))
-                .child(logged("connect button"))
+                .child(layout::logged("connect button"))
                 .child(crate::confirm::mark(crate::confirm::About::Button(
                     "connect",
                 )))
@@ -326,9 +327,21 @@ impl SettingsPage {
             .py(px(12.))
             // Return in any of its fields connects.
             .on_action(cx.listener(|this, _: &text_field::Newline, _, cx| this.connect(cx)))
-            .child(row("Server", server.child(logged("server field")), theme))
-            .child(row("Username", user.child(logged("user field")), theme))
-            .child(row("API token", token.child(logged("token field")), theme))
+            .child(row(
+                "Server",
+                server.child(layout::logged("server field")),
+                theme,
+            ))
+            .child(row(
+                "Username",
+                user.child(layout::logged("user field")),
+                theme,
+            ))
+            .child(row(
+                "API token",
+                token.child(layout::logged("token field")),
+                theme,
+            ))
             .child(
                 div()
                     .mt(px(4.))

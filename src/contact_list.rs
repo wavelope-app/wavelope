@@ -26,7 +26,7 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, KeyBinding,
     ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ScrollEvent, SharedString,
-    Window, actions, canvas, div, list, prelude::*, px,
+    Window, actions, div, list, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -753,16 +753,7 @@ impl ContactList {
                         cx,
                     ))
                     // Where it is, for the tests: `letter Me`, `letter A`.
-                    .child(
-                        canvas(
-                            move |bounds, _, _| layout::log_position(what, bounds.center()),
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
+                    .child(layout::logged(what))
                     .into_any_element()
             }
             Row::Contact(contact) => {
@@ -885,21 +876,7 @@ impl ContactList {
             .child(confirm::mark(About::Contact(id)))
             .when(selected, |this| {
                 // Where the selected one is, for the tests to click.
-                this.child(
-                    canvas(
-                        move |bounds, _, _| {
-                            layout::log_position(
-                                format!("contact {id} in the list"),
-                                bounds.center(),
-                            )
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
+                this.child(layout::logged(format!("contact {id} in the list")))
             });
         div().child(card).into_any_element()
     }
@@ -1013,18 +990,7 @@ fn new_contact_button(theme: &Theme) -> gpui::Div {
                 .on_click(|_: &ClickEvent, window, cx| {
                     window.dispatch_action(Box::new(NewContact), cx)
                 })
-                .child(
-                    canvas(
-                        |bounds, _, _| {
-                            layout::log_position("new contact button".into(), bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                ),
+                .child(layout::logged("new contact button")),
         )
 }
 

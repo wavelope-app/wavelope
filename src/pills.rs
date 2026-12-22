@@ -18,11 +18,11 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, FontWeight, Hsla, Image, MouseButton, MouseDownEvent, SharedString, Window,
-    canvas, div, prelude::*, px,
+    div, prelude::*, px,
 };
 
 use crate::address::{self, Address};
-use crate::layout::log_position;
+use crate::layout;
 use crate::margin;
 use crate::store::{Contact, ContactId};
 use crate::theme::{Theme, UI_SCALE, ui_px};
@@ -183,7 +183,7 @@ pub fn render(
         .hover(move |style| style.opacity(1.).bg(x_color.opacity(0.16)))
         .child(icon("icons/x.svg", 14., x_color))
         .on_mouse_down(MouseButton::Left, remove)
-        .child(position(remove_what));
+        .child(layout::logged(remove_what));
     // Blocked, Blocked's icon at its left end; nothing's sent to them.
     let ban = (kind == Kind::Blocked).then(|| icon("icons/ban.svg", BAN, theme.danger));
     // Its left end, as round as the pill, the room around it all the same.
@@ -191,7 +191,7 @@ pub fn render(
         let what = format!("picture on pill {address} in {field}");
         margin::picture_of(PICTURE, Some(image), theme)
             .relative()
-            .child(position(what))
+            .child(layout::logged(what))
     });
     let what = format!("pill {address} in {field}");
     div()
@@ -232,20 +232,8 @@ pub fn render(
         .children(ban)
         .child(shown)
         .child(x)
-        .child(position(what))
+        .child(layout::logged(what))
         .into_any_element()
-}
-
-/// Logs where the element it's in is, as `what`, once it's drawn.
-fn position(what: String) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| log_position(what.clone(), bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
 }
 
 #[cfg(test)]

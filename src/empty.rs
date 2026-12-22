@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, canvas, div, px, svg};
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, px, svg};
 
 use crate::layout;
 use crate::store::{ContactStatus, Mailbox};
@@ -186,19 +186,7 @@ pub fn drawing(drawn: Drawn, theme: &Theme) -> AnyElement {
                 .text_color(ink.color(drawn, theme))
         }))
         // Where it is, for the e2e test to see it's there.
-        .child(
-            canvas(
-                move |bounds, _, _| {
-                    let what = format!("drawing of empty {}", drawn.code());
-                    layout::log_position(what, bounds.center());
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::logged(format!("drawing of empty {}", drawn.code())))
         .into_any_element()
 }
 

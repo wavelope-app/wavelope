@@ -1326,17 +1326,7 @@ impl MailList {
                 })
             }))
             // Where it is, for the e2e test to click.
-            .child(
-                canvas(
-                    move |bounds, _, _| layout::log_position(place.into(), bounds.center()),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                // From its top left: the button's padding would push it over.
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(layout::logged(place))
             .child(confirm::mark(About::Button(id)));
         div()
             .pt(px(DELETE_ALL_ABOVE))
@@ -1417,18 +1407,7 @@ impl MailList {
             })
             // Where the dotted one is, for the e2e test (its middle, as it's drawn).
             .when(dotted, |this| {
-                this.child(
-                    canvas(
-                        move |bounds, _, _| {
-                            layout::log_position(format!("email {id} in the list"), bounds.center())
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
+                this.child(layout::logged(format!("email {id} in the list")))
             });
         div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
     }
@@ -1785,17 +1764,7 @@ fn render_who(
     };
     let fixed = |text: String| div().flex_none().child(text);
     let id = email.id;
-    // Where the selected one's name and picture are, for the tests to rest the mouse on.
-    let logged = |what: String| {
-        canvas(
-            move |bounds, _, _| layout::log_position(what, bounds.center()),
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-    };
+    // Where the selected one's name and picture are is logged, for the tests to rest the mouse on.
     let picture = if new_sender {
         new_sender_mark(theme, scale).mr(px((MARK_GAP - WHO_GAP) * scale))
     } else {
@@ -1808,7 +1777,7 @@ fn render_who(
     }
     .relative()
     .when(card == Some(true), |this| {
-        this.child(logged(format!("picture of email {id} in the list")))
+        this.child(layout::logged(format!("picture of email {id} in the list")))
     });
     let what = if by_recipient { "recipient" } else { "sender" };
     let name = div()
@@ -1818,7 +1787,7 @@ fn render_who(
         .truncate()
         .child(label)
         .when(card == Some(true), |this| {
-            this.child(logged(format!("{what} of email {id} in the list")))
+            this.child(layout::logged(format!("{what} of email {id} in the list")))
         });
     let who = div()
         .flex_none()
@@ -1838,7 +1807,7 @@ fn render_who(
                 fixed("To".into())
                     .relative()
                     .when(card == Some(true), |this| {
-                        this.child(logged(format!("To of email {id} in the list")))
+                        this.child(layout::logged(format!("To of email {id} in the list")))
                     }),
             )
         })
