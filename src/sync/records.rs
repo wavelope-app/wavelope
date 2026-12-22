@@ -91,18 +91,8 @@ impl Engine {
         if let Some(id) = &self.records_mailbox {
             return Ok(id.clone());
         }
-        let responses = client.request(vec![call(
-            "Mailbox/set",
-            json!({"accountId": client.account, "create": {"m": {
-                "name": MAILBOX, "parentId": null, "isSubscribed": false}}}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        if let Some(error) = set.not_created.get("m") {
-            anyhow::bail!("couldn't make the mailbox {MAILBOX}: {error}");
-        }
-        log::info!("sync: made mailbox {MAILBOX} on the server");
-        self.refresh_mailboxes(client)?;
+        let made = json!({"name": MAILBOX, "parentId": null, "isSubscribed": false});
+        self.make_mailbox(client, made)?;
         self.records_mailbox
             .clone()
             .with_context(|| format!("the server has no {MAILBOX} after making it"))
