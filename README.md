@@ -153,7 +153,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 
 ## Running
 
-A build run from the checkout needs `--db`. My own database, in Application Support, is opened only by the app installed in `/Applications` or `~/Applications`. Any other build is refused it, however its path is written, before it opens or logs anything.
+A build run from the checkout needs `--db`. One Waterway at a time has a database open: a second one waits 5 seconds for the first to quit, then says so and exits. My own database, in Application Support, is opened only by the app installed in `/Applications` or `~/Applications`. Any other build is refused it, however its path is written, before it opens or logs anything.
 
 ```sh
 cargo run -- --db /tmp/mail.db                 # a new database starts with sample mail
@@ -200,7 +200,7 @@ It has addresses and attachment names, but never a message's text or subject, a 
 
 ### Going back to an earlier state
 
-Every change to the database is kept for 30 days in `Recovery/` beside it, so the database can be put back as it was at any moment since. Quit Waterway first; the binary is `/Applications/Waterway.app/Contents/MacOS/Waterway`, and `--db` names another database.
+Every change to the database is kept for 30 days in `Recovery/` beside it (`NAME.Recovery/` for a database not called `mail.sqlite`, beside the file itself if its path is a link), so the database can be put back as it was at any moment since. Quit Waterway first; the binary is `/Applications/Waterway.app/Contents/MacOS/Waterway`, and `--db` names another database.
 
 ```sh
 Waterway --restore-points                    # what it can be put back to
@@ -210,9 +210,11 @@ Waterway --vacuum                            # vacuum now
 Waterway --records                           # print the records kept on the server, as JSON
 ```
 
-- A restore is refused while Waterway has the database open. It's checked first, written in one transaction and archived as a change of its own, so it can be undone: it prints the time to restore to for that.
+- A restore is refused while Waterway has the database open. It's checked first, written in one transaction and archived as a change of its own, so it can be undone: it prints the time to restore to for that, with its UTC offset.
 - After a restore the sync goes on from there. Mail comes back as the server has it. Contacts, signatures and the other records are written to the server as they were then. Nothing already sent is sent again, and no id is used twice.
-- A copy made with `--into` has no account and nothing queued, so it never syncs.
+- A copy made with `--into` has no account and nothing queued, so it never syncs. Only you can read the file.
+- Part of the archive that can't be read is left as it is and listed by `--restore-points`. Archiving goes on in a new part, and the rest can still be restored to. A restore to a time only the damaged part has is refused.
+- `--records` only reads, with Waterway open or not, and refuses a database of another version.
 - `Attachments/` isn't archived. Received files are downloaded again as they're opened.
 - Only the archive checkpoints SQLite's log. If it can't tell that the log is the one it was reading, it starts a new generation instead of leaving a gap a restore could cross.
 - The app vacuums the database as it starts when a quarter of it and at least 64 MiB is free, and not while an account's mail is still coming in. The main window shows a screen of its own meanwhile, and `⌘Q` stops it safely.
@@ -275,7 +277,7 @@ The export says nothing of HEY's boxes, so places are worked out from the mail (
 - Everyone else is approved, their mail in the archive.
 - A sender Waterway already knows stays as they are, and their mail goes where theirs goes.
 
-Messages are matched by Message-ID, so an import can be stopped, repeated or followed by a newer export, and only what's new is added. Nothing is ever removed. A read-only token is refused. A dry run imports nothing and works with Waterway open.
+Messages are matched by Message-ID, so an import can be stopped, repeated or followed by a newer export, and only what's new is added. Nothing is ever removed. A read-only token is refused. A dry run only reads, here and on the server, and works with Waterway open.
 
 ## Keyboard
 
@@ -425,7 +427,7 @@ Paths are under `src/`. Each file's own header says more.
 | `contact_picture.rs`, `picture_crop.rs` | a contact's picture read and cropped |
 | `avatars.rs`, `faces.rs`, `feather.rs` | pictures as drawn, drawn faces, soft edges |
 | `confirm.rs`, `confirm/bubble.rs` | questions, and where their bubble goes |
-| `settings_page.rs`, `secret_field.rs` | Settings, and the token's field |
+| `settings_page.rs`, `settings_page/account.rs`, `secret_field.rs` | Settings, its Account, and the token's field |
 | `help.rs`, `empty.rs` | the shortcuts panel, empty lists' drawings |
 | `flight.rs`, `glide.rs`, `shake.rs`, `wheel.rs` | motion: envelopes, gliding columns, a refused move, a smooth mouse wheel |
 | `fold.rs`, `fold/paper.rs`, `underline.rs` | the folded corner, its outline and shadow, the line under a name |
