@@ -5,19 +5,19 @@ description: Change or review Waterway's SQLite schema, mail actions, thread fil
 
 # Change Waterway's mail store
 
-Start with README.md under Storage. Trace a mail action from `src/mail.rs` through `src/store.rs` and `src/store/`. Test the change and its undo against a scratch `Store` without gpui. Check what a list reads back and what the sync queue contains as well as the affected rows.
+Start with README.md under Storage. The store, the sync and the mail actions are in `core/`, which has no gpui. Trace a mail action from `core/src/mail.rs` (`src/mail.rs` only tells the windows) through `core/src/store.rs` and `core/src/store/`. Test the change and its undo against a scratch `Store`. Check what a list reads back and what the sync queue contains as well as the affected rows.
 
 ## Writes and undo
 
-- Append schema changes to `MIGRATIONS` in `src/store/schema.rs`. Leave `SCHEMA` (v1), shipped migrations and their comments untouched. Test upgrading from the previous version. Each step runs with foreign keys disabled and must pass the foreign key check before commit. Refuse databases newer than the code.
+- Append schema changes to `MIGRATIONS` in `core/src/store/schema.rs`. Leave `SCHEMA` (v1), shipped migrations and their comments untouched. Test upgrading from the previous version. Each step runs with foreign keys disabled and must pass the foreign key check before commit. Refuse databases newer than the code.
 - Queries by contact or mailbox start from the addresses or the threads, with `CROSS JOIN` where SQLite would otherwise go through all the mail that came in. A test checks their plans.
 - Mail that leaves the Trash, or goes for good, has its date in `trash_dates` forgotten (`forget_trash_date`). Nothing joins or is put back in a thread in the Trash but newer mail, which brings it out.
-- Open file connections only through `Store::open` or `store::connect`, or `Store::open_read_only` for a command that only reads. They register `recovery::committed`, which leaves checkpoints to the archive (`src/recovery.rs`). Never checkpoint, VACUUM or change `journal_mode` outside `recovery`. A restore keeps queue and table IDs ahead and drops changes already sent (`recovery::restore::reconcile`): keep that in step with new AUTOINCREMENT tables and queues.
+- Open file connections only through `Store::open` or `store::connect`, or `Store::open_read_only` for a command that only reads. They register `recovery::committed`, which leaves checkpoints to the archive (`core/src/recovery.rs`). Never checkpoint, VACUUM or change `journal_mode` outside `recovery`. A restore keeps queue and table IDs ahead and drops changes already sent (`recovery::restore::reconcile`): keep that in step with new AUTOINCREMENT tables and queues.
 - Keep typed IDs distinct. Never recycle an `EmailId` or `ThreadId`. Undo, pending changes and replies refer to them. Return `Result` from store operations and use `LogErr::log_err` in views that must continue after a failure.
 - Keep `apply` and `revert` atomic. `Store::in_transaction` uses `BEGIN IMMEDIATE` and nested savepoints. Route moves, read state and sending through `set_thread_state`, `set_seen` and `send_draft`. Queue changes per affected message in the same transaction, including on undo. Keep `Change::code` and `FromStr` in sync in `store/changes.rs`.
-- A move to the current or a forbidden destination returns `Ok(None)` and changes nothing. For counted or marked rows, confirm once, run `Mail::perform_all` in one transaction and undo the group in reverse order. Keep refused rows marked. Shake only on total refusal.
-- Move contacts between Approved, New senders and Blocked with `Mail::move_contacts`. It pushes `Undo::Contacts` onto the same stack as mail, so ⌘Z undoes whichever came last. Blocking keeps its `Revert`s for the mail it refiled. A contact already in the drawer is refused.
-- Emit `MailEvent::Changed` for changes visible across windows. `Sent` also triggers a refresh. `DraftChanged` and `DraftKept` refresh the drafts list and drawer counts.
+- A move to the current or a forbidden destination returns `Ok(None)` and changes nothing. For counted or marked rows, confirm once, run `Actions::perform_all` in one transaction and undo the group in reverse order. Keep refused rows marked. Shake only on total refusal.
+- Move contacts between Approved, New senders and Blocked with `Actions::move_contacts`. It pushes `Undo::Contacts` onto the same stack as mail, so ⌘Z undoes whichever came last. Blocking keeps its `Revert`s for the mail it refiled. A contact already in the drawer is refused.
+- What's undone is `Actions`' (the core's), and the app's `Mail` wraps it. A new action goes in `Actions` or beside it, returning what changed, and `Mail` emits. Emit `MailEvent::Changed` for changes visible across windows. `Sent` also triggers a refresh. `DraftChanged` and `DraftKept` refresh the drafts list and drawer counts.
 
 ## Filing and senders
 
