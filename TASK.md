@@ -378,6 +378,12 @@ Also compare this solution for migrating from HEY to Fastmail vs importing the H
 
 Settings page: Integer field, that is populated with a value, to ignore square images equal or smaller than X pixels, with some grace so it doesn't have to be an exact square. Useful to disable displaying such images, together with their parent links and other elements that just include that image, because some emails are polluted with things like social icons. Right click on an image in email should have another option: "Ignore images this size and smaller".
 
+Contact merging: use the currently selected contact (golden dot) for the preferred name, profile picture and email destination (and other fields like that).
+
+## Phase 7.10
+
+Redesign and align all confirmation popups. HTML mockup with variations, that display all confirmation modals we use.
+
 ## Misc ideas
 
 ### Attachment security
@@ -388,7 +394,7 @@ Scan attachments before they're opened or saved, refuse to open what could run c
 
 Out of the box CLI support, with a skill so that agents can use the mail fully, like for example telling my agent "find me an email that mentions Vitamin C".
 
-With that it would be useful to have a waterway:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft.
+With that it would be useful to have a waterway:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft. A link icon can be in the top right corner of the app, upon clicking it, the waterway:// link for the current screen is copied to the clipboard.
 
 Some basic permissions, to deny sending email for example would be useful.
 
