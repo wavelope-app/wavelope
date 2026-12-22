@@ -245,6 +245,9 @@ struct Message {
     /// Its attachments saved to Downloads while it's shown (`EmailView::save_attachment`): their
     /// rows say so.
     saved: HashSet<i64>,
+    /// Its attachments known to be downloaded (`is_downloaded`): not looked for again each
+    /// frame.
+    downloaded: RefCell<HashSet<i64>>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -266,6 +269,7 @@ impl Message {
             quote_turned: None,
             notice: None,
             saved: HashSet::new(),
+            downloaded: RefCell::default(),
             sheet_bounds: Rc::default(),
         }
     }
@@ -296,6 +300,30 @@ impl Message {
             self.texts.read_forward_memos(&email, cx);
         }
         self.email = email;
+        self.downloaded.take();
+    }
+
+    /// Its attachments as they are now: opened or saved, one's downloaded.
+    fn read_attachments(&mut self, cx: &App) {
+        let read = cx.global::<Store>().attachments(self.email.id);
+        if let Some(attachments) = read.log_err("read the attachments") {
+            self.email.attachments = attachments;
+        }
+    }
+
+    /// Whether `attachment`, one of its, is downloaded. An inline image drawn was, to be drawn,
+    /// after the message was read.
+    fn is_downloaded(&self, attachment: &Attachment, cx: &App) -> bool {
+        if self.downloaded.borrow().contains(&attachment.id) {
+            return true;
+        }
+        let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists())
+            || (attachment.content_id.is_some()
+                && cx.global::<Store>().downloaded(attachment).is_some());
+        if downloaded {
+            self.downloaded.borrow_mut().insert(attachment.id);
+        }
+        downloaded
     }
 }
 
@@ -689,6 +717,14 @@ fn images_load(store: &Store, email: &Email) -> bool {
     store.remote_content(email) == RemoteContent::Allowed
 }
 
+/// Whether message `id`'s images still load, as one downloaded for it comes: its sender may have
+/// been blocked meanwhile.
+fn still_load(id: EmailId, cx: &App) -> bool {
+    let store = cx.global::<Store>();
+    let email = store.email(id).log_err("read a message").flatten();
+    email.is_some_and(|email| images_load(store, &email))
+}
+
 /// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
 /// an inline one (`cid:`) from its attachment's file, or one written into the HTML (`data:`)
 /// from itself, decoded as it loads. One with nothing to load stays a chip. An inline one not
@@ -737,6 +773,7 @@ fn pictures(
                     let (source, body) = (source.clone(), body.clone());
                     let (slot, during) = (now.clone(), asking.clone());
                     let (failed, content_id) = (failed.clone(), content_id.to_string());
+                    let email_id = email.id;
                     crate::downloads::fetch(&attachment, cx, move |result, cx| {
                         let Some(path) = (result.as_ref())
                             .log_err(format_args!("download the inline image {source}"))
@@ -751,7 +788,7 @@ fn pictures(
                         let request = ImageRequest::File(path.clone().into());
                         if during.get() {
                             *slot.borrow_mut() = Some(request);
-                        } else {
+                        } else if still_load(email_id, cx) {
                             body.update(cx, |field, cx| field.add_picture(source, request, cx))
                                 .ok();
                         }
@@ -770,7 +807,8 @@ fn pictures(
 }
 
 /// What a message's text field (or a forward's in it) says, for message `email_id`: a link
-/// clicked, a drawn image double-clicked, an image that couldn't be decoded (`failed`: listed
+/// clicked, in the browser, or an inline image's chip (`cid:`), its attachment (`open_inline`);
+/// a drawn image double-clicked, the same; an image that couldn't be decoded (`failed`: listed
 /// under the text now, so `field` is drawn again, and the view with it), an item picked in a
 /// drawn image's menu (what goes wrong doing it, in `notice`).
 fn body_event(
@@ -782,8 +820,21 @@ fn body_event(
     cx: &mut App,
 ) {
     match event {
-        TextFieldEvent::OpenLink(url) => open_link(email_id, url, cx),
-        TextFieldEvent::OpenPicture(source) => open_picture(email_id, source, cx),
+        TextFieldEvent::OpenLink(url) => match rich::content_id(url) {
+            Some(content_id) => open_inline(email_id, content_id, field, notice, cx),
+            None if rich::external_link(url) => {
+                debug_log(format_args!("opened link {url}"));
+                crate::opening::url(url).log_err("open a link");
+            }
+            None => {}
+        },
+        // One from the web or written into the HTML is no file of the message's: nothing.
+        TextFieldEvent::OpenPicture(source) => {
+            if let Some(content_id) = rich::content_id(source) {
+                debug_log(format_args!("opened picture {source}"));
+                open_inline(email_id, content_id, field, notice, cx);
+            }
+        }
         TextFieldEvent::ImageChosen {
             source,
             request,
@@ -812,61 +863,41 @@ fn body_event(
     }
 }
 
-/// A double-click on an image drawn in message `email_id`'s text: one of its attachments
-/// (`cid:`) opens as a double-click on its row does, downloaded first, as a file. An image from
-/// the web or written into the HTML is no file of the message's: nothing.
-fn open_picture(email_id: EmailId, source: &str, cx: &mut App) {
-    let Some(content_id) = rich::content_id(source) else {
+/// Opens message `email_id`'s inline image `content_id`, clicked in `field`, downloaded first, in
+/// its app. Only a picture (`attachments::is_picture`): the message says what's an image in its
+/// text, so anything else it calls one opens from its row under the text alone, by its name. What
+/// goes wrong is said under the text (`notice`).
+fn open_inline(
+    email_id: EmailId,
+    content_id: &str,
+    field: gpui::EntityId,
+    notice: &image_menu::Notice,
+    cx: &mut App,
+) {
+    let attachments = cx.global::<Store>().attachments(email_id);
+    let attachment = (attachments
+        .log_err("read the attachments")
+        .unwrap_or_default())
+    .into_iter()
+    .find(|attachment| attachment.content_id.as_deref() == Some(content_id));
+    let Some(attachment) = attachment else {
+        log::warn!("no attachment for an inline image of email {email_id}");
         return;
     };
-    debug_log(format_args!("opened picture {source}"));
-    open_inline(email_id, content_id, source, cx);
-}
-
-/// Opens a link clicked in a message: in the browser (in the background for the e2e test, which
-/// sets `WATERWAY_OPEN_IN_BACKGROUND`), or for an inline image (`cid:`), its attachment.
-fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
-    let cid = url
-        .split_once(':')
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("cid"));
-    if cid.is_none() && !rich::external_link(url) {
-        return;
+    let name = attachment.name.clone();
+    if !attachments::is_picture(&attachment) {
+        log::warn!("attachment {} is no picture: not opened", attachment.id);
+        let what = format!("{name} isn't an image. It's listed under the text.");
+        return image_menu::say(field, notice, what, cx);
     }
-    debug_log(format_args!("opened link {url}"));
-    if crate::off_screen() {
-        return;
-    }
-    if let Some((_, content_id)) = cid {
-        open_inline(email_id, content_id, url, cx);
-    } else {
-        crate::opening::url(url).log_err("open a link");
-    }
-}
-
-/// Opens message `email_id`'s inline image `content_id` (from `url`, its chip's or its
-/// picture's), downloaded first, as a file in its app.
-fn open_inline(email_id: EmailId, content_id: &str, url: &str, cx: &mut App) {
-    if crate::off_screen() {
-        return;
-    }
-    let store = cx.global::<Store>();
-    let attachment = store.attachments(email_id).ok().and_then(|attachments| {
-        attachments
-            .into_iter()
-            .find(|attachment| attachment.content_id.as_deref() == Some(content_id))
-    });
-    match attachment {
-        Some(attachment) => {
-            let url = url.to_string();
-            crate::downloads::fetch(&attachment.clone(), cx, move |result, _| {
-                let result = (result.clone())
-                    .map_err(anyhow::Error::msg)
-                    .and_then(|path| attachments::open_file(path, &attachment));
-                result.log_err(format_args!("open {url}"));
-            });
+    let notice = notice.clone();
+    attachments::open(attachment, cx, move |opened, cx| {
+        if let Err(error) = opened {
+            log::error!("failed to open {name}: {error:#}");
+            let what = format!("Couldn't open {name}: {error:#}.");
+            image_menu::say(field, &notice, what, cx);
         }
-        None => log::warn!("no attachment for {url}"),
-    }
+    });
 }
 
 /// Where thread `thread` was written, if it's held out of a thread: the message there to open it
@@ -1141,6 +1172,10 @@ impl EmailView {
         {
             self.reading = None;
         }
+        // Another's the current one now (the one before went to another thread).
+        if self.id() != current_id {
+            self.start_reading();
+        }
         self.find_again(cx);
         cx.notify();
         true
@@ -1337,16 +1372,22 @@ impl EmailView {
             .update(cx, |field, cx| field.set_read_only_text(&subject, cx));
     }
 
-    /// Where the message `id` is in the thread, if it's there.
     /// The message `id` is in the thread shown.
     pub fn shows(&self, id: EmailId) -> bool {
         self.position(id).is_some()
     }
 
+    /// Where the message `id` is in the thread, if it's there.
     fn position(&self, id: EmailId) -> Option<usize> {
         self.messages
             .iter()
             .position(|message| message.email.id == id)
+    }
+
+    fn message_mut(&mut self, id: EmailId) -> Option<&mut Message> {
+        self.messages
+            .iter_mut()
+            .find(|message| message.email.id == id)
     }
 
     // MARK: The current message
@@ -1475,6 +1516,8 @@ impl EmailView {
         message.has_quote = message.texts.show(&email, message.quote_shown, cx);
         let done = if message.quote_shown { "showed" } else { "hid" };
         debug_log(format_args!("{done} the quote of email {}", email.id));
+        // What's found was marked in the text it had.
+        self.find_again(cx);
         cx.notify();
     }
 
@@ -1658,43 +1701,35 @@ impl EmailView {
         message.notice = None;
         let email_id = message.email.id;
         let view = cx.entity().downgrade();
-        crate::downloads::fetch(&attachment.clone(), cx, move |result, cx| {
-            let opened = (result.clone())
-                .map_err(anyhow::Error::msg)
-                .and_then(|path| attachments::open_file(path, &attachment));
-            // At once (downloaded, the sample's), this view is still being updated.
-            cx.defer(move |cx| Self::opened_attachment(view, email_id, &attachment, opened, cx));
+        let name = attachment.name.clone();
+        attachments::open(attachment, cx, move |opened, cx| {
+            // Closed meanwhile: nothing to show it on.
+            view.update(cx, |this, cx| {
+                this.opened_attachment(email_id, &name, opened, cx)
+            })
+            .ok();
         });
         cx.notify();
     }
 
-    /// What became of opening `attachment` of message `email_id`: a notice if it failed, and
-    /// its row as it is now (downloaded).
+    /// What became of opening the attachment `name` of message `email_id`: a notice if it
+    /// failed, and its row as it is now (downloaded).
     fn opened_attachment(
-        view: gpui::WeakEntity<Self>,
+        &mut self,
         email_id: EmailId,
-        attachment: &Attachment,
-        opened: Result<std::path::PathBuf>,
-        cx: &mut App,
+        name: &str,
+        opened: Result<()>,
+        cx: &mut Context<Self>,
     ) {
-        let updated = view.update(cx, |this, cx| {
-            let Some(message) =
-                (this.messages.iter_mut()).find(|message| message.email.id == email_id)
-            else {
-                return;
-            };
-            if let Err(error) = opened {
-                log::error!("failed to open {}: {error:#}", attachment.name);
-                message.notice =
-                    Some(format!("Couldn't open {}: {error:#}", attachment.name).into());
-            }
-            if let Ok(list) = cx.global::<Store>().attachments(email_id) {
-                message.email.attachments = list;
-            }
-            cx.notify();
-        });
-        // Closed meanwhile: nothing to show it on.
-        updated.ok();
+        let Some(message) = self.message_mut(email_id) else {
+            return;
+        };
+        if let Err(error) = opened {
+            log::error!("failed to open {name}: {error:#}");
+            message.notice = Some(format!("Couldn't open {name}: {error:#}.").into());
+        }
+        message.read_attachments(cx);
+        cx.notify();
     }
 
     /// Saves a copy of `attachment` of the message at `index` to Downloads, downloading it
@@ -1783,9 +1818,7 @@ impl EmailView {
         cx: &mut App,
     ) {
         let updated = view.update(cx, |this, cx| {
-            let Some(message) =
-                (this.messages.iter_mut()).find(|message| message.email.id == email_id)
-            else {
+            let Some(message) = this.message_mut(email_id) else {
                 return;
             };
             let mut failed = Vec::new();
@@ -1803,9 +1836,7 @@ impl EmailView {
             if !failed.is_empty() {
                 message.notice = Some(failed.join(" ").into());
             }
-            if let Ok(list) = cx.global::<Store>().attachments(email_id) {
-                message.email.attachments = list;
-            }
+            message.read_attachments(cx);
             cx.notify();
         });
         // Closed meanwhile: nothing to show it on.
@@ -2669,10 +2700,6 @@ impl EmailView {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // An inline image drawn was downloaded to be drawn, after the message was read.
-        let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists())
-            || (attachment.content_id.is_some()
-                && cx.global::<Store>().downloaded(attachment).is_some());
         let progress = crate::downloads::progress(attachment.id, cx);
         let state: SharedString = match progress {
             Some(bytes) if attachment.size > 0 => {
@@ -2680,7 +2707,7 @@ impl EmailView {
             }
             Some(_) => "Downloading…".into(),
             None if saved => "Saved to Downloads".into(),
-            None if downloaded => "Downloaded".into(),
+            None if self.messages[index].is_downloaded(attachment, cx) => "Downloaded".into(),
             None => "Not downloaded".into(),
         };
         let come = progress

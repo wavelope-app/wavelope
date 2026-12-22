@@ -51,5 +51,35 @@ pub fn run(ui: &mut Ui) -> Checked {
         "it's on the clipboard",
         clipboard.as_deref(),
         Some("emma@talenthub.io"),
-    )
+    )?;
+
+    paged(ui)
+}
+
+/// A list loaded a page at a time (100 messages).
+fn paged(ui: &mut Ui) -> Checked {
+    ui.step("The archive, over two pages: 120j goes on past the first, at once");
+    for n in 0..130 {
+        ui.deliver_to(
+            crate::store::Mailbox::Archive,
+            "maria@acme-design.com",
+            &format!("Kept {n}"),
+        );
+    }
+    ui.key("shift-a g");
+    ui.key("1 2 0 j");
+    let subject = ui.selected_subject();
+    ui.equals("120 down from the newest", subject.as_str(), "Kept 9")?;
+
+    ui.step("The last row loaded stays selected as mail comes in above it");
+    ui.key("# ! shift-a g");
+    ui.key("1 0 0 shift-g");
+    let last = ui.selected();
+    ui.deliver_to(
+        crate::store::Mailbox::Archive,
+        "maria@acme-design.com",
+        "One more",
+    );
+    let after = ui.selected();
+    ui.check("still the one selected", last.is_some() && last == after)
 }

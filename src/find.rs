@@ -15,9 +15,15 @@ pub fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
         return Vec::new();
     }
     let (folded, from) = folded(text);
-    (folded.match_indices(query))
-        .map(|(at, found)| from[at].start..from[at + found.len() - 1].end)
-        .collect()
+    let mut matches: Vec<Range<usize>> = Vec::new();
+    for (at, found) in folded.match_indices(query) {
+        let range = from[at].start..from[at + found.len() - 1].end;
+        // `ß` is two `s`, one letter.
+        if (matches.last()).is_none_or(|last| last.end <= range.start) {
+            matches.push(range);
+        }
+    }
+    matches
 }
 
 /// What was taken out of `whole` to leave `part` (a reply without the quote at its end, the
@@ -113,6 +119,8 @@ mod tests {
     #[test]
     fn matches_dont_overlap_and_nothing_is_found_for_nothing() {
         assert_eq!(matches("aaaa", "aa"), [0..2, 2..4]);
+        assert_eq!(found("Straße", "s"), ["S", "ß"]);
+        assert_eq!(found("Straße, straße", "ss"), ["ß", "ß"]);
         assert!(matches("tiles", "").is_empty());
         assert!(matches("tiles", "   ").is_empty());
         assert!(matches("tiles", "sauna oil").is_empty());

@@ -26,12 +26,53 @@ const MOST_NAMES: usize = 999;
 /// may follow it.
 const FOLDER_NAME: usize = 200;
 
-/// Opens attachment `attachment`, downloaded to `path`, in its app. Returns where it is.
-pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
-    let path = path.canonicalize()?;
-    crate::opening::file(&path, None).with_context(|| format!("opening {}", path.display()))?;
-    log::info!("opened attachment {}", attachment.id);
-    Ok(path)
+/// Opens `attachment` in its app, downloaded first if it isn't, then tells `done` what came of
+/// it.
+pub fn open(
+    attachment: Attachment,
+    cx: &mut App,
+    done: impl FnOnce(Result<()>, &mut App) + 'static,
+) {
+    crate::downloads::fetch(&attachment.clone(), cx, move |fetched, cx| {
+        let opening = (fetched.clone())
+            .map_err(anyhow::Error::msg)
+            .and_then(|path| Ok(path.canonicalize()?))
+            .map(|path| crate::opening::file(&path, None, cx));
+        cx.spawn(async move |cx| {
+            let opened = match opening {
+                Ok(opening) => opening.await,
+                Err(error) => Err(error),
+            };
+            if opened.is_ok() {
+                log::info!("opened attachment {}", attachment.id);
+            }
+            cx.update(|cx| done(opened, cx));
+        })
+        .detach();
+    });
+}
+
+/// Whether `attachment` is a picture by its type and by its name, which macOS picks the app to
+/// open it with by: what a chip in a message's text opens with one click. Not an SVG, which a
+/// browser would run the scripts of.
+pub fn is_picture(attachment: &Attachment) -> bool {
+    let mime = attachment.mime_type.to_ascii_lowercase();
+    let extension = extension(&attachment.name);
+    mime.starts_with("image/")
+        && !mime.contains("svg")
+        && (extension.is_empty() || PICTURES.contains(&extension.as_str()))
+}
+
+/// The extensions of pictures (`is_picture`).
+const PICTURES: [&str; 13] = [
+    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "heic", "heif", "webp", "avif", "tif", "tiff",
+    "bmp",
+];
+
+/// A file name's extension, in lowercase; empty without one.
+fn extension(name: &str) -> String {
+    let extension = Path::new(name).extension().and_then(|e| e.to_str());
+    extension.unwrap_or_default().to_ascii_lowercase()
 }
 
 /// Whether an inline image's alt text is its file's name, as HEY writes a photo in the text
@@ -44,7 +85,8 @@ pub fn names_file(alt: &str, name: &str) -> bool {
 /// Whether `attachment` is listed in its message's box, by the message alone (never by whether
 /// its images load): a file; an inline image its text doesn't show (`inline`: the content ids
 /// it shows, with their alt text, `Rich::inline_images`); one it shows that names its file
-/// (`names_file`); one whose download or decoding failed (`failed`, by content id).
+/// (`names_file`); one that's no picture, whatever the text says (`is_picture`); one whose
+/// download or decoding failed (`failed`, by content id).
 pub fn listed(
     attachment: &Attachment,
     inline: &HashMap<String, String>,
@@ -55,24 +97,25 @@ pub fn listed(
     };
     match inline.get(content_id) {
         None => true,
-        Some(alt) => names_file(alt, &attachment.name) || failed.contains(content_id),
+        Some(alt) => {
+            names_file(alt, &attachment.name)
+                || !is_picture(attachment)
+                || failed.contains(content_id)
+        }
     }
 }
 
 /// The icon for `attachment`'s kind: a document, an archive, a picture, or any file.
 pub fn kind_icon(attachment: &Attachment) -> &'static str {
     let mime = attachment.mime_type.to_ascii_lowercase();
-    let extension = Path::new(&attachment.name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let extension = extension(&attachment.name);
     let archive = ["zip", "gz", "tgz", "tar", "7z", "rar", "bz2", "xz"];
     let document = [
         "pdf", "txt", "rtf", "doc", "docx", "odt", "pages", "md", "csv", "xls", "xlsx", "ods",
         "numbers",
     ];
-    if mime.starts_with("image/") {
+    // By its name too: a program called an image isn't drawn as one.
+    if is_picture(attachment) || extension == "svg" || PICTURES.contains(&extension.as_str()) {
         "icons/file-image.svg"
     } else if mime.contains("zip")
         || mime.contains("compressed")
@@ -91,12 +134,6 @@ pub fn kind_icon(attachment: &Attachment) -> &'static str {
         || document.contains(&extension.as_str())
     {
         "icons/file-text.svg"
-    } else if [
-        "png", "jpg", "jpeg", "gif", "heic", "webp", "svg", "tif", "tiff",
-    ]
-    .contains(&extension.as_str())
-    {
-        "icons/file-image.svg"
     } else {
         "icons/file.svg"
     }
@@ -258,6 +295,32 @@ mod tests {
         // One that failed to load is.
         assert!(listed(&logo, &inline, &HashSet::from(["logo".to_string()])));
         assert!(!names_file("", "IMG_1234.jpg"));
+        // What's no picture is, whatever the text shows it as.
+        let script = Attachment {
+            mime_type: "image/png".into(),
+            ..inline_as("logo", "logo.command")
+        };
+        assert!(listed(&script, &inline, &none));
+    }
+
+    #[test]
+    fn a_picture_is_one_by_its_type_and_its_name() {
+        for name in ["photo.png", "IMG_1234.JPG", "Photo", "a.b.heic"] {
+            assert!(is_picture(&attachment(name, "image/jpeg")), "{name}");
+        }
+        for name in [
+            "photo.command",
+            "photo.png.app",
+            "photo.svg",
+            "photo.html",
+            "photo.terminal",
+        ] {
+            assert!(!is_picture(&attachment(name, "image/png")), "{name}");
+        }
+        let program = attachment("photo.command", "image/png");
+        assert_eq!(kind_icon(&program), "icons/file.svg");
+        assert!(!is_picture(&attachment("photo.png", "application/x-sh")));
+        assert!(!is_picture(&attachment("photo", "image/svg+xml")));
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! message's count goes under its writer (`margin.rs`), and each match is ticked along the
 //! window's right edge, the part of the thread on the page a shade behind them (`render_ticks`).
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, canvas, div, prelude::*, px};
@@ -208,7 +209,6 @@ impl EmailView {
         let Some(finding) = self.finding.as_ref() else {
             return;
         };
-        let query = finding.query.clone();
         let Some(found) = (finding.current)
             .and_then(|current| finding.found.get(current))
             .cloned()
@@ -221,10 +221,6 @@ impl EmailView {
             && let Some(index) = found.message
         {
             self.flip_quote(index, cx);
-            let again = self.gather(&query, cx);
-            if let Some(finding) = self.finding.as_mut() {
-                finding.found = again;
-            }
         }
         self.mark_found(cx);
         if let Some(index) = found.message {
@@ -259,22 +255,23 @@ impl EmailView {
                     std::iter::once((Some(index), 0, &texts.body)).chain(forwards)
                 }),
         );
-        for (message, part, field) in fields {
-            let mut ranges = Vec::new();
-            let mut current = None;
-            if let Some(finding) = &self.finding {
-                for (index, found) in finding.found.iter().enumerate() {
-                    if found.message != message || found.part != part {
-                        continue;
-                    }
-                    if let Some(range) = &found.range {
-                        if finding.current == Some(index) {
-                            current = Some(ranges.len());
-                        }
-                        ranges.push(range.clone());
-                    }
+        // By the text they're in: its matches, and the one of them gone to.
+        type Marked = (Vec<Range<usize>>, Option<usize>);
+        let mut marked: HashMap<(Option<usize>, usize), Marked> = HashMap::new();
+        if let Some(finding) = &self.finding {
+            for (index, found) in finding.found.iter().enumerate() {
+                let Some(range) = &found.range else {
+                    continue;
+                };
+                let (ranges, current) = marked.entry((found.message, found.part)).or_default();
+                if finding.current == Some(index) {
+                    *current = Some(ranges.len());
                 }
+                ranges.push(range.clone());
             }
+        }
+        for (message, part, field) in fields {
+            let (ranges, current) = marked.remove(&(message, part)).unwrap_or_default();
             field.update(cx, |field, cx| field.set_found(ranges, current, cx));
         }
     }
@@ -383,16 +380,23 @@ impl EmailView {
             .h(track * (page.size.height / whole).min(1.))
             .rounded(px(4.))
             .bg(theme.found_view);
+        // One for all those on a point of the edge (a letter's in a long thread are thousands),
+        // and the one gone to always.
+        let mut drawn = HashSet::new();
         let ticks = (finding.found.iter().enumerate()).filter_map(|(index, found)| {
             let place = self.place_of(found, cx)?;
             let current = finding.current == Some(index);
+            let at = on_track(place.top() - page.top());
+            if !drawn.insert(at.as_f32().round() as i32) && !current {
+                return None;
+            }
             let (inset, height) = if current { (-2., 5.) } else { (0., 3.) };
             let what = format!("find tick {index}");
             let tick = div()
                 .absolute()
                 .left(px(inset))
                 .right(px(inset))
-                .top(on_track(place.top() - page.top()) - px(height / 2.))
+                .top(at - px(height / 2.))
                 .h(px(height))
                 .rounded(px(2.))
                 .map(|tick| match (current, found.range.is_some()) {

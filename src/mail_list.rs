@@ -146,6 +146,8 @@ pub const SHEET_GAP: f32 = 8.;
 const INBOX_LIMIT: usize = 2000;
 /// The other mailboxes load this many at a time, the next page as the list nears its end.
 const PAGE: usize = 100;
+/// No limit, as SQLite takes one.
+const ALL: usize = usize::MAX >> 1;
 const SEARCH_LIMIT: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -426,12 +428,10 @@ impl MailList {
                     true => (store.signatures().log_err("read the signatures")).unwrap_or_default(),
                     false => Vec::new(),
                 };
-                let limit = self.emails.len().max(PAGE);
-                let emails = match mine {
-                    true => Vec::new(),
-                    false => load(store, &self.mode, None, limit),
+                let (emails, has_more) = match mine {
+                    true => (Vec::new(), false),
+                    false => self.load_again(store),
                 };
-                let has_more = emails.len() == limit;
                 let rows = self.paged_rows(&emails, has_more);
                 (emails, rows, has_more)
             }
@@ -461,6 +461,30 @@ impl MailList {
         self.marks.keep(&self.threads());
         self.note_marks();
         cx.notify();
+    }
+
+    /// A paged list again, as far as it was loaded: to the last message it had, whatever came
+    /// above it (all of it, if it was all loaded), so the row the cursor's on is still there. And
+    /// whether there's more.
+    fn load_again(&self, store: &Store) -> (Vec<EmailSummary>, bool) {
+        let whole = !self.has_more && self.emails.len() >= PAGE;
+        let mut limit = match whole {
+            true => ALL,
+            false => self.emails.len().max(PAGE),
+        };
+        let mut emails = load(store, &self.mode, None, limit);
+        let mut has_more = emails.len() == limit;
+        let before = (self.emails.last()).map(|last| (last.received_at, last.id.0));
+        while has_more
+            && let (Some(before), Some(last)) = (before, emails.last())
+            && (last.received_at, last.id.0) > before
+        {
+            limit = PAGE;
+            let more = load(store, &self.mode, Some(last), limit);
+            has_more = more.len() == limit;
+            emails.extend(more);
+        }
+        (emails, has_more)
     }
 
     /// The threads listed, in order: what `marks` go by.
@@ -871,7 +895,7 @@ impl MailList {
             return;
         }
         let store = cx.global::<Store>();
-        let rest = load(store, &self.mode, self.emails.last(), usize::MAX >> 1);
+        let rest = load(store, &self.mode, self.emails.last(), ALL);
         self.has_more = false;
         self.loading_more = false;
         self.emails.extend(rest);
@@ -1012,11 +1036,8 @@ impl MailList {
     /// j (`3j`: three).
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         let steps = marks::take(cx).unwrap_or(1);
-        let next = self.selected_index().map_or(0, |index| index + steps);
-        if let Some(index) = self.selected_index() {
-            self.load_more_after(index + steps - 1, cx);
-        }
-        self.select_index(next.min(self.emails.len().saturating_sub(1)), cx);
+        let next = (self.selected_index()).map_or(0, |index| index.saturating_add(steps));
+        self.select_loading(next, cx);
     }
 
     /// The message after (or before) `id`, loading the next page if it's the last one loaded.
@@ -1043,7 +1064,11 @@ impl MailList {
 
     /// With a count, g and G go to that row (`5G`: the fifth), loading as far.
     fn select_counted(&mut self, count: usize, cx: &mut Context<Self>) {
-        let index = count.saturating_sub(1);
+        self.select_loading(count.saturating_sub(1), cx);
+    }
+
+    /// The row at `index`, loading pages as far as it is; past the end, the last.
+    fn select_loading(&mut self, index: usize, cx: &mut Context<Self>) {
         while index >= self.emails.len() && self.has_more {
             self.load_more(cx);
         }
@@ -2371,7 +2396,7 @@ fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
     }
     let emails = store
         .search(query, SEARCH_LIMIT)
-        .log_err(format_args!("search for {query:?}"))
+        .log_err("search the mail")
         .unwrap_or_default();
     let rows = if emails.is_empty() {
         vec![Row::Empty {

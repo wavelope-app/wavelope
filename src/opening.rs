@@ -5,24 +5,37 @@
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
+use gpui::{App, Task};
 
-/// Opens `url`, one `rich::external_link` allows, in its default app.
+use crate::LogErr;
+
+/// Opens `url`, one `rich::external_link` allows, in its default app. `open` is waited for on a
+/// thread of its own (not waited for, it would stay a zombie for as long as the app runs), and
+/// what it couldn't open is logged.
 pub fn url(url: &str) -> Result<()> {
-    anyhow::ensure!(crate::rich::external_link(url), "not a link to open");
+    ensure!(crate::rich::external_link(url), "not a link to open");
+    if crate::off_screen() {
+        return Ok(());
+    }
     let mut command = command();
     command.arg(url);
-    run(command)
+    std::thread::spawn(move || run(command).log_err("open a link"));
+    Ok(())
 }
 
-/// Opens the file at `path` (absolute) in the app at `app`, or in its own.
-pub fn file(path: &Path, app: Option<&Path>) -> Result<()> {
+/// Opens the file at `path` (absolute) in the app at `app`, or in its own: what came of it once
+/// `open` is done.
+pub fn file(path: &Path, app: Option<&Path>, cx: &App) -> Task<Result<()>> {
+    if crate::off_screen() {
+        return Task::ready(Ok(()));
+    }
     let mut command = command();
     if let Some(app) = app {
         command.arg("-a").arg(app);
     }
     command.arg(path);
-    run(command)
+    cx.background_executor().spawn(async move { run(command) })
 }
 
 fn command() -> Command {
@@ -33,17 +46,45 @@ fn command() -> Command {
     command
 }
 
-/// Runs `command`, and waits for it on a thread of its own: not waited for, it would stay a
-/// zombie for as long as the app runs.
+/// Runs `command` to its end. Failed, why, as `open` says it (`No application knows how to open
+/// …`), without the error's details after it.
 fn run(mut command: Command) -> Result<()> {
-    if crate::off_screen() {
-        return Ok(());
-    }
-    let mut child = command.spawn().context("running open")?;
-    std::thread::spawn(move || match child.wait() {
-        Ok(status) if !status.success() => log::warn!("open failed ({status})"),
-        Ok(_) => {}
-        Err(error) => log::warn!("failed to wait for open: {error}"),
-    });
+    let output = command.output().context("running open")?;
+    let said = String::from_utf8_lossy(&output.stderr);
+    ensure!(output.status.success(), "{}", reason(&said));
     Ok(())
+}
+
+/// The first sentence of what `open` said.
+fn reason(said: &str) -> &str {
+    let line = said.trim().lines().next().unwrap_or_default();
+    let line = line.split(" (Error").next().unwrap_or(line);
+    match line.trim() {
+        "" => "macOS couldn't open it",
+        line => line.trim_end_matches('.'),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_link_out_is_opened() {
+        assert!(url("file:///etc/passwd").is_err());
+        assert!(url("javascript:alert(1)").is_err());
+        assert!(url("-a Terminal").is_err());
+    }
+
+    #[test]
+    fn a_failure_says_why_in_a_sentence() {
+        let said = "No application knows how to open /tmp/a.xyz (Error Domain=NSOSStatusErrorDomain \
+                    Code=-10814 \"kLSApplicationNotFoundErr\").\n";
+        assert_eq!(reason(said), "No application knows how to open /tmp/a.xyz");
+        assert_eq!(
+            reason("The file /tmp/a does not exist.\n"),
+            "The file /tmp/a does not exist"
+        );
+        assert_eq!(reason("\n"), "macOS couldn't open it");
+    }
 }

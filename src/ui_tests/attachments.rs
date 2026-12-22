@@ -147,8 +147,45 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.shot("new-sender-photos");
 
+    disguised(ui)?;
     writing(ui)?;
     forwarding(ui, forwarded)
+}
+
+/// A file that isn't a picture, shown as one in the text.
+fn disguised(ui: &mut Ui) -> Checked {
+    ui.step(
+        "A new sender's program under an image's chip: a click on the chip opens nothing and says why; the file is listed, to open by its name",
+    );
+    ui.key("escape");
+    let files: [(&str, &str, &[u8], Option<&str>); 1] = [(
+        "photo.command",
+        "image/png",
+        b"#!/bin/sh",
+        Some("photo@new-sender.example"),
+    )];
+    let html =
+        r#"<p><img src="cid:photo@new-sender.example" alt="See the photo"> of the garden.</p>"#;
+    let (id, ids) = ui.deliver_html("someone@new-sender.example", "A photo", html, &files);
+    let found = select(ui, id);
+    ui.check("their message, in the inbox", found)?;
+    ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
+    ui.wait(Duration::from_millis(300));
+    let row = ui.at(&format!("attachment {}", ids[0]));
+    ui.check("the file is listed", row.is_some())?;
+    let chip = ui.at(&format!("text of email {id}"));
+    ui.check("the chip in the text", chip.is_some())?;
+    ui.log_mark();
+    ui.click(chip.unwrap());
+    let refused = ui.log_since(&format!("attachment {} is no picture: not opened", ids[0]));
+    ui.check("a click on it is refused", refused)?;
+    let opened = ui.log_since("opened attachment");
+    ui.check("nothing's opened", !opened)?;
+    ui.shot("disguised-attachment");
+    ui.log_mark();
+    ui.double_click(ui.at(&format!("attachment {}", ids[0])).unwrap());
+    let opened = ui.log_since(&format!("opened attachment {}", ids[0]));
+    ui.check("a double-click on its row opens it, as any file", opened)
 }
 
 /// The attachments of draft `id`: their names, in order.

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result};
-use gpui::{App, AppContext as _, EntityId, SharedString};
+use gpui::{App, AppContext as _, EntityId, SharedString, Task};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSDistributedNotificationCenter, NSString, NSURL};
 
@@ -112,20 +112,29 @@ fn open_in_browser(
     if crate::off_screen() {
         return;
     }
-    let opened = match request {
-        ImageRequest::Web(url) => crate::opening::url(url),
-        ImageRequest::File(path) => open_file_in_browser(path),
-        ImageRequest::Data(_) => written(request).and_then(|file| open_file_in_browser(&file)),
-    };
-    if let Err(error) = opened {
-        log::error!("failed to open an image of email {email_id}: {error:#}");
-        say(
-            field,
-            notice,
-            format!("Couldn't open the image: {error:#}."),
-            cx,
-        );
-    }
+    let (request, notice) = (request.clone(), notice.clone());
+    cx.spawn(async move |cx| {
+        let opened = match &request {
+            ImageRequest::Web(url) => crate::opening::url(url),
+            ImageRequest::File(path) => cx.update(|cx| open_file_in_browser(path, cx)).await,
+            ImageRequest::Data(_) => {
+                let written = cx.background_executor().spawn({
+                    let request = request.clone();
+                    async move { written(&request) }
+                });
+                match written.await {
+                    Ok(file) => cx.update(|cx| open_file_in_browser(&file, cx)).await,
+                    Err(error) => Err(error),
+                }
+            }
+        };
+        if let Err(error) = opened {
+            log::error!("failed to open an image of email {email_id}: {error:#}");
+            let what = format!("Couldn't open the image: {error:#}.");
+            cx.update(|cx| say(field, &notice, what, cx));
+        }
+    })
+    .detach();
 }
 
 /// A `data:` URL's image, written to a file in a new private folder, under the name it'd be
@@ -142,13 +151,12 @@ fn written(request: &ImageRequest) -> Result<PathBuf> {
 
 /// Opens `file` in the default browser (the app that opens `https:` URLs); without one, in its
 /// own app.
-fn open_file_in_browser(file: &Path) -> Result<()> {
+fn open_file_in_browser(file: &Path, cx: &App) -> Task<Result<()>> {
     let browser = default_browser();
     if browser.is_none() {
         log::warn!("no default browser: the image opens in its own app");
     }
-    crate::opening::file(file, browser.as_deref())
-        .with_context(|| format!("opening {}", file.display()))
+    crate::opening::file(file, browser.as_deref(), cx)
 }
 
 /// Where the app that opens web pages is.
@@ -211,7 +219,7 @@ fn bounce_downloads(path: &Path) {
 }
 
 /// Says `what` under the message's text, drawn again with it.
-fn say(field: EntityId, notice: &Notice, what: String, cx: &mut App) {
+pub(super) fn say(field: EntityId, notice: &Notice, what: String, cx: &mut App) {
     *notice.borrow_mut() = Some(what.into());
     cx.notify(field);
 }

@@ -509,22 +509,17 @@ impl ComposeView {
     fn open_file(&mut self, file: Attachment, cx: &mut Context<Self>) {
         self.files_notice = None;
         let view = cx.entity().downgrade();
-        crate::downloads::fetch(&file.clone(), cx, move |result, cx| {
-            let opened = (result.clone())
-                .map_err(anyhow::Error::msg)
-                .and_then(|path| attachments::open_file(path, &file));
+        let name = file.name.clone();
+        attachments::open(file, cx, move |opened, cx| {
             let Err(error) = opened else {
                 return;
             };
-            log::error!("failed to open {}: {error:#}", file.name);
-            let notice = format!("Couldn't open {}: {error:#}", file.name);
-            cx.defer(move |cx| {
-                view.update(cx, |this, cx| {
-                    this.files_notice = Some(notice.into());
-                    cx.notify();
-                })
-                .ok();
-            });
+            log::error!("failed to open {name}: {error:#}");
+            view.update(cx, |this, cx| {
+                this.files_notice = Some(format!("Couldn't open {name}: {error:#}.").into());
+                cx.notify();
+            })
+            .ok();
         });
     }
 
