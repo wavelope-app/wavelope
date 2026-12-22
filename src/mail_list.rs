@@ -41,6 +41,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::address;
+use crate::confirm::{self, About};
 use crate::contact_card::{self, ContactCard};
 use crate::debug_log as log;
 use crate::empty;
@@ -316,9 +317,6 @@ pub struct MailList {
     /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot on an
     /// email`).
     logged_dot: Option<EmailId>,
-    /// When "Permanently delete all" (Spam's) began to shake its head, with nothing it may delete
-    /// yet (`shake_delete_all`), and whether it's been drawn shaking (and logged).
-    delete_all_shaken: Option<(Instant, bool)>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -350,7 +348,6 @@ impl MailList {
             marked_rows: HashSet::new(),
             logged_marks: Vec::new(),
             logged_dot: None,
-            delete_all_shaken: None,
         };
         this.reload(cx);
         this
@@ -1211,7 +1208,7 @@ impl MailList {
                 }
                 render_more(cx)
             }
-            Row::DeleteAll => self.render_delete_all(window, cx),
+            Row::DeleteAll => self.render_delete_all(cx),
             // Drawn as it moves, above.
             Row::Leaving(_) => div().into_any_element(),
         };
@@ -1278,8 +1275,8 @@ impl MailList {
     }
 
     /// The Trash's "Permanently delete all", or Spam's "Permanently delete all spam", under its
-    /// mail, in the middle; shaking its head as `shake_delete_all` has it.
-    fn render_delete_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// mail, in the middle. A question about it points at it (`confirm::About::Button`).
+    fn render_delete_all(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let spam = self.mode == ListMode::Mailbox(Mailbox::Junk);
         let (id, label, place) = if spam {
             (
@@ -1294,7 +1291,6 @@ impl MailList {
                 "empty trash button",
             )
         };
-        let offset = self.delete_all_offset(window, cx);
         let theme = theme(cx);
         let button = ui::danger_button(id, label, theme)
             .on_click(cx.listener(move |_, _, _, cx| {
@@ -1315,43 +1311,14 @@ impl MailList {
                 .top_0()
                 .left_0()
                 .size_full(),
-            );
+            )
+            .child(confirm::mark(About::Button(id)));
         div()
             .pt(px(DELETE_ALL_ABOVE))
             .flex()
             .justify_center()
-            .child(div().relative().left(px(offset)).child(button))
+            .child(button)
             .into_any_element()
-    }
-
-    /// "Permanently delete all" shakes its head (Spam's, with nothing in it that came there more
-    /// than 30 seconds ago: `Root::ask_empty_spam`), as a message does at a move it refuses
-    /// (`shake.rs`). Not with Reduce Motion.
-    pub fn shake_delete_all(&mut self, cx: &mut Context<Self>) {
-        if cx.reduce_motion() {
-            return;
-        }
-        self.delete_all_shaken = Some((crate::now(cx), false));
-        cx.notify();
-    }
-
-    /// How far to the side "Permanently delete all" is as it shakes (none, not shaking), asking
-    /// for another frame meanwhile. Logs `shook the delete all button` as it's first drawn so.
-    fn delete_all_offset(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let Some((started, drawn)) = &mut self.delete_all_shaken else {
-            return 0.;
-        };
-        let elapsed = crate::now(cx).saturating_duration_since(*started);
-        if elapsed >= shake::DURATION {
-            self.delete_all_shaken = None;
-            return 0.;
-        }
-        if !*drawn {
-            *drawn = true;
-            crate::debug_log(format_args!("shook the delete all button"));
-        }
-        window.request_animation_frame();
-        shake::at(elapsed)
     }
 
     /// A message's sheet, at the top of its row; selected, with the gold dot beside its first
@@ -1418,7 +1385,12 @@ impl MailList {
             .child(self.render_face(email, 1., Some(dotted), cx))
             .children(dotted.then(|| dot(SHEET_PADDING_Y, 1., theme)))
             .children(fold::corner(folding, Corner::TopRight, FOLD, theme))
-            // Where the selected one is, for the e2e test (its middle, as it's drawn).
+            // The selected one, for a question about it (asked, the list hasn't the keyboard, nor
+            // the row the dot).
+            .when(self.selected() == Some(id), |this| {
+                this.child(confirm::mark(About::Row(id)))
+            })
+            // Where the dotted one is, for the e2e test (its middle, as it's drawn).
             .when(dotted, |this| {
                 this.child(
                     canvas(
@@ -1657,6 +1629,11 @@ impl MailList {
             .children(face)
             .children(
                 (moving.dotted && shows > 0.).then(|| dot(face_top, scale, theme).opacity(shows)),
+            )
+            // Selected as it comes back (undone), for a question about it.
+            .when(
+                matches!(moving.row, MovingRow::Landing(_)) && self.selected() == Some(id),
+                |this| this.child(confirm::mark(About::Row(id))),
             )
             .children(fold::corner(
                 folding,

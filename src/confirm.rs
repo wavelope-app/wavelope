@@ -6,26 +6,43 @@
 //! spam"), but for what came in the last 30 seconds; merging contacts (`m` on the index) makes
 //! them one for good; blocking a contact (`e` on the index or their page) sends all their mail to
 //! Blocked.
-//! Over the page, a sheet with the question and its two answers, each led by its key: Return does
-//! it, Escape doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another
-//! tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context, where the mail
-//! shortcuts don't work (`keys::bind_keys`).
+//! Beside what it's about, a bubble with the question and its two answers (`references/
+//! questions.html`, Bubble, by what it's about; dimmed around it: `bubble.rs`), its tail pointing
+//! at it, the page dimmed but for it: who wrote the message, the row, the bar of marked rows, the
+//! contact's card, the button clicked. Cancel, then the answer, red when it loses something:
+//! Return does it, Escape doesn't (nor does a click beside the bubble, or the keyboard going
+//! elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context,
+//! where the mail shortcuts don't work (`keys::bind_keys`). `tell` says something the same way,
+//! with OK alone: Spam's "Permanently delete all spam" with nothing there from before the last 30
+//! seconds.
+
+mod bubble;
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle, KeyBinding,
-    MouseButton, SharedString, Subscription, Window, actions, black, deferred, div, prelude::*, px,
+    AnchoredPositionMode, App, AppContext, Bounds, ClickEvent, Context, Entity, EventEmitter,
+    FocusHandle, KeyBinding, MouseButton, Size, Subscription, Window, WindowId, actions, anchored,
+    black, canvas, deferred, div, point, prelude::*, px, size,
 };
 
 use anyhow::Context as _;
 
+pub use bubble::{About, mark};
+
 use crate::LogErr;
 use crate::address::Address;
+use crate::debug_log;
+use crate::layout::log_position;
 use crate::mail::{self, Ask, MailAction};
 use crate::store::{
     Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, Store, SyncAccount,
+    TRASH_DAYS,
 };
 use crate::theme::{self, theme, ui_px};
-use crate::ui;
+use crate::ui::{self, ButtonKind};
 
 actions!(confirm, [Yes, No]);
 
@@ -36,9 +53,11 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The question's sheet, and the room around it.
-const WIDTH: f32 = 500.;
-const PADDING: f32 = 32.;
+/// How long the bubble takes to come up, and the page to dim around it.
+const APPEAR: Duration = Duration::from_millis(170);
+/// How many frames it waits, unseen, for what it's about to be drawn (one, normally), before it
+/// asks in the middle of the window.
+const WAIT_FRAMES: u8 = 3;
 
 /// The answer: yes, or no (Escape, a click beside it, or the keyboard gone elsewhere).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,10 +67,17 @@ pub enum Answer {
 }
 
 pub struct Question {
-    title: SharedString,
-    detail: SharedString,
-    /// What the yes button says (the no button says "Cancel").
-    yes: &'static str,
+    words: Words,
+    /// What it's about, as drawn on the page: the first of them found there.
+    about: Vec<About>,
+    window: WindowId,
+    /// The bubble's size, as it was laid out last.
+    measured: Rc<Cell<Option<Size<gpui::Pixels>>>>,
+    /// Frames drawn before it was placed, and when it was; what it points at (logged as it
+    /// changes: something it's about can come on the page after it's asked, landing).
+    waited: u8,
+    shown: Option<Instant>,
+    pointing: Option<Option<About>>,
     focus_handle: FocusHandle,
     answered: bool,
     _blur: Subscription,
@@ -60,22 +86,23 @@ pub struct Question {
 impl EventEmitter<Answer> for Question {}
 
 impl Question {
-    fn new(
-        title: String,
-        detail: String,
-        yes: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(words: Words, about: Vec<About>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         // The keyboard gone elsewhere (another tab, a new message): no.
         let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
             this.answer(Answer::No, cx)
         });
+        // What's drawn from here on is where it is now.
+        let id = window.window_handle().window_id();
+        bubble::forget(id);
         Self {
-            title: title.into(),
-            detail: detail.into(),
-            yes,
+            words,
+            about,
+            window: id,
+            measured: Rc::default(),
+            waited: 0,
+            shown: None,
+            pointing: None,
             focus_handle,
             answered: false,
             _blur: blur,
@@ -89,14 +116,141 @@ impl Question {
             cx.emit(answer);
         }
     }
+
+    /// Where the bubble goes, and what it's about if that's on the page; none until it's been
+    /// measured and what it's about drawn (or it's waited `WAIT_FRAMES` for it).
+    fn place(
+        &mut self,
+        window: &mut Window,
+        cx: &App,
+    ) -> Option<(bubble::Placed, Option<bubble::Spot>)> {
+        let viewport = window.viewport_size();
+        let page = Bounds::new(
+            point(px(0.), px(ui::TOOLBAR_HEIGHT)),
+            size(viewport.width, viewport.height - px(ui::TOOLBAR_HEIGHT)),
+        );
+        let found = bubble::find(self.window, &self.about, page);
+        let measured = self.measured.get();
+        let Some(measured) = measured.filter(|_| found.is_some() || self.waited >= WAIT_FRAMES)
+        else {
+            self.waited = self.waited.saturating_add(1);
+            window.request_animation_frame();
+            return None;
+        };
+        if self.shown.is_none() {
+            self.shown = Some(crate::now(cx));
+        }
+        let pointing = found.map(|(about, _)| about);
+        if self.pointing != Some(pointing) {
+            self.pointing = Some(pointing);
+            match pointing {
+                Some(about) => debug_log(format_args!("question points at {}", about.describe())),
+                None => debug_log(format_args!("question in the middle of the window")),
+            }
+        }
+        let placed = match found {
+            Some((about, at)) => bubble::Placed::beside(about, at, measured, viewport),
+            None => bubble::Placed::middle(measured, viewport),
+        };
+        Some((placed, found))
+    }
 }
 
 impl Render for Question {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
-        let button = |id: &'static str, label: &'static str, key: &'static str| {
-            ui::side_button(id, label, key, true, &theme)
+        let placed = self.place(window, cx);
+        // Coming up, unless Reduce Motion is on.
+        let shown = match self.shown {
+            Some(at) if !cx.reduce_motion() => {
+                let since = crate::now(cx).saturating_duration_since(at);
+                (since.as_secs_f32() / APPEAR.as_secs_f32()).min(1.)
+            }
+            Some(_) => 1.,
+            None => 0.,
         };
+        if placed.is_some() && shown < 1. {
+            window.request_animation_frame();
+        }
+        let words = &self.words;
+        // Cancel, then the answer: red when it loses something, the accent's blue when not; OK
+        // alone when it only says something.
+        let answers = match words.tell {
+            true => div().child(
+                ui::small_key_button("yes", words.yes, "↩", ButtonKind::Plain, &theme).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx)),
+                ),
+            ),
+            false => {
+                let kind = match words.loses {
+                    true => ButtonKind::Destructive,
+                    false => ButtonKind::Primary,
+                };
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        ui::small_key_button("no", "Cancel", "Esc", ButtonKind::Plain, &theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.answer(Answer::No, cx)
+                            })),
+                    )
+                    .child(
+                        ui::small_key_button("yes", words.yes, "↩", kind, &theme).on_click(
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx)),
+                        ),
+                    )
+            }
+        };
+        let measured = self.measured.clone();
+        let tail = placed.and_then(|(placed, _)| placed.tail);
+        let bubble = div()
+            .id("question-bubble")
+            .relative()
+            .w(px(bubble::WIDTH))
+            .pt(px(16.))
+            .px(px(18.))
+            .pb(px(14.))
+            .rounded(px(16.))
+            .bg(theme.tab_pill)
+            .shadow(theme::bubble_shadow(&theme))
+            .opacity(shown)
+            // A click on it stays there (and keeps the keyboard here).
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .child(
+                div()
+                    .text_size(ui_px(17.))
+                    .line_height(ui_px(23.))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(words.title.clone()),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .text_size(ui_px(14.5))
+                    .line_height(ui_px(21.))
+                    .text_color(theme.secondary_text)
+                    .child(words.detail.clone()),
+            )
+            .child(div().mt(px(14.)).flex().justify_end().child(answers))
+            .children(tail.map(|(side, along)| bubble::tail(side, along, theme.tab_pill)))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        measured.set(Some(bounds.size));
+                        log_position("question".into(), bounds.center());
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        let origin = placed.map_or(point(px(0.), px(0.)), |(placed, _)| placed.origin);
         div()
             .id("question")
             .key_context("Modal")
@@ -107,62 +261,27 @@ impl Render for Question {
             .top_0()
             .left_0()
             .size_full()
-            // Nothing under it takes the mouse; a click beside the sheet is a no.
+            // Nothing under it takes the mouse; a click beside the bubble is a no.
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.answer(Answer::No, cx)),
             )
-            .bg(black().opacity(0.2))
-            .flex()
-            .items_center()
-            .justify_center()
-            .pb(px(80.))
             .font_family(theme::SANS)
             .text_color(theme.text)
+            // The page dimmed around what it's about (all of it, about nothing found there).
+            .children(placed.map(|(_, found)| {
+                let dim = match found {
+                    Some(_) => theme.question_dim,
+                    None => black().opacity(0.2),
+                };
+                bubble::dim(found, dim.opacity(shown))
+            }))
             .child(
-                div()
-                    .id("question-sheet")
-                    .w(px(WIDTH))
-                    .p(px(PADDING))
-                    .bg(theme.sheet)
-                    .shadow(theme::sheet_shadow(&theme))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.))
-                    // A click on the sheet stays there (and keeps the keyboard here).
-                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        div()
-                            .text_size(ui_px(24.))
-                            .line_height(ui_px(32.))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .child(self.title.clone()),
-                    )
-                    .child(
-                        div().text_size(ui_px(16.)).line_height(ui_px(24.)).child(
-                            div()
-                                .text_color(theme.secondary_text)
-                                .child(self.detail.clone()),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .mt(px(14.))
-                            .w(px(240.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(button("yes", self.yes, "↩").on_click(cx.listener(
-                                |this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx),
-                            )))
-                            .child(button("no", "Cancel", "Esc").on_click(cx.listener(
-                                |this, _: &ClickEvent, _, cx| this.answer(Answer::No, cx),
-                            ))),
-                    ),
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(origin)
+                    .child(bubble),
             )
     }
 }
@@ -215,9 +334,16 @@ pub fn act<T: Asks>(
     };
     let what = ask.what(id, &sender);
     let question = Words::about(ask, &sender);
-    self::ask(this, question, what, window, cx, move |this, window, cx| {
-        this.act_on(ask.action(), id, window, cx)
-    });
+    let about = vec![About::Sender(id), About::Row(id)];
+    self::ask(
+        this,
+        question,
+        what,
+        about,
+        window,
+        cx,
+        move |this, window, cx| this.act_on(ask.action(), id, window, cx),
+    );
 }
 
 /// Does `action` to each of messages `ids`, once asked, if any of them asks first: asked once,
@@ -236,36 +362,71 @@ pub fn act_all<T: Asks>(
     let Some((ask, sender)) = asks else {
         return this.act_on_all(action, &ids, window, cx);
     };
-    let (what, question) = match ids[..] {
-        [id] => (ask.what(id, &sender), Words::about(ask, &sender)),
+    let (what, question, about) = match ids[..] {
+        [id] => (
+            ask.what(id, &sender),
+            Words::about(ask, &sender),
+            vec![About::Sender(id), About::Row(id)],
+        ),
         _ => (
             ask.what_of_many(ids.len()),
             Words::about_many(ask, ids.len()),
+            vec![About::Marks, About::Row(ids[0])],
         ),
     };
-    self::ask(this, question, what, window, cx, move |this, window, cx| {
-        this.act_on_all(ask.action(), &ids, window, cx)
-    });
+    self::ask(
+        this,
+        question,
+        what,
+        about,
+        window,
+        cx,
+        move |this, window, cx| this.act_on_all(ask.action(), &ids, window, cx),
+    );
 }
 
-/// Asks `question` over the page, with the keyboard, and logs `asked about WHAT`. Yes logs
-/// `went ahead with WHAT` and calls `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back to the
-/// page if the question still had it (no if something else took it).
+/// Asks `question` beside what it's `about` (the first of them on the page; none, in the middle
+/// of the window), with the keyboard, and logs `asked about WHAT`. Yes logs `went ahead with WHAT`
+/// and calls `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back
+/// to the page if the question still had it (no if something else took it).
 pub fn ask<T: Asks>(
     this: &mut T,
     question: Words,
     what: String,
+    about: Vec<About>,
     window: &mut Window,
     cx: &mut Context<T>,
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
     log::info!("asked about {what}");
-    let Words {
-        title,
-        detail,
-        yes: yes_label,
-    } = question;
-    let question = cx.new(|cx| Question::new(title, detail, yes_label, window, cx));
+    open(this, question, what, about, window, cx, yes);
+}
+
+/// Says `words` beside what they're `about`, as a question's asked, with OK alone (Return, or
+/// Escape): nothing's done either way.
+pub fn tell<T: Asks>(
+    this: &mut T,
+    words: Words,
+    about: Vec<About>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    let what = words.title.to_lowercase();
+    open(this, words, what, about, window, cx, |_, _, _| {});
+}
+
+/// The question (or what's said), open over the page.
+fn open<T: Asks>(
+    this: &mut T,
+    question: Words,
+    what: String,
+    about: Vec<About>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) {
+    let tell = question.tell;
+    let question = cx.new(|cx| Question::new(question, about, window, cx));
     let focus_handle = question.read(cx).focus_handle.clone();
     window.focus(&focus_handle, cx);
     let subscription = cx.subscribe_in(
@@ -277,12 +438,13 @@ pub fn ask<T: Asks>(
             if had_keyboard {
                 this.focus_page(window, cx);
             }
-            match answer {
-                Answer::Yes => {
+            match (answer, tell) {
+                (_, true) => log::info!("closed {what}"),
+                (Answer::Yes, false) => {
                     log::info!("went ahead with {what}");
                     yes(this, window, cx)
                 }
-                Answer::No => log::info!("cancelled {what}"),
+                (Answer::No, false) => log::info!("cancelled {what}"),
             }
             cx.notify();
         },
@@ -318,14 +480,19 @@ pub fn delete_thread<T: Asks>(
     }
     let question = Words::delete_thread(count);
     let what = format!("deleting the thread of email {id}");
-    ask(this, question, what, window, cx, yes);
+    let about = vec![About::Button("delete-thread")];
+    ask(this, question, what, about, window, cx, yes);
 }
 
-/// What's asked: the title, what it does, and the yes button.
+/// What's asked: the title, what it does, and the yes button; whether saying yes loses
+/// something (mail to Spam or Blocked, deleted for good, replaced): its button's red. Or what's
+/// said (`tell`), with OK alone.
 pub struct Words {
     title: String,
     detail: String,
     yes: &'static str,
+    loses: bool,
+    tell: bool,
 }
 
 impl Words {
@@ -350,6 +517,15 @@ impl Words {
                 ),
                 "Move to Spam",
             ),
+            Ask::OutOfNews => (
+                format!("Move {name} out of News?"),
+                format!(
+                    "Mail from {email} will arrive in the inbox from now on, not in News. What's \
+                     in the latest news from them moves to Sort through now; News's archive and \
+                     Read later keep theirs."
+                ),
+                "Move to Inbox",
+            ),
             Ask::Block => (
                 format!("Block {name}?"),
                 format!(
@@ -358,8 +534,23 @@ impl Words {
                 ),
                 "Block",
             ),
+            Ask::Trash => (
+                "Move to Trash?".to_string(),
+                format!(
+                    "This message's thread moves to the Trash, where it's deleted for good after \
+                     {TRASH_DAYS} days."
+                ),
+                "Move to Trash",
+            ),
         };
-        Words { title, detail, yes }
+        let loses = ask.loses();
+        Words {
+            title,
+            detail,
+            yes,
+            loses,
+            tell: false,
+        }
     }
 
     /// About `count` messages marked at once (`MailList::targets`), some of which ask (an
@@ -380,6 +571,14 @@ impl Words {
                     .to_string(),
                 "Move to Spam",
             ),
+            Ask::OutOfNews => (
+                format!("Move the senders of {count} messages out of News?"),
+                "Mail from them will arrive in the inbox from now on, not in News. What's in the \
+                 latest news from them moves to Sort through now; News's archive and Read later \
+                 keep theirs."
+                    .to_string(),
+                "Move to Inbox",
+            ),
             Ask::Block => (
                 format!("Block the senders of {count} messages?"),
                 "You approved some of them. Blocked, all their mail goes to Blocked, now and from \
@@ -387,8 +586,23 @@ impl Words {
                     .to_string(),
                 "Block",
             ),
+            Ask::Trash => (
+                format!("Move {count} messages to Trash?"),
+                format!(
+                    "Their threads move to the Trash, where they're deleted for good after \
+                     {TRASH_DAYS} days."
+                ),
+                "Move to Trash",
+            ),
         };
-        Words { title, detail, yes }
+        let loses = ask.loses();
+        Words {
+            title,
+            detail,
+            yes,
+            loses,
+            tell: false,
+        }
     }
 
     /// Whether to block `contact` (`e` on the index or their page): all their mail goes to
@@ -403,6 +617,8 @@ impl Words {
                  from the web."
             ),
             yes: "Block",
+            loses: true,
+            tell: false,
         }
     }
 
@@ -414,6 +630,8 @@ impl Words {
                      from the web."
                 .to_string(),
             yes: "Block",
+            loses: true,
+            tell: false,
         }
     }
 
@@ -452,6 +670,8 @@ impl Words {
             title: "Replace the mail on this Mac?".to_string(),
             detail,
             yes: "Replace",
+            loses: true,
+            tell: false,
         }
     }
 
@@ -468,6 +688,8 @@ impl Words {
                 "This permanently deletes {messages} in the Trash. It can't be undone."
             ),
             yes: "Delete all",
+            loses: true,
+            tell: false,
         }
     }
 
@@ -493,6 +715,35 @@ impl Words {
                 "This permanently deletes {messages} in Spam.{kept} It can't be undone."
             ),
             yes: "Delete all",
+            loses: true,
+            tell: false,
+        }
+    }
+
+    /// Spam's "Permanently delete all spam" with nothing there from before the last
+    /// `SPAM_GRACE_SECONDS`: why nothing's deleted, `kept` messages staying.
+    pub fn nothing_to_delete_yet(kept: usize) -> Self {
+        let seconds = SPAM_GRACE_SECONDS;
+        let detail = match kept {
+            1 => format!(
+                "The message in Spam came in the last {seconds} seconds. It stays until it's been \
+                 here {seconds} seconds, so you can look at it first."
+            ),
+            2 => format!(
+                "Both messages in Spam came in the last {seconds} seconds. They stay until they've \
+                 been here {seconds} seconds, so you can look at them first."
+            ),
+            kept => format!(
+                "All {kept} messages in Spam came in the last {seconds} seconds. They stay until \
+                 they've been here {seconds} seconds, so you can look at them first."
+            ),
+        };
+        Words {
+            title: "Nothing to delete yet".into(),
+            detail,
+            yes: "OK",
+            loses: false,
+            tell: true,
         }
     }
 
@@ -507,6 +758,8 @@ impl Words {
             title: "Permanently delete this thread?".into(),
             detail: format!("This permanently deletes {messages}. It can't be undone."),
             yes: "Delete thread",
+            loses: true,
+            tell: false,
         }
     }
 
@@ -530,12 +783,15 @@ impl Words {
                  can't be undone."
             ),
             yes: "Merge",
+            loses: false,
+            tell: false,
         }
     }
 }
 
 impl Asking {
-    /// Over the page (its parent is `relative`), above menus and a flying envelope.
+    /// Over the page (its parent is `relative`), above menus and a flying envelope: the bubble
+    /// where its window has what it's about.
     pub fn render(&self) -> impl IntoElement + use<> {
         deferred(self.question.clone()).priority(ui::layer::QUESTION)
     }
@@ -634,5 +890,21 @@ mod tests {
         assert_eq!(news.yes, "Move to News");
         assert_eq!(Words::about(Ask::Spam, &sender).yes, "Move to Spam");
         assert_eq!(Words::about(Ask::Block, &sender).yes, "Block");
+        let out = Words::about(Ask::OutOfNews, &sender);
+        assert_eq!(out.title, format!("Move {} out of News?", sender.short()));
+        assert!(out.detail.contains("jana@example.com"));
+        assert_eq!((out.yes, out.loses), ("Move to Inbox", false));
+    }
+
+    #[test]
+    fn moving_to_the_trash_says_how_long_it_keeps_mail() {
+        let sender = Address::new("Jana Nováková", "jana@example.com");
+        let one = Words::about(Ask::Trash, &sender);
+        assert_eq!(one.title, "Move to Trash?");
+        assert!(one.detail.contains(&format!("after {TRASH_DAYS} days")));
+        assert_eq!((one.yes, one.loses), ("Move to Trash", true));
+        let three = Words::about_many(Ask::Trash, 3);
+        assert_eq!(three.title, "Move 3 messages to Trash?");
+        assert!(three.detail.contains(&format!("after {TRASH_DAYS} days")));
     }
 }

@@ -50,7 +50,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -68,6 +67,7 @@ use crate::LogErr;
 use crate::address::{self, Address};
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
+use crate::confirm::{self, About};
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::fold::{self, Corner, Folding};
@@ -100,10 +100,11 @@ use crate::ui::{self, ButtonKind, icon};
 /// thread and back the heading stays where it is (`references/heading-top.html`, Level and close).
 pub const TOP: f32 =
     ui::PAGE_TOP + mail_list::TITLE_TOP + (mail_list::TITLE_LINE_HEIGHT - HEADING_LINE_HEIGHT) / 2.;
-/// The room under the last sheet: as much as the drawers take over it (in the main window).
 mod finding;
 mod image_menu;
-const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT;
+/// The room under the last sheet: as much as the drawers take over it (in the main window), and
+/// the half of the pill marking it read that's under its edge, a little clear of them.
+const BOTTOM_ROOM: f32 = ui::DRAWERS_HEIGHT + PILL_HEIGHT / 2. + 8.;
 /// The subject, a heading above the sheets: its size and its line (in the interface's scale),
 /// and the room under it.
 const HEADING_SIZE: f32 = 30. * UI_SCALE;
@@ -113,14 +114,18 @@ const HEADING_GAP: f32 = 20.;
 const DATE_REFRESH: Duration = Duration::from_secs(30);
 /// How long a message is the current one before it's marked read.
 pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
-/// The ring that fills up meanwhile, and its line.
-const RING_SIZE: f32 = 13.;
-const RING_STROKE: f32 = 2.;
-/// Inside a sheet, around what's on it, and above its first line.
+/// Meanwhile, a pill on the sheet's bottom edge, centred, half over the paper and half over the
+/// page, filling up (`references/read-countdown.html`, Tint): its height, in the interface's
+/// scale, and the room on either side of its words.
+const PILL_HEIGHT: f32 = 25. * UI_SCALE;
+const PILL_PADDING: f32 = 13.;
+/// How long the pill takes to show as it starts, and to go once it's read.
+const PILL_FADE: Duration = Duration::from_millis(260);
+/// Inside a sheet, around what's on it, above its first line and under its last (as much: the
+/// pill's over its edge, not in it).
 pub const SHEET_PADDING: f32 = 44.;
 const SHEET_PADDING_TOP: f32 = 34.;
-/// The countdown's line, in the sheet's bottom left corner (in the interface's scale).
-const HEADER_LINE_HEIGHT: f32 = 24. * UI_SCALE;
+const SHEET_PADDING_BOTTOM: f32 = SHEET_PADDING_TOP;
 /// Under the band about a sender who isn't approved, before the first sheet.
 const BAND_GAP: f32 = 24.;
 /// The border around a new sender's band.
@@ -319,6 +324,13 @@ struct Countdown {
     _timer: Task<()>,
 }
 
+/// A message just marked read: its pill, full, fading (`PILL_FADE`).
+#[derive(Clone, Copy)]
+struct Fading {
+    id: EmailId,
+    since: Instant,
+}
+
 pub struct EmailView {
     /// The message opened: the thread shown is its thread.
     opened: EmailId,
@@ -340,6 +352,7 @@ pub struct EmailView {
     /// these, its sheet stays hidden until the envelope lands.
     landing: Option<Landing>,
     reading: Option<Reading>,
+    fading: Option<Fading>,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
     /// In the main window, the inbox's drawers are over the bottom of the page (but while a
@@ -974,6 +987,7 @@ impl EmailView {
                 scroll: ScrollHandle::new(),
                 landing: None,
                 reading: None,
+                fading: None,
                 reply: None,
                 under_drawers: false,
                 just_sent: None,
@@ -1554,6 +1568,10 @@ impl EmailView {
             return;
         }
         self.reading = None;
+        if !cx.reduce_motion() {
+            let since = crate::now(cx);
+            self.fading = Some(Fading { id, since });
+        }
         // Read here and now; the store follows (and the reload after it says the same).
         if let Some(index) = self.position(id) {
             self.messages[index].email.seen = true;
@@ -1828,6 +1846,7 @@ impl EmailView {
             }),
             picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
             found: self.found_in(index),
+            email: Some(email.id),
         }
     }
 
@@ -2124,12 +2143,12 @@ impl EmailView {
         )
     }
 
-    /// The current message being marked read, in its sheet's bottom left corner, under its text
-    /// (where the eye is when it gets to the end): a ring filling up, "Marking as read". It's
-    /// counted down from when this corner is on the page, all of it, above the drawers if they're
-    /// there (`watch`: the column is where it'll stay, not on its way somewhere or laid out
-    /// hidden); until then it's there, unseen, to be measured. Read, it's gone (the folded corner
-    /// unfolds).
+    /// The current message being marked read, on its sheet's bottom edge, centred, half over the
+    /// paper and half over the page (`references/read-countdown.html`, Tint): a pill, "Marking as
+    /// read", filling up in green from its left. It's counted down from when the pill is on the
+    /// page, all of it, above the drawers if they're there (`watch`: the column is where it'll
+    /// stay, not on its way somewhere or laid out hidden); until then it's there, unseen, to be
+    /// measured. It shows as it starts; read, it fades (the folded corners unfold).
     fn render_countdown(
         &self,
         index: usize,
@@ -2138,19 +2157,29 @@ impl EmailView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let id = self.messages[index].email.id;
-        let reading = self.reading.as_ref().filter(|reading| reading.id == id)?;
-        let color = theme.success;
-        let progress = match &reading.countdown {
-            Some(countdown) if !cx.reduce_motion() => {
-                crate::now(cx)
-                    .saturating_duration_since(countdown.started)
-                    .as_secs_f32()
-                    / MARK_READ_AFTER.as_secs_f32()
+        let now = crate::now(cx);
+        let motion = !cx.reduce_motion();
+        let part = |since: Duration, of: Duration| since.as_secs_f32() / of.as_secs_f32();
+        let reading = self.reading.as_ref().filter(|reading| reading.id == id);
+        let (progress, opacity) = match reading.map(|reading| reading.countdown.as_ref()) {
+            Some(Some(countdown)) => match motion {
+                true => {
+                    let since = now.saturating_duration_since(countdown.started);
+                    (part(since, MARK_READ_AFTER), part(since, PILL_FADE))
+                }
+                false => (0., 1.),
+            },
+            Some(None) => (0., 0.),
+            None => {
+                let fading = self.fading.filter(|fading| fading.id == id)?;
+                let since = now.saturating_duration_since(fading.since);
+                (1., 1. - part(since, PILL_FADE))
             }
-            _ => 0.,
         };
-        let counting = reading.countdown.is_some();
-        let waiting = watch && !counting;
+        if opacity <= 0. && reading.is_none() {
+            return None;
+        }
+        let waiting = watch && reading.is_some_and(|reading| reading.countdown.is_none());
         // The drawers and the page under them cover its bottom, if they're there.
         let covered = if self.under_drawers && !self.writing_reply() {
             px(ui::DRAWERS_HEIGHT)
@@ -2158,45 +2187,65 @@ impl EmailView {
             px(0.)
         };
         let this = cx.entity().downgrade();
-        Some(
-            div()
-                .absolute()
-                .left(px(SHEET_PADDING))
-                .bottom(px((SHEET_PADDING - HEADER_LINE_HEIGHT) / 2.))
-                .h(px(HEADER_LINE_HEIGHT))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(ui_px(13.))
-                .line_height(px(HEADER_LINE_HEIGHT))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(color)
-                .when(!counting, |this| this.opacity(0.))
-                .child(progress_ring(progress.min(1.), RING_SIZE, color))
-                .child("Marking as read")
-                .child(
-                    canvas(
-                        move |bounds, window, cx| {
-                            // Where it is, for the e2e test.
-                            log_position(format!("countdown of email {id}"), bounds.center());
-                            // On the page, all of it, above the drawers: read to its end.
-                            let page = window.content_mask().bounds;
-                            if waiting
-                                && bounds.top() >= page.top()
-                                && bounds.bottom() <= page.bottom() - covered
-                            {
-                                cx.defer(move |cx| {
-                                    this.update(cx, |this, cx| this.end_shown(id, cx)).ok();
-                                });
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
+        let pill = div()
+            .relative()
+            .h(px(PILL_HEIGHT))
+            .px(px(PILL_PADDING))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(theme.sheet)
+            .shadow(theme::card_shadow(theme))
+            .opacity(opacity.clamp(0., 1.))
+            .text_size(ui_px(13.))
+            .line_height(px(PILL_HEIGHT))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(theme.success)
+            .child(pill_fill(progress.clamp(0., 1.), theme.read_fill))
+            .child(div().relative().child("Marking as read"))
+            // Its ring, over what fills it.
+            .child(
+                div()
                     .absolute()
                     .top_0()
                     .left_0()
-                    .size_full(),
+                    .size_full()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.read_ring),
+            )
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        // Where it is, for the e2e test.
+                        log_position(format!("countdown of email {id}"), bounds.center());
+                        // On the page, all of it, above the drawers: read to its end.
+                        let page = window.content_mask().bounds;
+                        if waiting
+                            && bounds.top() >= page.top()
+                            && bounds.bottom() <= page.bottom() - covered
+                        {
+                            cx.defer(move |cx| {
+                                this.update(cx, |this, cx| this.end_shown(id, cx)).ok();
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
                 )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(-PILL_HEIGHT / 2.))
+                .flex()
+                .justify_center()
+                .child(pill)
                 .into_any_element(),
         )
     }
@@ -2302,7 +2351,7 @@ impl EmailView {
             // With forwards, its own text and their boxes have their own sides.
             .when(!folded, |this| this.px(px(SHEET_PADDING)))
             .pt(px(SHEET_PADDING_TOP))
-            .pb(px(SHEET_PADDING))
+            .pb(px(SHEET_PADDING_BOTTOM))
             .map(|this| {
                 let shadow = theme::sheet_shadow(theme);
                 fold::sheet(this, folding, Corner::BOTH, FOLD, shadow, theme)
@@ -2903,12 +2952,16 @@ impl Render for EmailView {
         {
             window.request_animation_frame();
         }
-        // The ring in the sheet's corner fills up.
-        if self
-            .reading
-            .as_ref()
-            .is_some_and(|reading| reading.countdown.is_some())
+        // The pill on the sheet's edge fills up, then fades.
+        let fading = (self.fading).is_some_and(|fading| {
+            crate::now(cx).saturating_duration_since(fading.since) < PILL_FADE
+        });
+        if !fading {
+            self.fading = None;
+        }
+        if (self.reading.as_ref()).is_some_and(|reading| reading.countdown.is_some())
             && !cx.reduce_motion()
+            || fading
         {
             window.request_animation_frame();
         }
@@ -3055,6 +3108,7 @@ fn render_delete_thread(id: EmailId, theme: &Theme) -> AnyElement {
         .child(
             ui::danger_button("delete-thread", "Permanently delete this thread", theme)
                 .on_click(|_, window, cx| window.dispatch_action(DeleteThread.boxed_clone(), cx))
+                .child(confirm::mark(About::Button("delete-thread")))
                 // Where it is, for the e2e test to click.
                 .child(
                     canvas(
@@ -3160,41 +3214,61 @@ enum ToReply {
     Drawn,
 }
 
-/// A ring `size` across, filled clockwise from the top as far as `progress` (0 to 1), over a
-/// faint one.
-fn progress_ring(progress: f32, size: f32, color: Hsla) -> impl IntoElement {
+/// What's filled of a pill (as wide as what it's drawn in, its ends round), from its left to
+/// `progress` of the way across, in `color`.
+fn pill_fill(progress: f32, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let center = bounds.center();
-            let radius = bounds.size.width.min(bounds.size.height) / 2. - px(RING_STROKE / 2.);
-            let radii = point(radius, radius);
-            let top = point(center.x, center.y - radius);
-            let bottom = point(center.x, center.y + radius);
-            let mut track = PathBuilder::stroke(px(RING_STROKE));
-            track.move_to(top);
-            track.arc_to(radii, px(0.), false, true, bottom);
-            track.arc_to(radii, px(0.), false, true, top);
-            if let Ok(path) = track.build() {
-                window.paint_path(path, color.opacity(0.25));
-            }
-            if progress > 0. {
-                let angle = progress.min(0.999) * TAU;
-                let end = point(
-                    center.x + radius * angle.sin(),
-                    center.y - radius * angle.cos(),
-                );
-                let mut arc = PathBuilder::stroke(px(RING_STROKE));
-                arc.move_to(top);
-                arc.arc_to(radii, px(0.), angle > PI, true, end);
-                if let Ok(path) = arc.build() {
-                    window.paint_path(path, color);
-                }
+            if let Some(Ok(path)) = pill_part(bounds, progress).map(PathBuilder::build) {
+                window.paint_path(path, color);
             }
         },
     )
-    .flex_none()
-    .size(px(size))
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// The part of a pill in `bounds` left of `progress` of the way across: a slice of its left end,
+/// that end and what's straight, or all that and a slice of its right end.
+fn pill_part(bounds: Bounds<Pixels>, progress: f32) -> Option<PathBuilder> {
+    if progress <= 0. {
+        return None;
+    }
+    let radius = bounds.size.height / 2.;
+    let radii = point(radius, radius);
+    let (left, right) = (bounds.left(), bounds.right());
+    let (top, bottom, middle) = (bounds.top(), bounds.bottom(), bounds.center().y);
+    let x = left + bounds.size.width * progress.min(1.);
+    // How far above and below the middle a round end's edge is, `across` from its centre.
+    let half = |across: Pixels| {
+        let (across, radius) = (f32::from(across), f32::from(radius));
+        px((radius * radius - across * across).max(0.).sqrt())
+    };
+    let mut path = PathBuilder::fill();
+    if x <= left + radius {
+        let edge = half(left + radius - x);
+        path.move_to(point(x, middle - edge));
+        path.arc_to(radii, px(0.), false, false, point(x, middle + edge));
+    } else if x <= right - radius {
+        path.move_to(point(x, top));
+        path.line_to(point(left + radius, top));
+        path.arc_to(radii, px(0.), false, false, point(left + radius, bottom));
+        path.line_to(point(x, bottom));
+    } else {
+        let edge = half(x - (right - radius));
+        path.move_to(point(left + radius, top));
+        path.line_to(point(right - radius, top));
+        path.arc_to(radii, px(0.), false, true, point(x, middle - edge));
+        path.line_to(point(x, middle + edge));
+        path.arc_to(radii, px(0.), false, true, point(right - radius, bottom));
+        path.line_to(point(left + radius, bottom));
+        path.arc_to(radii, px(0.), false, true, point(left + radius, top));
+    }
+    path.close();
+    Some(path)
 }
 
 /// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`): the

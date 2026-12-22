@@ -8,7 +8,7 @@
 use gpui::{Context, Window};
 
 use super::{Page, Root, page_middle};
-use crate::confirm::{self, Words};
+use crate::confirm::{self, About, Words};
 use crate::contact_card;
 use crate::contact_list;
 use crate::debug_log;
@@ -76,20 +76,29 @@ impl Root {
             .filter_map(|&id| store.contact(id).ok().flatten())
             .filter(|contact| to == ContactStatus::Blocked && !contact.blocked && !contact.me)
             .collect();
-        let (question, what) = match &blocking[..] {
+        // Beside their card (on their page, or the index), or the bar of those marked.
+        let (question, what, about) = match &blocking[..] {
             [] => return self.moving_contacts(&ids, to, window, cx),
             [contact] => (
                 Words::block_contact(contact),
                 format!("blocking contact {}", contact.id),
+                vec![About::Contact(contact.id), About::Marks],
             ),
             many => (
                 Words::block_contacts(many.len()),
                 format!("blocking {} contacts", many.len()),
+                vec![About::Marks, About::Contact(many[0].id)],
             ),
         };
-        confirm::ask(self, question, what, window, cx, move |this, window, cx| {
-            this.moving_contacts(&ids, to, window, cx)
-        });
+        confirm::ask(
+            self,
+            question,
+            what,
+            about,
+            window,
+            cx,
+            move |this, window, cx| this.moving_contacts(&ids, to, window, cx),
+        );
     }
 
     /// Moves them, and the selected one's picture (or the first's) flies from their card to the

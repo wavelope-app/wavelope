@@ -404,8 +404,13 @@ scenario_spam() {
   position=$(grep -o "empty spam button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
   log_mark
   click "${position%,*}" "${position#*,}"
-  check "all four just came: it shakes its head" wait_for 3 log_since "shook the delete all button"
   check "nothing deleted" wait_for 3 log_since "nothing in spam to delete yet: 4 emails"
+  check "all four just came: a bubble over the button says so" \
+    wait_for 3 log_since "question points at the empty-spam button"
+  sleep 0.4
+  shot 04c-nothing-to-delete-yet
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed nothing to delete yet"
   local newest
   newest=$(sql "SELECT e.id FROM emails e JOIN threads t ON t.id = e.thread_id
                 WHERE t.mailbox = 'junk' ORDER BY e.received_at DESC LIMIT 1")
@@ -1456,7 +1461,9 @@ scenario_news() {
   next=$(selected)
   log_mark
   key $KEY_BACKSPACE
-  check "⌫ puts the next in the Trash" wait_for 3 log_since "moved email $next to trash"
+  check "⌫ asks first" wait_for 3 log_since "asked about moving email $next to trash"
+  key $KEY_RETURN
+  check "Return puts the next in the Trash" wait_for 3 log_since "moved email $next to trash"
   check "the Trash's drawer comes up for it" wait_for 3 log_since "drawer trash came up"
   sleep 0.5
   shot 10d-trash-comes-up
@@ -1520,6 +1527,10 @@ scenario_window() {
   key $KEY_X
   check "x asks first: the sender is approved" \
     wait_for 3 log_since "asked about moving email $build to spam"
+  check "in a bubble beside who wrote it" \
+    wait_for 3 log_since "question points at the sender of email $build"
+  sleep 0.3
+  shot window-question
   log_mark
   key $KEY_Z cmd
   key $KEY_ESCAPE
@@ -1683,7 +1694,10 @@ scenario_relaunch() {
   aged=$(selected)
   log_mark
   key $KEY_BACKSPACE
-  check "⌫ moves the selected one to the Trash" wait_for 3 log_since "moved email $aged to trash"
+  check "⌫ asks first" wait_for 3 log_since "asked about moving email $aged to trash"
+  key $KEY_RETURN
+  check "Return moves the selected one to the Trash" \
+    wait_for 3 log_since "moved email $aged to trash"
   sqlite3 -cmd ".timeout 3000" "$db" \
     "update threads set trashed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-31 days')
      where id = (select thread_id from emails where id = $aged)"

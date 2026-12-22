@@ -149,8 +149,13 @@ pub struct Theme {
     pub danger: Hsla,
     pub danger_background: Hsla,
     pub danger_border: Hsla,
-    /// Something done well: a message marked read after it's been open a while.
+    /// Something done well: a message marked read after it's been open a while (and its
+    /// words, in light a green dark enough for small text: 6.1:1 on the paper).
     pub success: Hsla,
+    /// Marking a message read: the pill on its sheet's edge filling with `read_fill`, in a ring
+    /// of `read_ring` (`references/read-countdown.html`, Tint).
+    pub read_fill: Hsla,
+    pub read_ring: Hsla,
     /// Icons, labels, typed text and the caret on the toolbar, which is on the page: the
     /// headings' color.
     pub toolbar_text: Hsla,
@@ -159,6 +164,25 @@ pub struct Theme {
     pub toolbar_field: Hsla,
     /// A toolbar button under the mouse.
     pub toolbar_hover: Hsla,
+    /// A button (`references/buttons.html`, Pills, raised; the colours reviewed): Plain and
+    /// Danger the open tab's paper with its shadow, lit under the mouse, pressed down flat;
+    /// Danger's key ringed in `danger_ring`. Primary and Destructive filled, a step darker under
+    /// the mouse (dark: lighter) and another pressed, their words and key in `primary_text` and
+    /// `destructive_text`. White on `primary` is 5.0:1 in light (on `accent`, 4.3:1).
+    pub button: Hsla,
+    pub button_hover: Hsla,
+    pub button_pressed: Hsla,
+    pub danger_ring: Hsla,
+    pub primary: Hsla,
+    pub primary_hover: Hsla,
+    pub primary_pressed: Hsla,
+    pub primary_text: Hsla,
+    pub destructive: Hsla,
+    pub destructive_hover: Hsla,
+    pub destructive_pressed: Hsla,
+    pub destructive_text: Hsla,
+    /// The page around what a question's about, dimmed (`confirm/bubble.rs`).
+    pub question_dim: Hsla,
     /// The open tab's pill, and its name on it: a sheet of paper lying on the page, its shadow a
     /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
@@ -375,13 +399,28 @@ impl Theme {
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
             danger_border: oklch(0.780, 0.100, 25.).into(),
-            success: oklch(0.560, 0.140, 150.).into(),
+            success: oklch(0.480, 0.130, 150.).into(),
+            read_fill: oklch(0.560, 0.140, 150.).hsla().alpha(0.16),
+            read_ring: oklch(0.560, 0.140, 150.).hsla().alpha(0.35),
             // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a `sheet`
             // with the `text` on it.
             toolbar_text: oklch(0.440, 0.011, 78.).into(),
             toolbar_placeholder: oklch(0.700, 0.009, 78.).into(),
             toolbar_field: oklch(0.945, 0.012, 88.).into(),
             toolbar_hover: oklch(0.945, 0.012, 88.).into(),
+            question_dim: oklch(0.200, 0.020, 80.).hsla().alpha(0.14),
+            button: oklch(0.996, 0.002, 88.).into(),
+            button_hover: oklch(1., 0., 0.).into(),
+            button_pressed: oklch(0.925, 0.014, 88.).into(),
+            danger_ring: oklch(0.700, 0.140, 25.).into(),
+            primary: oklch(0.545, 0.160, 252.).into(),
+            primary_hover: oklch(0.510, 0.160, 252.).into(),
+            primary_pressed: oklch(0.480, 0.155, 252.).into(),
+            primary_text: oklch(1., 0., 0.).into(),
+            destructive: oklch(0.545, 0.190, 25.).into(),
+            destructive_hover: oklch(0.510, 0.185, 25.).into(),
+            destructive_pressed: oklch(0.480, 0.175, 25.).into(),
+            destructive_text: oklch(1., 0., 0.).into(),
             tab_pill: oklch(0.996, 0.002, 88.).into(),
             tab_pill_text: oklch(0.250, 0.011, 78.).into(),
             drawer_field: oklch(0.982, 0.006, 88.).into(),
@@ -486,12 +525,27 @@ impl Theme {
             danger_background: oklch(0.300, 0.050, 25.).into(),
             danger_border: oklch(0.450, 0.110, 25.).into(),
             success: oklch(0.780, 0.135, 155.).into(),
+            read_fill: oklch(0.780, 0.135, 155.).hsla().alpha(0.26),
+            read_ring: oklch(0.780, 0.135, 155.).hsla().alpha(0.40),
             // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a sheet a
             // step lighter than a message's, with the `text` on it.
             toolbar_text: oklch(0.770, 0.010, 80.).into(),
             toolbar_placeholder: oklch(0.530, 0.009, 75.).into(),
             toolbar_field: oklch(0.265, 0.006, 70.).into(),
             toolbar_hover: oklch(0.265, 0.006, 70.).into(),
+            question_dim: oklch(0., 0., 0.).hsla().alpha(0.32),
+            button: oklch(0.290, 0.008, 70.).into(),
+            button_hover: oklch(0.315, 0.008, 70.).into(),
+            button_pressed: oklch(0.300, 0.007, 70.).into(),
+            danger_ring: oklch(0.560, 0.140, 25.).into(),
+            primary: oklch(0.720, 0.130, 240.).into(),
+            primary_hover: oklch(0.760, 0.125, 240.).into(),
+            primary_pressed: oklch(0.680, 0.130, 240.).into(),
+            primary_text: oklch(0.210, 0.030, 250.).into(),
+            destructive: oklch(0.700, 0.165, 25.).into(),
+            destructive_hover: oklch(0.740, 0.155, 25.).into(),
+            destructive_pressed: oklch(0.660, 0.165, 25.).into(),
+            destructive_text: oklch(0.200, 0.040, 25.).into(),
             tab_pill: oklch(0.290, 0.008, 70.).into(),
             tab_pill_text: oklch(0.880, 0.010, 85.).into(),
             drawer_field: oklch(0.229, 0.005, 70.).into(),
@@ -656,6 +710,15 @@ pub fn pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
 
 /// How much of the open pill's shadow a drawer that isn't open has.
 const GHOST_SHADOW: f32 = 0.4;
+
+/// A question's bubble, beside what it's about: a hairline at its edge, and a soft shadow
+/// under it, as if it floated a little above the page.
+pub fn bubble_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    shadow(
+        theme,
+        &[(2.2, 0., 0., 0.5), (1.1, 6., 5., 0.), (0.9, 16., 12., 0.)],
+    )
+}
 
 /// A drawer that isn't open (`Theme::drawer_field`): the open pill's shadow, faint.
 pub fn ghost_pill_shadow(theme: &Theme) -> Vec<BoxShadow> {

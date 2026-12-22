@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: one style for the buttons, pills</title>
+<!--
+  Phase 7.11 (TASK.md): "let's also come up with unified style for all the buttons. I want more of
+  a pill design, and let's review the colors for each style. HTML mockup first."
+
+  Today there are a dozen ways to draw a button (ui.rs and the views'), rounded 6 to 9, 30 to 36
+  high, a key leading some and none on others:
+   - `ui::key_button`, 34 × 1.05 high, rounded 9, its key leading: Plain (Edit, Approve, Cancel, New
+     contact), Danger (Block: red words, the gray ring), Primary (Send, Save, Connect, Done: the
+     accent filled, its hover 88% of it, lighter);
+   - `ui::text_button` (Copy the rule), `ui::action_button` (✓ Add), contact_editor's
+     `small_button` (Choose…), settings_page's `language_button` and compose's language dropdown;
+   - `ui::danger_button`, outlined 1.5 in red ("Permanently delete all", "… all spam", "… this
+     thread");
+   - `ui::side_button`, a question's answers, stacked, no fill until the mouse is on them;
+   - compose's formatting (square 32, rounded 7) and its bin (round), the quote's button (round,
+     the pills' blue), the find's arrows (round), the toolbar's (rounded 8);
+   - and the pills already there: the tabs, the drawers (each its name, then its count and key on
+     the right), the marks' bar, a contact's "Their mail goes to" switch.
+
+  Four ways (the list on the left), each drawn for every kind and state, then every place the app
+  has buttons:
+   1. Now, as built.
+   2. Pills, outlined: round ends; Plain on the sheet's paper ringed in `border`; Primary the
+      accent filled; Danger red words in a ring of red; Destructive (new) red filled, for a
+      question's answer that loses something; Quiet nothing until the mouse is on it.
+   3. Pills, soft: no rings; Plain a warm gray fill, Danger the red's pale fill.
+   4. Pills, raised: as the open tab and the drawers are, the paper with the pill's shadow (no
+      ring); the fills the same.
+  Key: at the right end, as the drawers have it (K: leading, as today's buttons). Colours: as now,
+  or reviewed (C). The table at the foot gives each kind's colours, light and dark, and the
+  contrast of its words on its fill (WCAG 2), worked out here from the oklch.
+
+  The colours, reviewed:
+   - Primary: white on today's accent (oklch 0.58 0.16 250) is under 4.5:1 at 15 medium; its fill a
+     step deeper (0.545) is over it. Links and the selection keep `accent`. Under the mouse a step
+     darker, not lighter (88% of it reads as dimmed); pressed, another step.
+   - Danger: one, not two: Block's words red in today's gray ring and the delete buttons' full red
+     ring become red words in a lighter red ring, 1.5; under the mouse `danger_background`.
+   - Destructive, new: red filled, white words (dark: the dark text), only for the answer that loses
+     something. Today a question's answer is plain, like Cancel.
+   - Plain: as it is; a pressed state added (a step under `hover`).
+   - Dark: the accent and the red filled carry the dark text, as `accent_text` does today.
+
+  What's real: theme.rs's colours (light, and Warm graphite), as oklch; sizes as points, the
+  interface's × 1.05; the sheet, the bands, the card, the settings' boxes as they're drawn. Made
+  up: the mail. Keys: ← → ways, T light or dark, K the key leading or at the right, C colours as now
+  or reviewed. What's picked is kept in localStorage and in the link
+  (#way=outlined&theme=dark&key=trailing&colors=reviewed).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.35; pointer-events: none; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 270px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  #side { flex: 1; min-width: 0; }
+  #caption { margin: 0 2px 14px; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The board: the app's page, its colours set on it (see THEMES) ---- */
+  .board {
+    width: 1200px; padding: 28px 40px 44px; border-radius: 12px; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.20);
+  }
+  .board h2 { margin: 0 0 4px; font-size: 21px; line-height: 28px; font-weight: 700; color: var(--heading); }
+  .board .about { margin: 0 0 16px; font-size: 14.7px; line-height: 21px; color: var(--secondary); max-width: 900px; }
+  .board section + section { margin-top: 40px; }
+  .sheet { position: relative; padding: 24px 28px; background: var(--sheet); box-shadow: var(--card-sh); }
+
+  /* The kinds, each state */
+  table.kinds { width: 100%; border-collapse: collapse; }
+  table.kinds th { text-align: left; font-size: 12.6px; font-weight: 600; color: var(--secondary); padding: 0 12px 10px 0; }
+  table.kinds td { padding: 10px 12px 10px 0; vertical-align: middle; border-top: 1px solid var(--separator); }
+  table.kinds td:first-child { width: 190px; min-width: 190px; font-size: 14.7px; }
+  table.kinds .now-side { width: auto; padding-right: 12px; }
+  table.kinds td:first-child b { display: block; font-weight: 600; color: var(--text); }
+  table.kinds td:first-child span { font-size: 12.6px; color: var(--secondary); }
+
+  /* The places, as strips of the app */
+  .places { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .place { display: flex; flex-direction: column; gap: 8px; }
+  .place.wide { grid-column: 1 / -1; }
+  .place > .name { font-size: 12.6px; font-weight: 600; color: var(--secondary); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .band { display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 18px; border-radius: 14px; }
+  .band.new { background: var(--new-sender-background); box-shadow: inset 0 0 0 1px var(--new-sender-border); }
+  .band.spam { background: var(--danger-background); box-shadow: inset 0 0 0 1px var(--danger-border); }
+  .band .what { flex: 1; min-width: 0; font-size: 14.7px; color: var(--secondary); }
+  .band .what b { display: block; font-size: 16.8px; font-weight: 600; }
+  .band.new .what b { color: var(--new-sender); }
+  .band.spam .what b { color: var(--danger); }
+  .band svg.lead { width: 22px; height: 22px; flex: none; }
+  .band.new svg.lead { color: var(--new-sender); }
+  .band.spam svg.lead { color: var(--danger); }
+  .ccard { padding: 20px 24px; border-radius: 14px; background: var(--contact-card); box-shadow: var(--card-sh); }
+  .ccard .last { display: flex; align-items: center; gap: 10px; font-size: 16.8px; color: var(--secondary); }
+  .switch { display: inline-flex; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--contact-card-rule); }
+  .switch span { padding: 4px 14px; border-radius: 999px; color: var(--text); font-weight: 500; }
+  .switch span.on { background: var(--sort-front); color: var(--sort-text); }
+  .compose-band { display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--drawer-field); border-top: 1px solid var(--separator); margin: 0 -28px -24px; }
+  .hair { flex: none; width: 1px; height: 18px; margin: 0 6px; background: var(--border); }
+  .grow { flex: 1; }
+  .title-line { display: flex; align-items: center; }
+  .title-line .t { flex: 1; font-size: 31.5px; line-height: 40px; font-weight: 700; }
+  .settings-box { border-radius: 12px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--separator); }
+  .settings-box .r { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 15.75px; }
+  .settings-box .r + .r { border-top: 1px solid var(--separator); }
+  .settings-box .r .ph { color: var(--placeholder); }
+  .settings-box .r small { display: block; font-size: 13.65px; color: var(--secondary); }
+  .q { padding: 22px 24px 20px; border-radius: 18px; background: var(--sheet); box-shadow: var(--card-sh); }
+  .q h3 { margin: 0; font-size: 19px; line-height: 26px; font-weight: 700; }
+  .q p { margin: 6px 0 16px; font-size: 15.75px; line-height: 23px; color: var(--secondary); }
+  .end { justify-content: flex-end; }
+  .center { justify-content: center; }
+  .note { font-size: 12.6px; color: var(--secondary); }
+
+  /* ---- 1. Now: each as built ---- */
+  .now-key { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border-radius: 9px; font: 500 15.75px/21px 'Waterway Sans', sans-serif; border: 1px solid var(--border); background: var(--sheet); color: var(--text); cursor: pointer; }
+  .now-key:hover { background: var(--hover); }
+  .now-key.danger { color: var(--danger); }
+  .now-key.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .now-key.primary:hover { background: color-mix(in oklab, var(--accent) 88%, transparent); }
+  .now-key kbd, .now-side kbd { flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .now-key.primary kbd { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
+  .now-text { flex: none; height: 31.5px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--sheet); font: 500 14.7px/21px 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-text:hover, .now-action:hover, .now-small:hover, .now-lang:hover { background: var(--hover); }
+  .now-action { flex: none; height: 31.5px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); font: 400 13.65px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-action svg { width: 15px; height: 15px; color: var(--icon); }
+  .now-danger { flex: none; height: 37.8px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 8px; border: 1.5px solid var(--danger); color: var(--danger); font: 600 15.75px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-danger:hover { background: color-mix(in oklab, var(--danger) 8%, transparent); }
+  .now-side { width: 240px; height: 35.7px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: 15.75px; cursor: pointer; }
+  .now-side:hover { background: var(--hover); }
+  .now-side .kc { flex: none; width: 35.7px; display: flex; justify-content: center; }
+  .now-small { flex: none; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12.6px; cursor: pointer; }
+  .now-lang { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 13.65px; cursor: pointer; }
+  .now-lang svg { width: 12px; height: 12px; color: var(--icon); }
+  .now-dd { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font: 500 15.75px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-dd svg { width: 15.75px; height: 15.75px; color: var(--icon); }
+  .now-dd svg:last-child { width: 13.65px; height: 13.65px; }
+  .now-fmt { flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 7px; color: var(--icon); cursor: pointer; }
+  .now-fmt:hover { background: var(--hover); color: var(--text); }
+  .now-fmt.on { background: var(--pill); color: var(--pill-text); }
+  .now-fmt svg, .ib svg { width: 18px; height: 18px; }
+  .now-x { flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; color: var(--icon); cursor: pointer; }
+  .now-x svg { width: 16px; height: 16px; }
+
+  /* ---- 2 to 4. The pills: one button, its kind and size ---- */
+  .pb {
+    --ring: transparent; --fill: var(--sheet); --ink: var(--text); --cap: var(--secondary); --cap-ring: var(--border);
+    flex: none; position: relative; height: 35.7px; display: inline-flex; align-items: center; gap: 9px; padding: 0 7px 0 17px; border: 0; border-radius: 999px;
+    font: 500 15.75px/21px 'Waterway Sans', sans-serif; white-space: nowrap; cursor: pointer; user-select: none;
+    color: var(--ink); background: var(--fill); box-shadow: inset 0 0 0 var(--ring-w, 1px) var(--ring), var(--lift, 0 0 transparent);
+    transition: background-color 90ms, box-shadow 90ms, transform 60ms;
+  }
+  .lead .pb { padding: 0 17px 0 7px; }
+  .pb.nokey { padding: 0 17px; }
+  .pb.sm { height: 31.5px; gap: 8px; padding: 0 6px 0 14px; font-size: 14.7px; }
+  .lead .pb.sm { padding: 0 14px 0 6px; }
+  .pb.sm.nokey { padding: 0 14px; }
+  .pb.icon-lead { padding-left: 11px; }
+  .pb.sm.icon-lead { padding-left: 10px; }
+  .pb svg { flex: none; width: 16px; height: 16px; color: var(--pb-icon, currentColor); }
+  .pb .chev { width: 13px; height: 13px; margin-left: -3px; color: var(--icon); }
+  .pb kbd {
+    flex: none; min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
+    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--cap); border: 1px solid var(--cap-ring);
+  }
+  .lead .pb kbd { order: -1; }
+  .pb.sm kbd { min-width: 20px; height: 20px; font-size: 11.55px; }
+  .pb:active, .pb.pressed { transform: scale(0.97); }
+  .pb.dimmed { opacity: 0.45; pointer-events: none; }
+  /* Round, an icon alone */
+  .pb.round { width: 34px; height: 34px; padding: 0; justify-content: center; }
+  .pb.round.sm { width: 28px; height: 28px; }
+  .pb.round svg { width: 18px; height: 18px; }
+  .pb.round.sm svg { width: 15px; height: 15px; }
+
+  .pb.primary { --fill: var(--primary-fill); --ink: var(--primary-text); --ring: transparent; --cap: var(--primary-text); --cap-ring: color-mix(in oklab, var(--primary-text) 45%, transparent); }
+  .pb.primary:hover, .pb.primary.hover { --fill: var(--primary-hover); }
+  .pb.primary:active, .pb.primary.pressed { --fill: var(--primary-press); }
+  .pb.destructive { --fill: var(--destructive-fill); --ink: var(--destructive-text); --ring: transparent; --cap: var(--destructive-text); --cap-ring: color-mix(in oklab, var(--destructive-text) 45%, transparent); }
+  .pb.destructive:hover, .pb.destructive.hover { --fill: var(--destructive-hover); }
+  .pb.destructive:active, .pb.destructive.pressed { --fill: var(--destructive-press); }
+  .pb.quiet { --fill: transparent; --ring: transparent; --ink: var(--icon); }
+  .pb.quiet:hover, .pb.quiet.hover { --fill: var(--hover); --ink: var(--text); }
+  .pb.quiet:active, .pb.quiet.pressed { --fill: var(--plain-press); }
+  .pb.tinted { --fill: var(--pill); --ink: var(--pill-text); --ring: transparent; }
+
+  /* 2. Outlined */
+  .w-outlined .pb.plain { --fill: var(--sheet); --ring: var(--border); }
+  .w-outlined .pb.plain:hover, .w-outlined .pb.plain.hover { --fill: var(--hover); }
+  .w-outlined .pb.plain:active, .w-outlined .pb.plain.pressed { --fill: var(--plain-press); }
+  .w-outlined .pb.danger { --fill: transparent; --ring: var(--danger-ring); --ring-w: var(--danger-ring-w); --ink: var(--danger); --cap: var(--danger); --cap-ring: var(--danger-ring); }
+  .w-outlined .pb.danger:hover, .w-outlined .pb.danger.hover { --fill: var(--danger-hover); }
+  .w-outlined .pb.danger:active, .w-outlined .pb.danger.pressed { --fill: var(--danger-press); }
+  /* 3. Soft */
+  .w-soft .pb.plain { --fill: var(--soft-fill); }
+  .w-soft .pb.plain:hover, .w-soft .pb.plain.hover { --fill: var(--soft-hover); }
+  .w-soft .pb.plain:active, .w-soft .pb.plain.pressed { --fill: var(--soft-press); }
+  .w-soft .pb.danger { --fill: var(--danger-background); --ink: var(--danger); --cap: var(--danger); --cap-ring: var(--danger-ring); }
+  .w-soft .pb.danger:hover, .w-soft .pb.danger.hover { --fill: var(--danger-soft-hover); }
+  .w-soft .pb.danger:active, .w-soft .pb.danger.pressed { --fill: var(--danger-soft-press); }
+  .w-soft .pb kbd { border-color: color-mix(in oklab, var(--cap) 35%, transparent); }
+  /* 4. Raised: the open tab's pill */
+  .w-raised .pb.plain, .w-raised .pb.danger { --fill: var(--tab-pill); --lift: var(--pill-sh); }
+  .w-raised .pb.plain:hover, .w-raised .pb.plain.hover, .w-raised .pb.danger:hover, .w-raised .pb.danger.hover { --fill: var(--raised-hover); }
+  .w-raised .pb.plain:active, .w-raised .pb.plain.pressed, .w-raised .pb.danger:active, .w-raised .pb.danger.pressed { --fill: var(--plain-press); --lift: 0 0 0 0.5px var(--border); }
+  .w-raised .pb.danger { --ink: var(--danger); --cap: var(--danger); --cap-ring: var(--danger-ring); }
+  .w-raised .pb.primary, .w-raised .pb.destructive { --lift: var(--pill-sh); }
+
+  /* The colours, light and dark, as worked out */
+  table.colours { width: 100%; border-collapse: collapse; font-size: 13.65px; }
+  table.colours th { text-align: left; font-size: 12.6px; font-weight: 600; color: var(--secondary); padding: 0 10px 8px 0; }
+  table.colours td { padding: 8px 10px 8px 0; border-top: 1px solid var(--separator); vertical-align: middle; }
+  table.colours td:first-child { font-weight: 600; width: 130px; }
+  .sw { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .sw i { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px oklch(0.5 0 0 / 0.25); display: inline-block; }
+  .sw code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--secondary); }
+  .ratio { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ratio.ok { color: var(--success); }
+  .ratio.low { color: var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>One style for the buttons</h1>
+  <div class="group"><span class="label">Theme</span><div class="segmented" id="themes"></div></div>
+  <div class="group" id="key-group"><span class="label">Key</span><div class="segmented" id="keys"></div></div>
+  <div class="group" id="colours-group"><span class="label">Colours</span><div class="segmented" id="colourings"></div></div>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> ways<i>·</i><kbd>T</kbd> theme<i>·</i><kbd>K</kbd> key<i>·</i><kbd>C</kbd> colours<i>·</i> the mouse over a button shows it lit, a click pressed</div>
+</header>
+<main>
+  <nav id="ways"></nav>
+  <div id="side">
+    <div id="caption"></div>
+    <div id="board"></div>
+  </div>
+</main>
+<script>
+// MARK: The ways
+
+const WAYS = [
+  { id: 'now', name: 'Now', blurb: 'As built: rounded 6 to 9, 30 to 36 high, a key leading some; the delete buttons outlined in red; a question’s answers stacked and bare.',
+    caption: '<b>Now.</b> <code>ui::key_button</code> (rounded 9, its key leading), <code>text_button</code>, <code>action_button</code>, <code>danger_button</code> (1.5 red ring), <code>side_button</code> (a question’s answers), the editor’s <code>small_button</code>, Settings’ <code>language_button</code>, compose’s dropdown and formatting. Five corner radii, four heights, keys on the left of some. Primary’s hover is 88% of the accent: lighter, so it reads as dimmed. Block’s ring is the plain gray; the delete buttons’ the full red. A question’s answer looks like its Cancel.' },
+  { id: 'outlined', name: 'Pills, outlined', rec: true, blurb: 'Round ends, one height (and a small one for Settings and the editor). Plain on paper in a hairline; Primary and Destructive filled; Danger red in a ring of red. The key at the right, as the drawers.',
+    caption: '<b>Pills, outlined.</b> One button: round ends, 34 × 1.05 high (30 × 1.05 small, for Settings and the editor’s Choose…), the label 15 × 1.05 medium, 17 in from its left; its key in a keycap 7 from its right end, as the drawers have theirs (K: leading). Plain: the paper, a 1 hairline in <code>border</code>; Primary: the accent filled; Danger: red words in a 1.5 ring of lighter red; Destructive: red filled, only for a question’s answer that loses something; Quiet: an icon alone, round, nothing until the mouse is on it (compose’s formatting and bin, a remove ×); Tinted: the pills’ blue (a format that’s on, the quote’s button, as now). Lit: Plain to <code>hover</code>, the fills a step darker. Pressed: a step further, shrunk to 97%. Dimmed: 45%.' },
+  { id: 'soft', name: 'Pills, soft', blurb: 'The same pills with no rings: Plain a warm gray fill, Danger the red’s pale fill. Quieter on the paper; on the page the gray is close to it.',
+    caption: '<b>Pills, soft.</b> As 2 with no hairlines: Plain filled a warm gray a step under <code>hover</code>, Danger the pale red of <code>danger_background</code> with red words, the keycaps ringed in their words’ colour. Calm on a sheet; on the page (Settings, under a list) the gray sits close to the page’s own colour, and on the purple and red bands it muddies.' },
+  { id: 'raised', name: 'Pills, raised', blurb: 'As the open tab and the drawers: the paper with the pill’s close shadow, no ring. The buttons one family with the tabs and drawers.',
+    caption: '<b>Pills, raised.</b> As the open tab’s pill and a pulled-out drawer (<code>tab_pill</code>, <code>pill_shadow</code>): Plain and Danger on the paper with the close shadow, no hairline; Primary and Destructive filled, with the same shadow. Lit: a step lighter; pressed: down flat, the shadow gone. One family with the tabs, the drawers and the marks’ bar; on a sheet (the paper on the paper) only the shadow tells it from the sheet.' },
+];
+const THEME_NAMES = [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
+const KEYS = [{ id: 'trailing', name: 'At the right, as the drawers' }, { id: 'leading', name: 'Leading, as today' }];
+const COLOURINGS = [{ id: 'reviewed', name: 'Reviewed' }, { id: 'now', name: 'As now' }];
+
+// MARK: Icons (Lucide, stroke 2 on 24)
+
+const ICON = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  person: '<path d="M2 21a8 8 0 0 1 13.292-6"/><circle cx="10" cy="8" r="5"/><circle cx="18" cy="18" r="3"/><path d="m22 22-1.9-1.9"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  chevrons: '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+};
+const svg = (name, width = 2, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The colours (theme.rs), and the buttons' own, as now and reviewed
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', surface: 'oklch(0.996 0.002 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)',
+    separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    danger: 'oklch(0.560 0.190 25)', 'danger-background': 'oklch(0.955 0.025 25)', 'danger-border': 'oklch(0.780 0.100 25)', success: 'oklch(0.560 0.140 150)',
+    'new-sender': 'oklch(0.540 0.200 305)', 'new-sender-background': 'oklch(0.955 0.035 305)', 'new-sender-border': 'oklch(0.760 0.120 305)',
+    'tab-pill': 'oklch(0.996 0.002 88)', 'drawer-field': 'oklch(0.982 0.006 88)', 'contact-card': 'oklch(0.995 0.014 244)', 'contact-card-rule': 'oklch(0.945 0.026 244)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-text': 'oklch(0.360 0.080 75)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', surface: 'oklch(0.265 0.006 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    danger: 'oklch(0.720 0.165 25)', 'danger-background': 'oklch(0.300 0.050 25)', 'danger-border': 'oklch(0.450 0.110 25)', success: 'oklch(0.780 0.135 155)',
+    'new-sender': 'oklch(0.740 0.150 305)', 'new-sender-background': 'oklch(0.300 0.060 305)', 'new-sender-border': 'oklch(0.440 0.110 305)',
+    'tab-pill': 'oklch(0.290 0.008 70)', 'drawer-field': 'oklch(0.229 0.005 70)', 'contact-card': 'oklch(0.262 0.013 245)', 'contact-card-rule': 'oklch(0.320 0.025 245)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-text': 'oklch(0.240 0.045 80)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// The buttons' colours: what each kind is filled with, written in, ringed in; lit and pressed.
+const BUTTONS = {
+  reviewed: {
+    light: {
+      'primary-fill': 'oklch(0.545 0.160 252)', 'primary-hover': 'oklch(0.510 0.160 252)', 'primary-press': 'oklch(0.480 0.155 252)', 'primary-text': 'oklch(1 0 0)',
+      'destructive-fill': 'oklch(0.545 0.190 25)', 'destructive-hover': 'oklch(0.510 0.185 25)', 'destructive-press': 'oklch(0.480 0.175 25)', 'destructive-text': 'oklch(1 0 0)',
+      'danger-ring': 'oklch(0.700 0.140 25)', 'danger-ring-w': '1.5px', 'danger-hover': 'oklch(0.965 0.018 25)', 'danger-press': 'oklch(0.930 0.040 25)',
+      'plain-press': 'oklch(0.925 0.014 88)', 'raised-hover': 'oklch(1 0 0)',
+      'soft-fill': 'oklch(0.940 0.012 88)', 'soft-hover': 'oklch(0.920 0.014 88)', 'soft-press': 'oklch(0.900 0.016 88)',
+      'danger-soft-hover': 'oklch(0.930 0.040 25)', 'danger-soft-press': 'oklch(0.910 0.055 25)',
+    },
+    dark: {
+      'primary-fill': 'oklch(0.720 0.130 240)', 'primary-hover': 'oklch(0.760 0.125 240)', 'primary-press': 'oklch(0.680 0.130 240)', 'primary-text': 'oklch(0.210 0.030 250)',
+      'destructive-fill': 'oklch(0.700 0.165 25)', 'destructive-hover': 'oklch(0.740 0.155 25)', 'destructive-press': 'oklch(0.660 0.165 25)', 'destructive-text': 'oklch(0.200 0.040 25)',
+      'danger-ring': 'oklch(0.560 0.140 25)', 'danger-ring-w': '1.5px', 'danger-hover': 'oklch(0.300 0.050 25)', 'danger-press': 'oklch(0.330 0.065 25)',
+      'plain-press': 'oklch(0.300 0.007 70)', 'raised-hover': 'oklch(0.315 0.008 70)',
+      'soft-fill': 'oklch(0.305 0.007 70)', 'soft-hover': 'oklch(0.335 0.008 70)', 'soft-press': 'oklch(0.365 0.009 70)',
+      'danger-soft-hover': 'oklch(0.330 0.065 25)', 'danger-soft-press': 'oklch(0.360 0.075 25)',
+    },
+  },
+  // Today's: Primary the accent, lit at 88% of it; no Destructive (an answer's plain), so it's
+  // shown as the red filled with white; Danger the gray ring; nothing pressed.
+  now: {
+    light: {
+      'primary-fill': 'oklch(0.580 0.160 250)', 'primary-hover': 'oklch(0.580 0.160 250 / 0.88)', 'primary-press': 'oklch(0.580 0.160 250 / 0.88)', 'primary-text': 'oklch(1 0 0)',
+      'destructive-fill': 'oklch(0.560 0.190 25)', 'destructive-hover': 'oklch(0.560 0.190 25 / 0.88)', 'destructive-press': 'oklch(0.560 0.190 25 / 0.88)', 'destructive-text': 'oklch(1 0 0)',
+      'danger-ring': 'oklch(0.875 0.014 88)', 'danger-ring-w': '1px', 'danger-hover': 'oklch(0.945 0.012 88)', 'danger-press': 'oklch(0.945 0.012 88)',
+      'plain-press': 'oklch(0.945 0.012 88)', 'raised-hover': 'oklch(0.945 0.012 88)',
+      'soft-fill': 'oklch(0.945 0.012 88)', 'soft-hover': 'oklch(0.945 0.012 88)', 'soft-press': 'oklch(0.945 0.012 88)',
+      'danger-soft-hover': 'oklch(0.955 0.025 25)', 'danger-soft-press': 'oklch(0.955 0.025 25)',
+    },
+    dark: {
+      'primary-fill': 'oklch(0.720 0.130 240)', 'primary-hover': 'oklch(0.720 0.130 240 / 0.88)', 'primary-press': 'oklch(0.720 0.130 240 / 0.88)', 'primary-text': 'oklch(0.210 0.030 250)',
+      'destructive-fill': 'oklch(0.720 0.165 25)', 'destructive-hover': 'oklch(0.720 0.165 25 / 0.88)', 'destructive-press': 'oklch(0.720 0.165 25 / 0.88)', 'destructive-text': 'oklch(0.210 0.030 250)',
+      'danger-ring': 'oklch(0.355 0.007 70)', 'danger-ring-w': '1px', 'danger-hover': 'oklch(0.265 0.006 70)', 'danger-press': 'oklch(0.265 0.006 70)',
+      'plain-press': 'oklch(0.265 0.006 70)', 'raised-hover': 'oklch(0.265 0.006 70)',
+      'soft-fill': 'oklch(0.265 0.006 70)', 'soft-hover': 'oklch(0.265 0.006 70)', 'soft-press': 'oklch(0.265 0.006 70)',
+      'danger-soft-hover': 'oklch(0.300 0.050 25)', 'danger-soft-press': 'oklch(0.300 0.050 25)',
+    },
+  },
+};
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const shadow = (layers, [l, c, h, a], scale = 1) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha * scale).toFixed(3)})`).join(', ');
+
+// MARK: Contrast (WCAG 2), from the oklch
+
+function parse(text) {
+  const m = text.match(/oklch\(([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
+  return m ? { L: +m[1], C: +m[2], h: +m[3], a: m[4] ? +m[4] : 1 } : null;
+}
+function linear({ L, C, h }) {
+  const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+    .map(v => Math.min(1, Math.max(0, v)));
+}
+const gamma = v => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+const ungamma = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+// A colour over another, blended as the screen does (in sRGB's gamma), as linear light.
+function over(fg, bg) {
+  const f = linear(fg), b = linear(bg);
+  return f.map((v, i) => ungamma(fg.a * gamma(v) + (1 - fg.a) * gamma(b[i])));
+}
+const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+function contrast(fgText, bgText, under) {
+  const base = parse(under);
+  const bg = over(parse(bgText), base);
+  const fg = over(parse(fgText), { ...base, a: 1 });
+  const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+// MARK: State
+
+const state = { way: 'outlined', theme: 'light', key: 'trailing', colours: 'reviewed' };
+try { Object.assign(state, JSON.parse(localStorage.getItem('waterway-buttons') || '{}')); } catch {}
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k === 'way' && WAYS.some(w => w.id === v)) state.way = v;
+  if (k === 'theme' && THEMES[v]) state.theme = v;
+  if (k === 'key' && KEYS.some(x => x.id === v)) state.key = v;
+  if (k === 'colors' && BUTTONS[v]) state.colours = v;
+}
+const save = () => {
+  localStorage.setItem('waterway-buttons', JSON.stringify(state));
+  history.replaceState(null, '', `#way=${state.way}&theme=${state.theme}&key=${state.key}&colors=${state.colours}`);
+};
+
+// MARK: A button, each way
+
+// kind: plain, primary, danger, destructive, quiet, tinted. now: how it's drawn today.
+function B(kind, label, { key, sm, icon, chev, round, state: s = '', now } = {}) {
+  if (state.way === 'now') return nowButton(kind, label, { key, icon, chev, round, now, s });
+  if (round) return `<button class="pb ${kind} round${sm ? ' sm' : ''} ${s}" title="${label}">${svg(icon)}</button>`;
+  const cls = ['pb', kind, sm ? 'sm' : '', key ? '' : 'nokey', icon ? 'icon-lead' : '', s].filter(Boolean).join(' ');
+  return `<button class="${cls}">${icon ? svg(icon) : ''}<span>${label}</span>${chev ? svg('chevronDown', 2, 'chev') : ''}${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+}
+function nowButton(kind, label, { key, icon, chev, round, now, s }) {
+  const hover = s.includes('hover') ? ' style="background:var(--hover)"' : '';
+  switch (now) {
+    case 'side': return `<div class="now-side"${hover}><span class="kc"><kbd>${key}</kbd></span>${label}</div>`;
+    case 'text': return `<span class="now-text"${hover}${kind === 'danger' ? ' style="color:var(--danger)"' : ''}>${label}</span>`;
+    case 'action': return `<span class="now-action"${hover}>${svg(icon)}${label}</span>`;
+    case 'dangerous': return `<span class="now-danger">${label}</span>`;
+    case 'small': return `<span class="now-small">${label}</span>`;
+    case 'lang': return `<span class="now-lang">${label}${svg('chevronDown')}</span>`;
+    case 'dd': return `<span class="now-dd">${svg('languages')}<span>${label}</span>${svg('chevronDown')}</span>`;
+    case 'fmt': return `<span class="now-fmt${kind === 'tinted' ? ' on' : ''}">${svg(icon)}</span>`;
+    case 'bin': return `<span class="now-fmt" style="border-radius:50%;width:34px;height:34px">${svg(icon)}</span>`;
+    case 'x': return `<span class="now-x">${svg('x')}</span>`;
+    case 'none': return '<span class="note">—</span>';
+    default: {
+      const k = kind === 'primary' ? ' primary' : kind === 'danger' ? ' danger' : '';
+      const extra = s.includes('dimmed') ? ' style="opacity:0.45"' : (s.includes('hover') && kind !== 'primary' ? ' style="background:var(--hover)"' : (s.includes('hover') ? ' style="background:color-mix(in oklab, var(--accent) 88%, transparent)"' : ''));
+      return `<span class="now-key${k}"${extra}>${key ? `<kbd>${key}</kbd>` : ''}${label}</span>`;
+    }
+  }
+}
+
+// MARK: The board
+
+function kindsTable() {
+  const KINDS = [
+    { kind: 'plain', name: 'Plain', use: 'Cancel, Edit, Approve, New contact', label: 'Edit', key: 'I' },
+    { kind: 'primary', name: 'Primary', use: 'Send, Save, Done, Connect; an answer that loses nothing', label: 'Save', key: '⌘S' },
+    { kind: 'danger', name: 'Danger', use: 'Block; the deletes, asked first', label: 'Block', key: 'E' },
+    { kind: 'destructive', name: 'Destructive', use: 'An answer that loses something (new)', label: 'Delete all', key: '↩', nowAs: 'plain' },
+    { kind: 'quiet', name: 'Quiet', use: 'An icon: formatting, the bin, a remove', label: 'Bold', icon: 'bold', round: true, now: 'fmt' },
+  ];
+  const STATES = [['', 'At rest'], ['hover', 'Under the mouse'], ['pressed', 'Pressed'], ['dimmed', 'Dimmed']];
+  const rows = KINDS.map(k => {
+    const cells = STATES.map(([s]) => {
+      if (state.way === 'now' && k.kind === 'destructive') return `<td>${nowButton('plain', k.label, { key: k.key, now: 'side', s })}</td>`;
+      if (state.way === 'now' && s === 'pressed') return '<td><span class="note">none</span></td>';
+      return `<td>${B(k.kind, k.label, { key: k.key, icon: k.icon, round: k.round, now: k.now, state: s })}</td>`;
+    }).join('');
+    const small = k.round ? B(k.kind, k.label, { icon: k.icon, round: true, sm: true, now: 'x' }) : B(k.kind, k.label, { sm: true, now: k.kind === 'primary' || k.kind === 'destructive' ? 'none' : 'text' });
+    return `<tr><td><b>${k.name}</b><span>${k.use}</span></td>${cells}<td>${small}</td></tr>`;
+  }).join('');
+  return `<section><h2>Each kind</h2><p class="about">${state.way === 'now' ? 'Today’s. A question’s answer that deletes is drawn as its Cancel is; nothing changes when a button’s pressed.' : 'Round ends; 34 × 1.05 high, 30 × 1.05 small (no key). The mouse over one lights it; a click presses it.'}</p>
+    <div class="sheet"><table class="kinds"><tr><th></th>${STATES.map(([, n]) => `<th>${n}</th>`).join('')}<th>Small, no key</th></tr>${rows}</table></div></section>`;
+}
+
+function places() {
+  const p = (name, body, note = '', wide = false) => `<div class="place${wide ? ' wide' : ''}"><span class="name">${name}</span>${body}${note ? `<span class="note">${note}</span>` : ''}</div>`;
+  return `<section><h2>Where they are</h2><p class="about">Every place the app has buttons, drawn this way.</p><div class="places">
+    ${p('A new sender’s band (email_view.rs)', `<div class="band new">${svg('person', 2, 'lead')}<div class="what"><b>New sender · emma@talenthub.io</b>Nothing remote loads from their mail until you approve them.</div>${B('plain', 'Approve', { key: 'Q' })}${B('danger', 'Block', { key: 'E' })}</div>`)}
+    ${p('Spam’s band', `<div class="band spam">${svg('shield', 2, 'lead')}<div class="what"><b>Spam</b>Nothing remote loads from mail in Spam.</div>${B('plain', 'Not spam', { key: 'Q' })}${B('danger', 'Block', { key: 'E' })}</div>`)}
+    ${p('A contact’s card (contact_card.rs)', `<div class="ccard"><div class="last"><span style="white-space:nowrap">Their mail goes to</span> <span class="switch"><span class="on">Inbox</span><span>News</span></span><span class="grow"></span>${B('plain', 'Edit', { key: 'I' })}${B('plain', 'Approve', { key: 'Q' })}${B('danger', 'Block', { key: 'E' })}</div></div>`, 'The switch is a pill already.', true)}
+    ${p('Contacts’ index, its title line', `<div class="title-line"><span class="t">Contacts</span>${B('plain', 'New contact', { key: 'N' })}</div>`)}
+    ${p('Editing a contact (contact_editor.rs)', `<div class="sheet"><div class="row" style="justify-content:space-between">${B('plain', 'Choose…', { sm: true, now: 'small' })}<div class="row">${B('plain', 'Cancel', { key: 'Esc' })}${B('primary', 'Save', { key: '⌘S' })}</div></div></div>`)}
+    ${p('Writing: the band (compose/band.rs)', `<div class="sheet" style="padding-top:20px"><div style="font-size:18px;color:var(--secondary);margin-bottom:16px">S pozdravom<br>Ja</div><div class="compose-band">${B('plain', 'SK', { icon: 'languages', chev: true, now: 'dd' })}<span class="hair"></span>${B('tinted', 'Bold', { icon: 'bold', round: true, now: 'fmt' })}${B('quiet', 'Italic', { icon: 'italic', round: true, now: 'fmt' })}${B('quiet', 'List', { icon: 'list', round: true, now: 'fmt' })}${B('quiet', 'Link', { icon: 'link', round: true, now: 'fmt' })}<span class="hair"></span>${B('quiet', 'Attach', { icon: 'clip', round: true, now: 'fmt' })}<span class="grow"></span>${B('quiet', 'Discard', { icon: 'trash', round: true, now: 'bin' })}${B('primary', 'Send', { key: '⌘↩' })}</div></div>`, 'The formatting goes round, as the bin is.')}
+    ${p('Settings: the account, the languages (settings_page.rs)', `<div class="settings-box"><div class="r"><span class="grow">Not connected: this mail is only on this Mac.</span>${B('primary', 'Connect', { key: '↩' })}</div><div class="r"><span class="grow">.sk<small>Top-level domain</small></span>${B('plain', 'Slovenčina', { sm: true, chev: true, now: 'lang' })}${B('quiet', 'Remove', { icon: 'x', round: true, sm: true, now: 'x' })}</div><div class="r"><span class="grow ph">jana@example.sk, example.com or .sk</span>${B('plain', 'Slovenčina', { sm: true, chev: true, now: 'lang' })}${B('plain', 'Add', { sm: true, icon: 'check', now: 'action' })}</div></div>`)}
+    ${p('Settings: News’s rule', `<div class="settings-box"><div class="r"><span class="grow">Paste the rule in Fastmail’s Settings → Filters &amp; Rules.</span>${B('plain', 'Copy the rule', { sm: true, now: 'text' })}</div></div>`)}
+    ${p('Under a list, under a thread (mail_list.rs, email_view.rs)', `<div class="row center" style="padding:8px 0">${B('danger', 'Permanently delete all spam', { now: 'dangerous' })}</div><div class="row center">${B('danger', 'Permanently delete this thread', { now: 'dangerous' })}</div>`, 'Asked first: the question’s answer is Destructive.')}
+    ${p('A question’s answers (confirm.rs; references/questions.html)', `<div class="q"><h3>Permanently delete all spam?</h3><p>This permanently deletes 3 messages in Spam. It can’t be undone.</p><div class="${state.way === 'now' ? '' : 'row end'}">${state.way === 'now' ? `${B('plain', 'Delete all', { key: '↩', now: 'side' })}${B('plain', 'Cancel', { key: 'Esc', now: 'side' })}` : `${B('plain', 'Cancel', { key: 'Esc' })}${B('destructive', 'Delete all', { key: '↩' })}`}</div></div>`)}
+    ${p('Another question: nothing lost', `<div class="q"><h3>Move Rust Digest to News?</h3><p>Mail from digest@rust-digest.example will arrive in News from now on.</p><div class="${state.way === 'now' ? '' : 'row end'}">${state.way === 'now' ? `${B('plain', 'Move to News', { key: '↩', now: 'side' })}${B('plain', 'Cancel', { key: 'Esc', now: 'side' })}` : `${B('plain', 'Cancel', { key: 'Esc' })}${B('primary', 'Move to News', { key: '↩' })}`}</div></div>`)}
+    ${p('The cropper (picture_crop.rs)', `<div class="q"><h3>Move and zoom</h3><p>The picture in its circle, the slider under it.</p><div class="row end">${B('plain', 'Cancel', { key: 'Esc' })}${B('primary', 'Done', { key: '↩' })}</div></div>`)}
+  </div></section>`;
+}
+
+function colourTable() {
+  const t = THEMES[state.theme], b = BUTTONS[state.colours][state.theme];
+  const sw = (v) => `<span class="sw"><i style="background:${v}"></i><code>${v.replace('oklch(', '').replace(')', '')}</code></span>`;
+  const r = (fg, bg, under = t.sheet, need = 4.5) => {
+    const x = contrast(fg, bg, under);
+    return `<span class="ratio ${x >= need ? 'ok' : 'low'}">${x.toFixed(2)}:1</span>`;
+  };
+  const rows = [
+    ['Plain', t.sheet, t.text, t.border, r(t.text, t.sheet), r(t.text, t.hover)],
+    ['Primary', b['primary-fill'], b['primary-text'], '—', r(b['primary-text'], b['primary-fill']), r(b['primary-text'], b['primary-hover'])],
+    ['Danger', 'transparent', t.danger, b['danger-ring'], r(t.danger, t.sheet), r(t.danger, b['danger-hover'])],
+    ['Destructive', b['destructive-fill'], b['destructive-text'], '—', r(b['destructive-text'], b['destructive-fill']), r(b['destructive-text'], b['destructive-hover'])],
+    ['Quiet', 'transparent', t.icon, '—', r(t.icon, t.sheet, t.sheet, 3), r(t.text, t.hover)],
+  ];
+  const cell = v => v === '—' || v === 'transparent' ? `<span class="note">${v === '—' ? 'none' : 'the paper'}</span>` : sw(v);
+  return `<section><h2>The colours, ${state.colours === 'reviewed' ? 'reviewed' : 'as now'} (${state.theme})</h2>
+    <p class="about">Its words on its fill (on the sheet’s paper where it has none), at rest and under the mouse, as WCAG 2 has contrast: 4.5:1 for words this size (3:1 for an icon). Worked out here from the oklch, for sRGB.</p>
+    <div class="sheet"><table class="colours"><tr><th>Kind</th><th>Fill</th><th>Words</th><th>Ring</th><th>At rest</th><th>Under the mouse</th></tr>
+    ${rows.map(([n, f, w, ring, rest, lit]) => `<tr><td>${n}</td><td>${cell(f)}</td><td>${cell(w)}</td><td>${cell(ring)}</td><td>${rest}</td><td>${lit}</td></tr>`).join('')}</table></div></section>`;
+}
+
+// MARK: Drawing
+
+function render() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const board = document.getElementById('board');
+  board.innerHTML = `<div class="board w-${state.way}${state.key === 'leading' ? ' lead' : ''}" id="b">${kindsTable()}${places()}${colourTable()}</div>`;
+  const el = document.getElementById('b');
+  const t = THEMES[state.theme];
+  for (const [k, v] of Object.entries(t)) if (k !== 'shadowColor') el.style.setProperty(`--${k}`, v);
+  for (const [k, v] of Object.entries(BUTTONS[state.colours][state.theme])) el.style.setProperty(`--${k}`, v);
+  el.style.setProperty('--card-sh', shadow(CARD_SHADOW, t.shadowColor));
+  el.style.setProperty('--pill-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadowColor));
+  chrome();
+}
+
+function segmented(id, items, value, set) {
+  const el = document.getElementById(id);
+  el.innerHTML = items.map(i => `<button data-id="${i.id}" class="${i.id === value ? 'on' : ''}">${i.name}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.id); };
+}
+
+function chrome() {
+  const way = WAYS.find(w => w.id === state.way);
+  const nav = document.getElementById('ways');
+  nav.innerHTML = '<p class="intro">Today a dozen ways to draw a button. <b>One</b>, a pill, in a few kinds: which way, and its colours.</p>' +
+    WAYS.map((w, i) => `<button class="item${w.id === state.way ? ' on' : ''}" data-id="${w.id}"><div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.rec ? '<span class="rec">Suggested</span>' : ''}</div><p>${w.blurb}</p></button>`).join('');
+  nav.onclick = (e) => { const b = e.target.closest('.item'); if (b) set({ way: b.dataset.id }); };
+  segmented('themes', THEME_NAMES, state.theme, id => set({ theme: id }));
+  segmented('keys', KEYS, state.key, id => set({ key: id }));
+  segmented('colourings', COLOURINGS, state.colours, id => set({ colours: id }));
+  document.getElementById('key-group').classList.toggle('off', state.way === 'now');
+  document.getElementById('caption').innerHTML = way.caption;
+}
+
+function set(change) { Object.assign(state, change); save(); render(); }
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const wi = WAYS.findIndex(w => w.id === state.way);
+  if (e.key === 'ArrowRight') set({ way: WAYS[(wi + 1) % WAYS.length].id });
+  else if (e.key === 'ArrowLeft') set({ way: WAYS[(wi + WAYS.length - 1) % WAYS.length].id });
+  else if (e.key === 't' || e.key === 'T') set({ theme: state.theme === 'light' ? 'dark' : 'light' });
+  else if (e.key === 'k' || e.key === 'K') set({ key: state.key === 'trailing' ? 'leading' : 'trailing' });
+  else if (e.key === 'c' || e.key === 'C') set({ colours: state.colours === 'reviewed' ? 'now' : 'reviewed' });
+  else return;
+  e.preventDefault();
+});
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>

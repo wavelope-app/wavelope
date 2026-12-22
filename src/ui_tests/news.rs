@@ -197,7 +197,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let selected = ui.selected();
     ui.equals("the newsletter selected", selected, Some(byte))?;
-    ui.key_logs("backspace", "⌫ deletes it", "drawer trash came up")?;
+    ui.key_asked(
+        "backspace",
+        &format!("moving email {byte} to trash"),
+        "⌫ deletes it",
+        "drawer trash came up",
+    )?;
     ui.wait(Duration::from_millis(700));
     let up = ui.at("drawer trash").is_some();
     ui.check("it's up", up)?;
@@ -217,16 +222,29 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("the Trash's comes up again, to let it out", came)?;
     ui.wait(Duration::from_millis(1_600));
     ui.equals("it's in the latest news again", place(ui).as_str(), "news")?;
-    ui.key_logs(
+    ui.key_asked(
         "backspace",
+        &format!("moving email {byte} to trash"),
         "⌫ deletes it again, into the Trash's drawer still up",
         &format!("flew email {byte} to trash"),
     )?;
     ui.wait(Duration::from_millis(400));
     let next = ui.selected().expect("the next newsletter selected");
+    let sender = ui.sql(&format!(
+        "select from_address from emails where id = {next}"
+    ));
     ui.key_logs(
         "shift-n",
-        "⇧N on the next takes its sender out of the news, it to Sort through",
+        "⇧N on the next asks first, as moving a sender into the news does",
+        &format!("asked about moving sender {sender} to inbox"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let pointed = ui.log_since(&format!("question points at the row of email {next}"));
+    ui.check("in a bubble under its row", pointed)?;
+    ui.shot("out-of-news-question");
+    ui.key_logs(
+        "enter",
+        "Return takes its sender out of the news, it to Sort through",
         &format!("flew email {next} to inbox"),
     )?;
     let came = ui.log_since("drawer inbox came up");

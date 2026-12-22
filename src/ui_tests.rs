@@ -592,6 +592,14 @@ impl Ui {
         self.check(what, logged)
     }
 
+    /// Presses `keys`, which asks first (`asked about ASKED`), then Return: checked that it asks,
+    /// and that `what` is done then (`line` logged).
+    pub fn key_asked(&mut self, keys: &str, asked: &str, what: &str, line: &str) -> Checked {
+        let question = format!("asked about {asked}");
+        self.key_logs(keys, &format!("{keys} asks first"), &question)?;
+        self.key_logs("enter", &format!("Return: {what}"), line)
+    }
+
     /// Picks a menu bar item, or presses a key that only it has (⌘Z with no binding to take it),
     /// as macOS does: only if it's enabled, which gpui answers by whether anything on the
     /// keyboard's path takes its action (`App::is_action_available`, for the active window: the
@@ -1045,17 +1053,19 @@ impl Ui {
         beside
     }
 
-    /// Whether message `id`'s countdown was drawn in its sheet's bottom left corner: below its
-    /// text's start, a little to the right of it (as the VM's `in_bottom_left`).
-    pub fn in_bottom_left(&self, id: i64) -> bool {
+    /// Whether message `id`'s countdown was drawn on its sheet's bottom edge, centred: its middle
+    /// on the edge, below its text and well to the right of its start (its sheet's middle).
+    pub fn on_bottom_edge(&self, id: i64) -> bool {
         let countdown = self.at(&format!("countdown of email {id}"));
         let text = self.at(&format!("text of email {id}"));
-        let corner = matches!((countdown, text), (Some((x, y)), Some((text_x, text_y)))
-            if y > text_y && x > text_x && x < text_x + 150);
-        if !corner {
-            println!("    countdown at {countdown:?}, text at {text:?}");
+        let corner = self.at(&format!("bottom left corner of email {id}"));
+        let edge = matches!((countdown, text, corner),
+            (Some((x, y)), Some((text_x, text_y)), Some((_, bottom)))
+            if y > text_y && (y - bottom).abs() <= 1 && x > text_x + 200);
+        if !edge {
+            println!("    countdown at {countdown:?}, text at {text:?}, corner at {corner:?}");
         }
-        corner
+        edge
     }
 
     /// Whether a line of the log has `text` in it.

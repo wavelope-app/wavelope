@@ -95,6 +95,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.selected();
     ui.equals("g j j: her dinner, in Sort through", selected, Some(dinner))?;
     ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {dinner}"),
+    )?;
+    ui.wait(Duration::from_millis(400));
+    ui.key_logs(
+        "e",
+        "e on it asks first",
+        &format!("asked about blocking sender {jana}"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let pointed = ui.log_since(&format!("question points at the sender of email {dinner}"));
+    ui.check("in a bubble beside her, in the margin", pointed)?;
+    let picture = ui.at(&format!("picture of email {dinner}"));
+    let bubble = ui.at("question");
+    ui.check(
+        &format!("right of her picture, {picture:?}, over the sheet: {bubble:?}"),
+        picture
+            .zip(bubble)
+            .is_some_and(|(picture, bubble)| bubble.0 > picture.0 + 200),
+    )?;
+    ui.shot("thread-question");
+    ui.key_logs(
+        "escape",
+        "Escape: no",
+        &format!("cancelled blocking sender {jana}"),
+    )?;
+    ui.key_logs("escape", "Escape: Sort through again", "showed list")?;
+    ui.key_logs(
         "e",
         "e asks first (she's approved)",
         &format!("asked about blocking sender {jana}"),

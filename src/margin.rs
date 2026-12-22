@@ -13,6 +13,7 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::confirm::{self, About};
 use crate::hover_card;
 use crate::layout::{Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP, log_position};
 use crate::store::EmailId;
@@ -54,6 +55,9 @@ pub struct Who {
     /// Finding words in the thread (`email_view/finding.rs`): how many are in the message, in a
     /// chip under when it came. None, none.
     pub found: Option<usize>,
+    /// The message it's beside, if it came (not one being written): a question about it points
+    /// here, at who wrote it (`confirm::About::Sender`).
+    pub email: Option<EmailId>,
 }
 
 /// A name or picture of a contact, in a message (`email`): whose, as the address it's of (the
@@ -233,15 +237,19 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
         contact: link,
         picture,
         found,
+        email,
     } = who;
     let mine = side == Side::Mine;
+    let mark = move || email.map(|email| confirm::mark(About::Sender(email)));
     let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
     let place = div().relative().w(px(width));
     if layout.names {
         let top = if picture.is_some() { PICTURE_TOP } else { 0. };
         let picture = picture.map(|image| picture_of(PICTURE, Some(image), theme));
         let found = found.map(|count| found_chip(count, theme));
-        let column = column(mine, picture, name, when, found, link, width, layout).top(px(top));
+        let column = column(mine, picture, name, when, found, link, width, layout)
+            .top(px(top))
+            .children(mark());
         place.child(sheet).child(column)
     } else {
         let left = if mine {
@@ -270,6 +278,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
                     .absolute()
                     .top(px((LINE_HEIGHT - MARGIN_COMPACT_WIDTH) / 2.))
                     .left(px(left))
+                    .children(mark())
                     .child(to_contact(
                         picture_of(MARGIN_COMPACT_WIDTH, Some(image), theme),
                         link,

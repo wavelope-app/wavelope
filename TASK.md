@@ -394,6 +394,12 @@ With that, let's also come up with unified style for all the buttons. I want mor
 
 Redesign the "Marking as read" count down. It should not make the email paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and in center bottom, vertically centered and floating over the paper edge.
 
+## Phase 7.12
+
+Approved senders protection: Their messages can't be moved to spam. If Fastmail lands one of their messages in spam, the sync removes it automatically from Spam.
+
+Merging contacts should give the user a choice what name and picture to use, if merged contacts have different ones and any other conflicting fields.
+
 ## Misc ideas
 
 ### Attachment security

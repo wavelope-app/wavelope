@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the questions before doing something</title>
+<!--
+  Phase 7.11 (TASK.md): "Redesign and align all confirmation popups. HTML mockup with variations,
+  that display all confirmation modals we use. Let's include a variation, where the confirmation is
+  almost like a text bubble next to or on top of the item it concerns in the UI."
+
+  Every question the app asks (confirm.rs, `Words`), each over the page it's asked on, with the
+  words it says today (the made-up mail changes the names and counts):
+   1. ⇧N, a sender to News (`Ask::News`)                    7. "Permanently delete all", the Trash
+   2. x, an approved sender's message to Spam (`Ask::Spam`)  8. "Permanently delete all spam"
+   3. e, an approved sender blocked (`Ask::Block`)           9. the same, all of it from the last 30
+   4. x on 3 marked rows (`Words::about_many`)                  seconds: today it shakes, says nothing
+   5. e on a contact's page (`Words::block_contact`)        10. "Permanently delete this thread"
+   6. m on marked contacts (`Words::merge_contacts`)       11. Connect, another account's mail
+                                                           12. the picture's cropper: no question,
+                                                               but the app's other sheet over a page
+  Today (1): a 500-wide sheet in the middle of the page, the page dimmed (black at 20%), the title
+  at 24 bold, what it does in `secondary`, then the two answers stacked, each its key then its
+  label (`ui::side_button`), Return and Escape. The cropper is another sheet with its buttons in a
+  row (`ui::key_button`): the two don't match.
+
+  Five ways (the list on the left). In 2 to 5 the answers are the new pills (references/buttons.html):
+  Cancel and its key, then the answer and its key, in a row at the right, the answer in red when it
+  deletes, blocks, moves to Spam or replaces (it loses something, or goes back on approving), in
+  the accent's blue otherwise (News, Merge, Done). Return and Escape as today.
+   2. Card: the same question, smaller, on a rounded card in the middle of the page, the answers in
+      a row. The cropper is the same card.
+   3. Sheet: hanging from under the toolbar, as a Mac window's sheet, the page dimmed under it.
+   4. Bubble, by what it's about (asked for): no sheet over the page, a speech bubble beside the
+      thing it's about, its tail pointing at it. The sender in the margin (⇧N, x, e), the marked
+      rows' bar (x on several), the gold dot's contact (m), the contact's name (e on their page),
+      the button clicked (the Trash's, Spam's, a thread's, Connect). P points it instead at where it
+      goes: the News tab, the drawer (Spam's shield, Blocked's ban), the marks' bar. D dims the page
+      around it. Case 9 says why nothing's deleted, where today it only shakes.
+   5. In place: the thing asked about turns into the question. A band over the message (as a new
+      sender's band is), the marks' bar grown into the question, the button grown into a band of
+      its width, the account's last row, the card's last row.
+
+  What's real: theme.rs's colours (light, and Warm graphite), as oklch; sizes as points (CSS px),
+  the interface's × 1.05 (UI_SCALE); the window 1280 × 940, its toolbar 56 and drawers' row 56; the
+  column 880; a sheet's padding 34 / 44; the list's rows, the marks' bar (root.rs
+  render_marks_status), the contact's card, Settings' account, the cropper as they're drawn. The
+  questions' words are `Words`'s. New: everything in ways 2 to 5, the pills, and case 9's words.
+
+  Made up: the mail, the names, the counts. Keys: ← → ways, ↑ ↓ (or [ ]) cases, T light or dark,
+  P points at the thing or where it goes (Bubble), D dims around it (Bubble), R asks again, Return
+  and Escape answer. What's picked is kept in localStorage and in the link
+  (#way=bubble&case=trash&theme=dark&point=dest&dim=1).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.35; pointer-events: none; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd, .above kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 280px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  #side { flex: 1; min-width: 0; }
+  .cases { margin: 0 2px 10px; }
+  .cases .segmented { border-radius: 10px; }
+  .above { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 12px; min-height: 26px; font-size: 12.5px; color: var(--muted); }
+  .above .said { color: var(--ink); font-weight: 600; }
+  .above button { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+  #stage { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 940px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); background: var(--background); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; border-radius: 8px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; border-radius: 8px; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding-top: 21px; }
+  .title { position: relative; margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); }
+  .title.left { text-align: left; }
+  .title.drawer { color: var(--heading); }
+  .title .ul { position: absolute; left: 50%; top: 100%; transform: translate(-50%, -6px); overflow: visible; }
+
+  /* The drawers along the bottom (root/drawers.rs) */
+  .drawers { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--toolbar-text); }
+  .drawers::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; background: linear-gradient(transparent, var(--background)); pointer-events: none; }
+  .drawers { background: var(--background); }
+  .dw { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; border-radius: 999px; font-size: 16.8px; font-weight: 500; white-space: nowrap; background: var(--drawer-field); box-shadow: var(--ghost-sh); }
+  .dw.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .dw.ic { padding-left: 11px; }
+  .dw svg { width: 19px; height: 19px; }
+  .dw .n { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12.3px; font-weight: 700; }
+  .dw kbd { min-width: 19px; height: 19px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font: 600 11.55px/1 'Waterway Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+  .right-drawers { position: absolute; right: 12px; top: 12px; display: flex; gap: 12px; }
+
+  /* The marks' bar, over the drawers (root.rs render_marks_status) */
+  .marks { position: absolute; left: 0; right: 0; bottom: 68px; z-index: 7; display: flex; justify-content: center; pointer-events: none; }
+  .marks > div { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--card-sh); font-size: 13.65px; line-height: 21px; }
+  .marks b { font-weight: 600; }
+  .marks .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .marks span { color: var(--secondary); }
+  kbd.kh { flex: none; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); font: 400 11.55px/15.75px 'Waterway Sans', sans-serif; color: var(--secondary); }
+
+  /* A list's rows (mail_list.rs) */
+  .sec { display: flex; align-items: center; gap: 16px; margin: 28px 0 12px 28px; font-size: 15.75px; letter-spacing: 0.02em; color: var(--secondary); }
+  .sec::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+  .sec:first-child { margin-top: 8px; }
+  .row { position: relative; margin-bottom: 8px; padding: 17px 28px; background: var(--sheet); box-shadow: var(--card-sh); }
+  .row.marked { background: var(--marked-sheet); }
+  .row .l1 { display: flex; align-items: center; gap: 10px; height: 28.35px; font-size: 19.95px; white-space: nowrap; overflow: hidden; }
+  .row.unread .l1 { font-weight: 600; }
+  .row .l2 { display: flex; align-items: center; gap: 6px; height: 26.25px; font-size: 17.85px; color: var(--secondary); white-space: nowrap; overflow: hidden; }
+  .row .l2 b { font-weight: 400; color: var(--heading); flex: none; }
+  .row .l2 .pic { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: var(--picture); }
+  .row .l2 svg { flex: none; width: 15.75px; height: 15.75px; color: var(--placeholder); }
+  .row .l2 .pv { overflow: hidden; text-overflow: ellipsis; }
+  .row .gd { position: absolute; left: 10px; top: 28px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .fold { position: absolute; right: 0; top: 0; width: 20px; height: 20px; background: linear-gradient(225deg, transparent 50%, var(--fold) 50%); }
+  .crow { position: relative; margin-bottom: 8px; padding: 16px 28px; display: flex; align-items: center; gap: 16px; background: var(--sheet); box-shadow: var(--card-sh); }
+  .crow.marked { background: var(--marked-sheet); }
+  .crow .gd { position: absolute; left: 10px; top: 50%; margin-top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .crow .nm { font-size: 19.95px; line-height: 26px; font-weight: 700; }
+  .crow .ad { font-size: 16.8px; line-height: 23px; color: var(--secondary); }
+  .badge { margin-left: auto; padding: 1px 6px; border-radius: 5px; font-size: 11.55px; line-height: 16.8px; font-weight: 600; background: var(--news); color: var(--news-text); }
+
+  /* People's pictures, made up: a circle of a colour, their initials */
+  .face { flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 600; color: oklch(0.98 0.01 var(--h)); background: linear-gradient(160deg, oklch(0.72 0.09 var(--h)), oklch(0.52 0.10 var(--h))); }
+
+  /* A message, and who wrote it in the margin (margin.rs) */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 18px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .who .face { width: 52px; height: 52px; margin-bottom: 10px; font-size: 18px; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .msg { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 15.5px; }
+  .msg p:last-child { margin: 0; }
+  .memo { display: flex; gap: 28px; align-items: baseline; padding-bottom: 14px; margin: -6px 0 22px; border-bottom: 1px solid var(--separator); font-size: 16.8px; }
+  .memo span { color: var(--secondary); font-size: 14.7px; }
+  .memo b { font-weight: 600; }
+  .sigline { color: var(--signature); }
+
+  /* A button as it is today: outlined in red under a list or a thread (ui::danger_button) */
+  .danger-now { display: inline-flex; align-items: center; height: 37.8px; padding: 0 18px; border-radius: 8px; border: 1.5px solid var(--danger); color: var(--danger); font-size: 15.75px; font-weight: 600; background: transparent; }
+  .center { display: flex; justify-content: center; }
+  @keyframes shake { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-9px); } 30% { transform: translateX(8px); } 45% { transform: translateX(-6px); } 60% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+  .shaking { animation: shake 520ms cubic-bezier(0.3, 0, 0.3, 1) 300ms both; }
+
+  /* ---- The pills (references/buttons.html, the way picked there) ---- */
+  .pb {
+    flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 9px; padding: 0 7px 0 17px; border: 0; border-radius: 999px;
+    font: 500 15.75px/21px 'Waterway Sans', sans-serif; white-space: nowrap; cursor: pointer; color: var(--text);
+    background: var(--sheet); box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .pb.sm { height: 31.5px; gap: 8px; padding: 0 6px 0 14px; font-size: 14.7px; }
+  .pb.nokey { padding: 0 17px; }
+  .pb kbd {
+    flex: none; min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
+    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--secondary); border: 1px solid var(--border);
+  }
+  .pb.sm kbd { min-width: 20px; height: 20px; font-size: 11.55px; }
+  .pb:hover { background: var(--hover); }
+  .pb.primary { background: var(--accent-fill); color: var(--accent-text); box-shadow: none; }
+  .pb.primary:hover { background: var(--accent-fill-hover); }
+  .pb.primary kbd, .pb.red kbd { color: inherit; border-color: color-mix(in oklab, currentColor 45%, transparent); }
+  .pb.red { background: var(--danger-fill); color: var(--danger-fill-text); box-shadow: none; }
+  .pb.red:hover { background: var(--danger-fill-hover); }
+  .pb.danger { color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger-ring); background: transparent; }
+  .btns { display: flex; justify-content: flex-end; gap: 10px; }
+
+  /* ---- The questions ---- */
+  .layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+  .layer > * { pointer-events: auto; }
+  .scrim { position: absolute; inset: 0; background: oklch(0 0 0 / 0.2); }
+  .scrim.light { background: oklch(0.2 0.02 80 / 0.14); }
+  .dark .scrim.light { background: oklch(0 0 0 / 0.3); }
+  .scrim.below-bar { top: 56px; }
+
+  /* 1. Now (confirm.rs Question) */
+  .now-sheet { position: absolute; left: 50%; top: 50%; width: 500px; transform: translate(-50%, calc(-50% - 40px)); padding: 32px; background: var(--sheet); box-shadow: var(--sheet-sh); display: flex; flex-direction: column; gap: 10px; }
+  .now-sheet h2 { margin: 0; font-size: 25.2px; line-height: 33.6px; font-weight: 700; }
+  .now-sheet p { margin: 0; font-size: 16.8px; line-height: 25.2px; color: var(--secondary); }
+  .now-sheet .answers { margin-top: 14px; width: 240px; display: flex; flex-direction: column; gap: 2px; }
+  .side { height: 35.7px; display: flex; align-items: center; gap: 10px; padding: 0 5px 0 0; border-radius: 8px; font-size: 15.75px; cursor: pointer; }
+  .side:hover { background: var(--hover); }
+  .side .kc { flex: none; width: 35.7px; display: flex; justify-content: center; }
+  .side kbd { min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+
+  /* What's asked, in 2 to 4: a title, what it does, the answers */
+  .ask h2 { margin: 0; font-weight: 700; color: var(--text); }
+  .ask p { margin: 0; color: var(--secondary); }
+  .ask .icon { flex: none; display: grid; place-items: center; border-radius: 50%; }
+  .ask .icon svg { width: 20px; height: 20px; }
+  .ask.red .icon { color: var(--danger); background: var(--danger-background); }
+  .ask.blue .icon { color: var(--pill-text); background: var(--pill); }
+  .ask.plain .icon { color: var(--secondary); background: var(--hover); }
+
+  /* 2. Card */
+  .card { position: absolute; left: 50%; top: 50%; width: 468px; transform: translate(-50%, calc(-50% - 40px)); padding: 26px 26px 22px; border-radius: 18px; background: var(--popover); box-shadow: var(--float-sh); }
+  .card .ask h2, .sheet .ask h2 { font-size: 21px; line-height: 28px; }
+  .card .ask p, .sheet .ask p { margin-top: 8px; font-size: 16.8px; line-height: 25.2px; }
+  .card .btns, .sheet .btns { margin-top: 24px; }
+  .card .head, .sheet .head { display: flex; gap: 14px; align-items: flex-start; }
+  .card .icon, .sheet .icon { width: 40px; height: 40px; margin-top: -4px; }
+
+  /* 3. Sheet, from under the toolbar */
+  .sheet { position: absolute; left: 50%; top: 56px; width: 540px; transform: translateX(-50%); padding: 26px 28px 22px; border-radius: 0 0 16px 16px; background: var(--popover); box-shadow: var(--float-sh); }
+  .sheet::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--separator); }
+
+  /* 4. Bubble: a speech bubble by what it's about, its tail pointing at it */
+  .bubble { position: absolute; width: 372px; padding: 16px 18px 14px; border-radius: 16px; background: var(--popover); filter: var(--bubble-sh); transform-origin: var(--ox, 50%) var(--oy, 100%); }
+  .bubble .tail { position: absolute; width: 16px; height: 16px; background: var(--popover); border-radius: 3px; transform: rotate(45deg); }
+  .bubble .ask h2 { font-size: 17.85px; line-height: 24px; }
+  .bubble .ask p { margin-top: 4px; font-size: 15.23px; line-height: 22px; }
+  .bubble .btns { margin-top: 14px; gap: 8px; }
+  .spot { position: absolute; border-radius: 14px; box-shadow: 0 0 0 4000px oklch(0.2 0.02 80 / 0.14); pointer-events: none; }
+  .dark .spot { box-shadow: 0 0 0 4000px oklch(0 0 0 / 0.32); }
+
+  /* 5. In place: a band where the thing was */
+  .ip { display: flex; align-items: center; gap: 16px; padding: 16px 16px 16px 20px; border-radius: 18px; }
+  .ip.red { background: var(--danger-background); box-shadow: inset 0 0 0 1px var(--danger-border); }
+  .ip.blue { background: color-mix(in oklab, var(--pill) 70%, var(--sheet)); box-shadow: inset 0 0 0 1px var(--pill-line); }
+  .ip.plain { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--border); }
+  .ip .ask { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: flex-start; }
+  .ip .icon { width: 36px; height: 36px; margin-top: 2px; }
+  .ip.red .icon { background: color-mix(in oklab, var(--danger) 14%, var(--sheet)); }
+  .ip .ask h2 { font-size: 17.85px; line-height: 24px; }
+  .ip .ask p { margin-top: 2px; font-size: 15.23px; line-height: 22px; }
+  .ip .btns { gap: 8px; }
+  .ip-float { position: absolute; left: 50%; bottom: 68px; z-index: 7; width: 760px; transform: translateX(-50%); }
+  .ip-float .ip { box-shadow: var(--float-sh); }
+  .ip-float .ip.red { box-shadow: inset 0 0 0 1px var(--danger-border), var(--float-sh); }
+  .ip-float .ip.blue { box-shadow: inset 0 0 0 1px var(--pill-line), var(--float-sh); }
+
+  /* Coming up */
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes card-in { from { opacity: 0; transform: translate(-50%, calc(-50% - 40px)) scale(0.96); } }
+  @keyframes now-in { from { opacity: 0; } }
+  @keyframes sheet-in { from { transform: translate(-50%, -100%); } }
+  @keyframes bubble-in { from { opacity: 0; transform: scale(0.9); } }
+  @keyframes ip-in { from { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; } to { max-height: 160px; } }
+  @keyframes float-in { from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.97); } }
+  .enter .scrim { animation: fade 160ms ease-out both; }
+  .enter .now-sheet { animation: now-in 120ms ease-out both; }
+  .enter .card { animation: card-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .enter .sheet { animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .enter .bubble { animation: bubble-in 170ms cubic-bezier(0.2, 0.9, 0.25, 1.15) both; }
+  .enter .spot { animation: fade 200ms ease-out both; }
+  .ip.entering { animation: ip-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; overflow: hidden; }
+  .ip-float.entering { animation: float-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  @media (prefers-reduced-motion: reduce) { .enter *, .entering, .shaking { animation: none !important; } }
+  /* #still: no motion, for pictures of it */
+  body.still *, body.still *::before { animation: none !important; transition: none !important; }
+
+  /* Settings' account (settings_page.rs) */
+  .settings h3 { margin: 24px 0 4px; font-size: 25.2px; line-height: 32px; font-weight: 700; color: var(--heading); }
+  .settings .about { margin: 0 0 16px; font-size: 16.8px; line-height: 24px; color: var(--secondary); }
+  .box { border-radius: 12px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--separator); padding: 12px 12px 12px; }
+  .field { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+  .field span { width: 104px; font-size: 16.8px; color: var(--text); }
+  .field div { flex: 1; height: 35px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); display: flex; align-items: center; padding: 0 10px; font-size: 16.8px; }
+  .field div.ph { color: var(--placeholder); }
+  .foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); display: flex; align-items: center; gap: 12px; font-size: 15.75px; }
+  .foot > span:first-child { flex: 1; }
+  .kb-now { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px; font-size: 15.75px; font-weight: 500; }
+  .kb-now.primary { background: var(--accent); color: var(--accent-text); }
+  .kb-now.plain { box-shadow: inset 0 0 0 1px var(--border); background: var(--sheet); }
+  .kb-now.dangerous { box-shadow: inset 0 0 0 1px var(--border); background: var(--sheet); color: var(--danger); }
+  .kb-now kbd { min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--border); font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .kb-now.primary kbd { border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: inherit; }
+
+  /* A contact's page (contact_card.rs) */
+  .ccard { position: relative; padding: 28px 28px 24px; border-radius: 14px; background: var(--contact-card); box-shadow: var(--card-sh); }
+  .ccard .top { display: flex; gap: 24px; }
+  .ccard .face { width: 88px; height: 88px; font-size: 30px; }
+  .ccard h2 { margin: 2px 0 0; font-size: 31.5px; line-height: 40px; font-weight: 700; }
+  .ccard .addr { font-size: 16.8px; color: var(--secondary); }
+  .ccard .st { margin-top: 14px; display: flex; align-items: center; gap: 8px; font-size: 15.75px; color: var(--secondary); }
+  .ccard .st b { color: var(--text); font-weight: 600; }
+  .ccard .st svg { width: 17px; height: 17px; color: var(--success); }
+  .ccard .rule { margin: 22px 0 18px; height: 1px; background: var(--contact-card-rule); }
+  .ccard .last { display: flex; align-items: center; gap: 12px; font-size: 16.8px; color: var(--secondary); }
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--contact-card-rule); }
+  .seg span { padding: 4px 14px; border-radius: 999px; color: var(--text); font-weight: 500; }
+  .seg span.on { background: var(--sort-front); color: var(--sort-text); }
+
+  /* Edit contact, and the cropper over it (picture_crop.rs) */
+  .edit { padding: 34px 44px; background: var(--sheet); box-shadow: var(--card-sh); display: flex; gap: 32px; }
+  .edit .face { width: 88px; height: 88px; font-size: 30px; }
+  .edit .fields { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .edit label { font-size: 12.6px; font-weight: 500; color: var(--secondary); }
+  .edit .in { margin-top: 6px; height: 39px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); display: flex; align-items: center; padding: 0 12px; font-size: 16.8px; }
+  .crop-view { position: relative; width: 300px; height: 300px; margin-top: 16px; overflow: hidden; background: linear-gradient(160deg, oklch(0.80 0.08 30), oklch(0.55 0.10 20)); }
+  .crop-view .person { position: absolute; left: 50%; top: 62%; width: 150px; height: 150px; margin-left: -75px; border-radius: 50%; background: oklch(0.35 0.05 240); }
+  .crop-view .head { position: absolute; left: 50%; top: 24%; width: 86px; height: 86px; margin-left: -43px; border-radius: 50%; background: oklch(0.88 0.03 60); }
+  .crop-view .ring { position: absolute; inset: 30px; border-radius: 50%; box-shadow: 0 0 0 1.5px oklch(1 0 0 / 0.85), 0 0 0 400px oklch(0 0 0 / 0.45); }
+  .slider { margin-top: 20px; display: flex; align-items: center; gap: 14px; color: var(--secondary); font-size: 20px; }
+  .slider .track { flex: 1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) 30%, var(--separator) 30%); position: relative; }
+  .slider .track i { position: absolute; left: 30%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--sheet); box-shadow: 0 0 0 1px var(--border), 0 1px 3px oklch(0 0 0 / 0.2); }
+  .crop-card h2 { margin: 0; font-size: 21px; line-height: 28px; font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Questions before doing something</h1>
+  <div class="group"><span class="label">Theme</span><div class="segmented" id="themes"></div></div>
+  <div class="group" id="point-group"><span class="label">Bubble points at</span><div class="segmented" id="points"></div></div>
+  <div class="group" id="dim-group"><span class="label">Around it</span><div class="segmented" id="dims"></div></div>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> ways<i>·</i><kbd>↑</kbd><kbd>↓</kbd> cases<i>·</i><kbd>T</kbd> theme<i>·</i><kbd>P</kbd> points at<i>·</i><kbd>D</kbd> dim<i>·</i><kbd>R</kbd> ask again<i>·</i><kbd>↩</kbd><kbd>Esc</kbd> answer</div>
+</header>
+<main>
+  <nav id="ways">
+    <p class="intro">Every question the app asks, <b>five ways</b>. Today’s two answers stacked become the pills in a row, the answer red when it loses something.</p>
+  </nav>
+  <div id="side">
+    <div class="cases"><div class="segmented" id="cases"></div></div>
+    <div class="above" id="above"></div>
+    <div id="stage"></div>
+    <div id="caption"></div>
+  </div>
+</main>
+<script>
+// MARK: The ways and cases
+
+const WAYS = [
+  { id: 'now', name: 'Now', blurb: 'A square sheet in the middle, the page dimmed; the title at 24 bold; the two answers stacked, each led by its key. The cropper’s another sheet, its buttons in a row.',
+    caption: '<b>Now.</b> <code>confirm::Question</code>: 500 wide, padded 32, on the page dimmed by black at 20%, a little above the middle. The title at 24 × 1.05 bold, what it does in <code>secondary</code> at 16, then the answers stacked in a column 240 wide, each its keycap then its label (<code>ui::side_button</code>), no fill until the mouse is on it. Nothing says which answer is the dangerous one. The cropper (case 12) is a sheet of its own with <code>ui::key_button</code>s in a row: the app’s two sheets over a page don’t match. Case 9 asks nothing: the button shakes its head.' },
+  { id: 'card', name: 'Card', blurb: 'The same question on a rounded card in the middle, smaller type, an icon for what it does; the answers in a row at its foot, Cancel then the answer, red when it loses something.',
+    caption: '<b>Card.</b> 468 wide, rounded 18, padded 26, on the page dimmed less (warm ink at 14%), a little above the middle as today. An icon in a circle for what it does (a bin, the shield, a ban, News’s paper, two people) in the answer’s colour, the title at 20 × 1.05 bold, what it does under it; the answers in a row at the right: Cancel and Esc, then the answer and ↩, as the macOS default button sits. Red (filled) for Delete, Block, Move to Spam, Replace; the accent for Move to News, Merge, and the cropper’s Done. The cropper is the same card. It fades and grows in from 96% in 170 ms (Reduce Motion: at once).' },
+  { id: 'sheet', name: 'Sheet', blurb: 'The card hanging from under the toolbar, as a Mac window’s sheet slides down; the page under it dimmed, the toolbar not.',
+    caption: '<b>Sheet.</b> The card’s content in a sheet 540 wide that slides down from under the toolbar in 220 ms, square along its top, rounded 16 at its foot; the page under it dimmed, the toolbar and its tabs not (they’re still the way out: a tab or ⌘N is a no, as today). Always in the same place, whatever it’s about: the eye goes up to it from a button at the page’s bottom.' },
+  { id: 'bubble', name: 'Bubble, by what it’s about', rec: true, blurb: 'No sheet over the page: a speech bubble beside what it’s about, its tail pointing at it. The sender, the marked rows’ bar, the button clicked. P: at where it goes instead.',
+    caption: '<b>Bubble, by what it’s about.</b> 372 wide, rounded 16, padded 16 / 18, on <code>popover</code> (the sheet’s paper light; a step lighter than a sheet dark) with a hairline and a soft shadow, a tail 16 across pointing at what it’s about, 12 from it. Nothing dims (D: the page dimmed around it, what it’s about left lit). It grows out of its tail in 170 ms, a little past its size and back. Where it points: the sender in the margin (⇧N, x, e), the bar of marked rows (x on several), the gold dot’s contact (m: the one they merge into), the contact’s name (e on their page), the button that was clicked (the Trash’s and Spam’s, a thread’s, Connect). P points it at where it goes instead: the News tab, Spam’s shield, Blocked’s ban (the inbox’s and Contacts’). Case 9 says why nothing goes, in the same bubble, with only OK. The keys are as today: Return, Escape, a click beside it is a no. The cropper stays a card: it’s a tool, not a question.' },
+  { id: 'inplace', name: 'In place', blurb: 'The thing asked about turns into the question: a band over the message, the marks’ bar grown, the button grown into a band, the account’s last row.',
+    caption: '<b>In place.</b> No layer over the page: what it’s about makes room for the question. Over a message, a band where a new sender’s band is (red for Spam and Block, the pills’ blue for News); the bar of marked rows grows into a band over the drawers, 760 wide; a button under a list or a thread grows into a band as wide as the column, and case 9 into a quiet one with OK; the account’s last row and the contact’s card’s last row turn into the question. It opens in 220 ms, the page moving down for it. Return and Escape as today; a click anywhere else is a no. The cropper stays a card.' },
+];
+
+// The questions' words are confirm.rs's `Words`; case 9's are new.
+const CASES = [
+  { id: 'news', name: '⇧N News', scene: 'message', who: 'digest', tone: 'blue', icon: 'news', yes: 'Move to News',
+    title: 'Move Rust Digest to News?', detail: 'Mail from digest@rust-digest.example will arrive in News from now on, not in the inbox. What’s in the inbox from them moves there now.',
+    item: 'sender', dest: 'tab-news', what: 'moving sender digest@rust-digest.example to news' },
+  { id: 'spam', name: 'x Spam', scene: 'message', who: 'peter', tone: 'red', icon: 'shield', yes: 'Move to Spam',
+    title: 'Move to Spam?', detail: 'You approved peter@horvath.sk. This message of theirs moves to Spam; the rest of their mail stays where it is.',
+    item: 'sender', dest: 'drawer-x', what: 'moving email 41 to spam' },
+  { id: 'block', name: 'e Block', scene: 'message', who: 'launchpad', tone: 'red', icon: 'ban', yes: 'Block',
+    title: 'Block Launchpad Daily?', detail: 'You approved daily@launchpad.example. Blocked, all their mail goes to Blocked, now and from now on, and none of it loads from the web.',
+    item: 'sender', dest: 'drawer-e', what: 'blocking sender daily@launchpad.example' },
+  { id: 'many', name: 'x on 3 marked', scene: 'list', tone: 'red', icon: 'shield', yes: 'Move to Spam',
+    title: 'Move 3 messages to Spam?', detail: 'You approved some of their senders. These messages move to Spam; the rest of their mail stays where it is.',
+    item: 'marks', dest: 'drawer-x', what: 'moving 3 emails to spam' },
+  { id: 'contact', name: 'e a contact', scene: 'contact', tone: 'red', icon: 'ban', yes: 'Block',
+    title: 'Block Forge?', detail: 'All mail from notifications@forge.dev goes to Blocked, now and from now on, and none of it loads from the web.',
+    item: 'card-name', dest: 'drawer-d', what: 'blocking contact 12' },
+  { id: 'merge', name: 'm Merge', scene: 'contacts', tone: 'blue', icon: 'merge', yes: 'Merge',
+    title: 'Merge 2 contacts into Jana Nováková?', detail: 'Their address goes after Jana Nováková’s, and their mail where Jana Nováková’s goes. The other contact goes. It can’t be undone.',
+    item: 'goldrow', dest: 'marks', what: 'merging contacts 3, 7 into 3' },
+  { id: 'trash', name: 'Empty Trash', scene: 'trash', tone: 'red', icon: 'trash', yes: 'Delete all',
+    title: 'Permanently delete all?', detail: 'This permanently deletes all 4 messages in the Trash. It can’t be undone.',
+    item: 'button', what: 'emptying the trash' },
+  { id: 'spam-empty', name: 'Empty Spam', scene: 'spam', tone: 'red', icon: 'trash', yes: 'Delete all',
+    title: 'Permanently delete all spam?', detail: 'This permanently deletes 3 messages in Spam. The one that came in the last 30 seconds stays. It can’t be undone.',
+    item: 'button', what: 'emptying spam' },
+  { id: 'spam-none', name: 'Spam, all new', scene: 'spam', fresh: true, tone: 'plain', icon: 'clock', yes: 'OK', only: true,
+    title: 'Nothing to delete yet', detail: 'Both messages in Spam came in the last 30 seconds. They stay until they’ve been here 30 seconds, so you can look at them first.',
+    item: 'button', what: 'emptying spam', nowSays: 'Today it asks nothing: the button shakes its head (`MailList::shake_delete_all`).' },
+  { id: 'thread', name: 'Delete thread', scene: 'thread', tone: 'red', icon: 'trash', yes: 'Delete thread',
+    title: 'Permanently delete this thread?', detail: 'This permanently deletes all 3 of its messages. It can’t be undone.',
+    item: 'button', what: 'deleting the thread of email 18' },
+  { id: 'replace', name: 'Connect', scene: 'settings', tone: 'red', icon: 'replace', yes: 'Replace',
+    title: 'Replace the mail on this Mac?', detail: 'me@fastmail.com’s mail replaces the 214 messages here, and the 31 contacts but you. 2 changes not sent to the server yet are lost. Your card, signatures and language rules stay.',
+    item: 'connect', what: 'replacing the mail with me@fastmail.com’s' },
+  { id: 'crop', name: 'Cropper', scene: 'edit', tone: 'blue', yes: 'Done', crop: true,
+    title: 'Move and zoom', detail: '', item: null, what: 'the picture’s crop' },
+];
+const THEME_NAMES = [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
+const POINTS = [{ id: 'item', name: 'What it’s about' }, { id: 'dest', name: 'Where it goes' }];
+const DIMS = [{ id: '0', name: 'Nothing dims' }, { id: '1', name: 'Dimmed around it' }];
+
+// MARK: Icons (Lucide, stroke 2 on 24, as assets/icons has them)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  news: '<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>',
+  merge: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  replace: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite"; the pills' fills are
+// references/buttons.html's ("Reviewed").
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', surface: 'oklch(0.996 0.002 88)', sheet: 'oklch(0.996 0.002 88)', 'marked-sheet': 'oklch(0.950 0.075 92)',
+    text: 'oklch(0.250 0.011 78)', heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', signature: 'oklch(0.590 0.010 78)',
+    placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)',
+    hover: 'oklch(0.945 0.012 88)', picture: 'oklch(0.923 0.012 88)', 'selection-dot': 'oklch(0.760 0.150 82)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    danger: 'oklch(0.560 0.190 25)', 'danger-background': 'oklch(0.955 0.025 25)', 'danger-border': 'oklch(0.780 0.100 25)', success: 'oklch(0.560 0.140 150)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-text': 'oklch(0.360 0.080 75)', 'back-front': 'oklch(0.635 0.195 27)', 'back-text': 'oklch(0.990 0.010 25)',
+    'gray-front': 'oklch(0.790 0.010 78)', 'gray-text': 'oklch(0.280 0.012 78)',
+    news: 'oklch(0.560 0.140 240)', 'news-text': 'oklch(0.985 0.008 240)', 'contact-card': 'oklch(0.995 0.014 244)', 'contact-card-rule': 'oklch(0.945 0.026 244)',
+    fold: 'oklch(0.580 0.160 250)', 'spam-line': 'oklch(0.540 0.085 55)', 'trash-line': 'oklch(0.875 0.014 88)', 'settings-line': 'oklch(0.700 0.125 192)',
+    // New: the pills' fills (references/buttons.html), and what floats over the page.
+    'accent-fill': 'oklch(0.545 0.160 252)', 'accent-fill-hover': 'oklch(0.510 0.160 252)',
+    'danger-fill': 'oklch(0.545 0.190 25)', 'danger-fill-hover': 'oklch(0.510 0.185 25)', 'danger-fill-text': 'oklch(1 0 0)', 'danger-ring': 'oklch(0.700 0.140 25)',
+    popover: 'oklch(0.996 0.002 88)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', surface: 'oklch(0.265 0.006 70)', sheet: 'oklch(0.250 0.006 70)', 'marked-sheet': 'oklch(0.400 0.080 88)',
+    text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', signature: 'oklch(0.635 0.010 75)',
+    placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)',
+    hover: 'oklch(0.265 0.006 70)', picture: 'oklch(0.320 0.007 70)', 'selection-dot': 'oklch(0.820 0.140 86)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    danger: 'oklch(0.720 0.165 25)', 'danger-background': 'oklch(0.300 0.050 25)', 'danger-border': 'oklch(0.450 0.110 25)', success: 'oklch(0.780 0.135 155)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-text': 'oklch(0.240 0.045 80)', 'back-front': 'oklch(0.580 0.140 27)', 'back-text': 'oklch(0.950 0.012 25)',
+    'gray-front': 'oklch(0.500 0.009 70)', 'gray-text': 'oklch(0.940 0.005 70)',
+    news: 'oklch(0.560 0.120 240)', 'news-text': 'oklch(0.975 0.008 240)', 'contact-card': 'oklch(0.262 0.013 245)', 'contact-card-rule': 'oklch(0.320 0.025 245)',
+    fold: 'oklch(0.620 0.130 245)', 'spam-line': 'oklch(0.620 0.080 60)', 'trash-line': 'oklch(0.960 0.005 70)', 'settings-line': 'oklch(0.740 0.115 192)',
+    'accent-fill': 'oklch(0.720 0.130 240)', 'accent-fill-hover': 'oklch(0.760 0.125 240)',
+    'danger-fill': 'oklch(0.700 0.165 25)', 'danger-fill-hover': 'oklch(0.740 0.155 25)', 'danger-fill-text': 'oklch(0.200 0.040 25)', 'danger-ring': 'oklch(0.560 0.140 25)',
+    popover: 'oklch(0.290 0.008 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs: a shadow's layers, (how dark of `sheet_shadow`, how far down, blur, spread).
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const FLOAT_SHADOW = [[0.6, 0, 0, 0.5], [0.6, 2, 4, 0], [0.7, 12, 28, -6], [0.5, 32, 56, -16]];
+const shadow = (layers, [l, c, h, a], scale = 1) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha * scale).toFixed(3)})`)
+  .join(', ');
+const dropShadow = ([l, c, h, a], dark) => [
+  `drop-shadow(0 0 ${dark ? 0.75 : 0.5}px oklch(${l} ${c} ${h} / ${(dark ? 0.9 : a * 2.6).toFixed(3)}))`,
+  `drop-shadow(0 6px 10px oklch(${l} ${c} ${h} / ${(a * 1.1).toFixed(3)}))`,
+  `drop-shadow(0 16px 24px oklch(${l} ${c} ${h} / ${(a * 0.9).toFixed(3)}))`,
+].join(' ');
+
+// MARK: State
+
+const state = { way: 'bubble', case: 'news', theme: 'light', point: 'item', dim: '0', answered: null };
+try { Object.assign(state, JSON.parse(localStorage.getItem('waterway-questions') || '{}'), { answered: null }); } catch {}
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k === 'way' && WAYS.some(w => w.id === v)) state.way = v;
+  if (k === 'case' && CASES.some(c => c.id === v)) state.case = v;
+  if (k === 'theme' && THEMES[v]) state.theme = v;
+  if (k === 'point' && POINTS.some(p => p.id === v)) state.point = v;
+  if (k === 'dim' && DIMS.some(d => d.id === v)) state.dim = v;
+}
+if (/(^|&)still/.test(location.hash.slice(1))) document.body.classList.add('still');
+const save = () => {
+  localStorage.setItem('waterway-questions', JSON.stringify({ way: state.way, case: state.case, theme: state.theme, point: state.point, dim: state.dim }));
+  const still = document.body.classList.contains('still') ? '&still' : '';
+  history.replaceState(null, '', `#way=${state.way}&case=${state.case}&theme=${state.theme}&point=${state.point}&dim=${state.dim}${still}`);
+};
+const current = () => CASES.find(c => c.id === state.case);
+
+// MARK: The window: its toolbar and drawers
+
+function toolbar({ back, tab }) {
+  const tabs = ['Inbox', 'Writings', 'News', 'Contacts']
+    .map(name => `<span class="tab${name === tab ? ' open' : ''}"${name === 'News' ? ' data-anchor="tab-news"' : ''}>${name}</span>`).join('');
+  return `<div class="bar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    ${back ? `<div class="back">${svg('chevronLeft')}<span>${back}</span></div>` : ''}
+    <div class="tabs">${tabs}</div>
+    <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>
+  </div>`;
+}
+
+function drawers(kind, open) {
+  const pill = (name, count, colors, key, id, anchor) => `<span class="dw${open === id ? ' open' : ''}"${anchor ? ` data-anchor="${anchor}"` : ''}>${name}${count ? `<span class="n" style="background:var(--${colors}-front);color:var(--${colors}-text)">${count}</span>` : ''}<kbd>${key}</kbd></span>`;
+  const icon = (name, key, id) => `<span class="dw ic${open === id ? ' open' : ''}" data-anchor="drawer-${key.toLowerCase()}">${svg(name)}<kbd>${key}</kbd></span>`;
+  if (kind === 'contacts') {
+    return `<div class="drawers">${pill('Approved', 10, 'gray', 'A', 'approved')}${pill('New senders', 2, 'sort', 'S', 'new')}${pill('Blocked', 1, 'gray', 'D', 'blocked', 'drawer-d')}
+      <div class="right-drawers">${icon('shield', 'X', 'spammers')}</div></div>`;
+  }
+  return `<div class="drawers">${pill('Archive', 0, 'gray', 'A', 'archive')}${pill('Sort through', 10, 'sort', 'S', 'sort')}${pill('Get back to', 1, 'back', 'D', 'back')}
+    <div class="right-drawers">${icon('ban', 'E', 'blocked')}${icon('shield', 'X', 'spam')}${icon('trash', 'T', 'trash')}</div></div>`;
+}
+
+const underline = (width, color) => `<svg class="ul" width="${width}" height="14" viewBox="0 0 ${width} 14"><path d="M4 9 C ${width * 0.3} 4, ${width * 0.7} 4, ${width - 4} 7" fill="none" stroke="var(--${color})" stroke-width="4.5" stroke-linecap="round"/></svg>`;
+
+// MARK: The pages the questions are asked over
+
+const PEOPLE = {
+  digest: { name: 'Rust Digest', initials: 'RD', h: 40, when: '2 hours ago', subject: 'This week in Rust: three crates to try',
+    body: ['Hi there,', 'This week: a faster JSON parser, a tiny async runtime for embedded boards, and a crate that turns your logs into flame graphs.', 'Plus: what’s coming in the next edition, and a reader’s question about lifetimes.'] },
+  peter: { name: 'Peter Horváth', initials: 'PH', h: 25, when: '12 minutes ago', subject: 'Quick favour',
+    body: ['Hi,', 'Are you around? I need a quick favour: could you buy four gift cards for a client and send me the codes? I’ll pay you back tonight.', 'I’m in a meeting and can’t call.'] },
+  launchpad: { name: 'Launchpad Daily', initials: 'LD', h: 200, when: '3 hours ago', subject: 'Today’s launches: 12 tools you missed',
+    body: ['Good morning!', 'Twelve launches today, from a note-taking app that reads your mind to a calendar that cancels your meetings for you.', 'Upvote your favourites before noon.'] },
+};
+
+function messagePage(c, band = '') {
+  const p = PEOPLE[c.who];
+  return `${toolbar({ back: 'Sort through', tab: 'Inbox' })}
+  <div class="page"><div class="col">
+    <div class="title">${p.subject}</div>
+    ${band}
+    <div class="sw">
+      <div class="who" data-anchor="sender"><div class="face" style="--h:${p.h}">${p.initials}</div><b>${p.name}</b><span>${p.when}</span></div>
+      <div class="msg" data-anchor="sheet">
+        <div class="memo"><span>To</span><b>you</b></div>
+        ${p.body.map(line => `<p>${line}</p>`).join('')}
+      </div>
+    </div>
+  </div>${drawers('inbox', 'sort')}</div>`;
+}
+
+const ROWS = [
+  { sec: 'Today' },
+  { s: 'Quick favour', who: 'Peter Horváth', h: 25, pv: 'Are you around? I need a quick favour: could you buy four gift cards for a client…', unread: true, marked: true },
+  { s: 'Your parcel is waiting', who: 'Parcel Service', h: 140, pv: 'We tried to deliver your parcel today. Confirm your address and pay the customs fee…', unread: true, marked: true, dot: true },
+  { s: 'Saturday in the Tatras', who: 'Jana Nováková', h: 350, pv: 'Ahoj! The weather looks good for Saturday. Shall we take the early train from…' },
+  { sec: 'Yesterday' },
+  { s: 'Invoice 2026-118', who: 'Acme Design', h: 280, pv: 'Please find attached the invoice for December. Payment is due within 14 days…', marked: true },
+  { s: 'Re: The moodboard', who: 'Maria Chen', h: 310, pv: 'Love the second direction. Could we try it with the warmer paper and a bit more…' },
+  { s: 'Dinner on Friday?', who: 'Tom Baker', h: 60, pv: 'Would you and Jana like to come for dinner on Friday? Around seven, nothing fancy…' },
+];
+
+function row(r) {
+  if (r.sec) return `<div class="sec">${r.sec.toUpperCase()}</div>`;
+  return `<div class="row${r.unread ? ' unread' : ''}${r.marked ? ' marked' : ''}">
+    ${r.dot ? '<i class="gd"></i>' : ''}${r.unread ? '<i class="fold"></i>' : ''}
+    <div class="l1">${r.s}</div>
+    <div class="l2">${r.spam ? '<span class="pic">💩</span>' : ''}<b>${r.who}</b>${svg('chevronRight')}<span class="pv">${r.pv}</span></div>
+  </div>`;
+}
+
+function marksBar(text, hints) {
+  return `<div class="marks"><div data-anchor="marks"><i class="dot"></i><b>${text}</b>${hints.map(([k, t]) => `<kbd class="kh">${k}</kbd><span>${t}</span>`).join('')}</div></div>`;
+}
+
+function listPage(c, inplace) {
+  return `${toolbar({ tab: 'Inbox' })}
+  <div class="page"><div class="col">
+    <div class="title drawer">Sort through${underline(220, 'sort-front')}</div>
+    ${ROWS.map(row).join('')}
+  </div>${inplace ? floatingBand(c) : marksBar('3 marked', [['Esc', 'clear']])}${drawers('inbox', 'sort')}</div>`;
+}
+
+const CONTACTS = [
+  { sec: 'D' }, { n: 'Denník Ráno', a: 'newsletter@dennikrano.sk', h: 330, news: true },
+  { sec: 'F' }, { n: 'Forge', a: 'notifications@forge.dev', h: 90 },
+  { sec: 'J' }, { n: 'Jana Nováková', a: 'jana.novakova@zoznam.sk', h: 350, marked: true, dot: true, anchor: 'goldrow' },
+  { n: 'Jana N.', a: 'jana@example.sk', h: 350, marked: true },
+  { sec: 'L' }, { n: 'Launchpad Daily', a: 'daily@launchpad.example', h: 200, news: true },
+  { sec: 'M' }, { n: 'Maria Chen', a: 'maria@acme-design.com', h: 310 },
+];
+
+function contactsPage(c, inplace) {
+  const rows = CONTACTS.map(r => r.sec ? `<div class="sec">${r.sec}</div>` : `<div class="crow${r.marked ? ' marked' : ''}"${r.anchor ? ` data-anchor="${r.anchor}"` : ''}>
+      ${r.dot ? '<i class="gd"></i>' : ''}<div class="face" style="--h:${r.h};width:42px;height:42px;font-size:15px">${r.n.split(' ').map(w => w[0]).join('').slice(0, 2)}</div>
+      <div><div class="nm">${r.n}</div><div class="ad">${r.a}</div></div>${r.news ? '<span class="badge">News</span>' : ''}</div>`).join('');
+  return `${toolbar({ tab: 'Contacts' })}
+  <div class="page"><div class="col">${rows}</div>
+  ${inplace ? floatingBand(c) : marksBar('2 marked', [['M', 'merge'], ['Esc', 'clear']])}${drawers('contacts', 'approved')}</div>`;
+}
+
+function contactPage(c, inplace) {
+  const last = inplace ? inPlaceBand(c) : `<div class="last">Their mail goes to <span class="seg"><span class="on">Inbox</span><span>News</span></span>
+      <span style="flex:1"></span>${state.way === 'now' ? '<span class="kb-now plain"><kbd>I</kbd>Edit</span>' : '<span class="pb">Edit<kbd>I</kbd></span>'}</div>`;
+  return `${toolbar({ back: 'Message', tab: 'Contacts' })}
+  <div class="page"><div class="col">
+    <div class="ccard">
+      <div class="top"><div class="face" style="--h:90">F</div>
+        <div><h2 data-anchor="card-name" style="display:inline-block">Forge</h2><div class="addr">notifications@forge.dev</div>
+          <div class="st">${svg('check')}<b>Approved</b><span>·</span><span>Their pictures and links load.</span></div></div></div>
+      <div class="rule"></div>
+      ${last}
+    </div>
+    <div class="sec" style="margin-top:30px">TODAY</div>
+    ${row({ s: 'Build failed on main', who: 'Forge', h: 90, pv: 'The build of main failed at step “test”: 2 tests failed in store::sync…', unread: true })}
+    ${row({ s: 'New sign-in to your account', who: 'Forge', h: 90, pv: 'A new sign-in from Safari on macOS. If this was you, there’s nothing to do…' })}
+  </div>${drawers('contacts', 'approved')}</div>`;
+}
+
+const TRASH = [
+  { sec: 'Today' },
+  { s: 'Lunch moved to Thursday', who: 'Sarah Miller', h: 220, pv: 'Hey, something came up on Wednesday, can we do Thursday instead? Same place…' },
+  { s: 'Your receipt from Coffee Corner', who: 'Coffee Corner', h: 60, pv: 'Thanks for your order! Flat white, oat milk, 3.20 €…' },
+  { sec: 'Last week' },
+  { s: 'Webinar: growing your newsletter', who: 'Launchpad Daily', h: 200, pv: 'Join us on Thursday for a free webinar on growing your audience…' },
+  { s: 'Old draft', who: 'Me', h: 160, pv: 'Hi Tom, just checking whether the…' },
+];
+const SPAM = [
+  { sec: 'Today' },
+  { s: 'Your account has been suspended', who: 'Account Security', spam: true, pv: 'Dear customer, We noticed unusual activity on your account and suspended it fo…', unread: true },
+  { s: 'You have won €1,000,000', who: 'Dr. Williams', spam: true, pv: 'Congratulations! Your email was selected in our annual draw. To claim…', unread: true },
+  { sec: 'Last week' },
+  { s: 'Vyhrali ste nový iPhone', who: 'Výhra Dnes', spam: true, pv: 'Gratulujeme! Ste jedným z troch výhercov. Na prevzatie si výhru, stačí zapla…', unread: true },
+  { s: 'Invoice overdue - action needed', who: 'Maria Chen', spam: true, pv: 'Hi, Following up on the contract: the first invoice is overdue. Open the attached docu…' },
+];
+const SPAM_FRESH = [
+  { sec: 'Today' },
+  { s: 'Your account has been suspended', who: 'Account Security', spam: true, pv: 'Dear customer, We noticed unusual activity on your account and suspended it fo…', unread: true },
+  { s: 'You have won €1,000,000', who: 'Dr. Williams', spam: true, pv: 'Congratulations! Your email was selected in our annual draw. To claim…', unread: true },
+];
+
+// Under a list or a thread: the button that empties it, or the band it's grown into.
+function deleteButton(c, label, inplace) {
+  if (inplace) return inPlaceBand(c);
+  const shake = c.id === 'spam-none' && state.way === 'now' && !state.answered ? ' shaking' : '';
+  if (state.way === 'now') return `<div class="center"><span class="danger-now${shake}" data-anchor="button">${label}</span></div>`;
+  return `<div class="center"><span class="pb danger nokey${shake}" data-anchor="button">${label}</span></div>`;
+}
+
+function mailboxPage(c, inplace) {
+  const spam = c.scene === 'spam';
+  const rows = spam ? (c.fresh ? SPAM_FRESH : SPAM) : TRASH;
+  return `${toolbar({ tab: 'Inbox' })}
+  <div class="page"><div class="col">
+    <div class="title drawer">${spam ? 'Spam' : 'Trash'}${underline(spam ? 130 : 140, spam ? 'spam-line' : 'trash-line')}</div>
+    ${rows.map(row).join('')}
+    <div style="margin-top:36px">${deleteButton(c, spam ? 'Permanently delete all spam' : 'Permanently delete all', inplace)}</div>
+  </div>${drawers('inbox', spam ? 'spam' : 'trash')}</div>`;
+}
+
+function threadPage(c, inplace) {
+  return `${toolbar({ back: 'Trash', tab: 'Inbox' })}
+  <div class="page"><div class="col">
+    <div class="title">Lunch moved to Thursday</div>
+    <div class="sw"><div class="who"><div class="face" style="--h:220">SM</div><b>Sarah Miller</b><span>6 days ago</span></div>
+      <div class="msg"><div class="memo"><span>To</span><b>you</b></div><p>Hey,</p><p>Something came up on Wednesday, can we do Thursday instead? Same place, 12:30.</p><p class="sigline">Sarah</p></div></div>
+    <div class="sw"><div class="who"><div class="face" style="--h:160">Me</div><b>Me</b><span>6 days ago</span></div>
+      <div class="msg"><p>Thursday works. See you there!</p></div></div>
+    <div style="margin-top:36px">${deleteButton(c, 'Permanently delete this thread', inplace)}</div>
+  </div>${drawers('inbox', 'trash')}</div>`;
+}
+
+function settingsPage(c, inplace) {
+  const foot = inplace ? `<div style="margin-top:12px">${inPlaceBand(c)}</div>` : `<div class="foot"><span>Connected as me@example.com. 214 messages here.</span>
+    ${state.way === 'now' ? '<span class="kb-now primary" data-anchor="connect"><kbd>↩</kbd>Connect</span>' : '<span class="pb primary" data-anchor="connect">Connect<kbd>↩</kbd></span>'}</div>`;
+  return `${toolbar({ back: 'Inbox' })}
+  <div class="page"><div class="col settings">
+    <div class="title drawer">Settings${underline(230, 'settings-line')}</div>
+    <h3>Account</h3>
+    <p class="about">The JMAP server your mail syncs with. Fastmail makes API tokens under Settings → Privacy &amp; Security.</p>
+    <div class="box">
+      <div class="field"><span>Server</span><div>https://api.fastmail.com</div></div>
+      <div class="field"><span>Username</span><div>me@fastmail.com</div></div>
+      <div class="field"><span>API token</span><div>••••••••••••••••••••••••••••</div></div>
+      ${foot}
+    </div>
+    <h3 style="margin-top:44px">Languages</h3>
+    <p class="about">A message starts in its first recipient’s language: the rule for their address, else their domain, else its top-level domain.</p>
+  </div></div>`;
+}
+
+function editPage() {
+  const btn = (label, key, kind) => state.way === 'now' ? `<span class="kb-now ${kind}"><kbd>${key}</kbd>${label}</span>` : `<span class="pb${kind === 'primary' ? ' primary' : ''}">${label}<kbd>${key}</kbd></span>`;
+  return `${toolbar({ back: 'Contacts', tab: 'Contacts' })}
+  <div class="page"><div class="col">
+    <div class="title left">Edit contact</div>
+    <div class="edit"><div><div class="face" style="--h:350">JN</div></div>
+      <div class="fields">
+        <div><label>Name</label><div class="in">Jana Nováková</div></div>
+        <div><label>Company</label><div class="in" style="color:var(--placeholder)">The company they’re with</div></div>
+        <div><label>Addresses</label><div class="in">jana.novakova@zoznam.sk</div></div>
+        <div class="btns" style="margin-top:10px">${btn('Cancel', 'Esc', 'plain')}${btn('Save', '⌘S', 'primary')}</div>
+      </div></div>
+  </div></div>`;
+}
+
+// MARK: What's asked, each way
+
+const keyed = (label, key, kind, size = '') => `<button class="pb ${kind} ${size}" data-answer="${key === '↩' ? 'yes' : 'no'}">${label}<kbd>${key}</kbd></button>`;
+
+function answers(c, size = '') {
+  const yesKind = c.only ? '' : c.tone === 'red' ? 'red' : 'primary';
+  if (c.only) return `<div class="btns">${keyed(c.yes, '↩', '', size)}</div>`;
+  return `<div class="btns">${keyed('Cancel', 'Esc', '', size)}${keyed(c.yes, '↩', yesKind, size)}</div>`;
+}
+
+const askHead = (c, withIcon = true) => `<div class="head">${withIcon && c.icon ? `<span class="icon">${svg(c.icon)}</span>` : ''}<div><h2>${c.title}</h2><p>${c.detail}</p></div></div>`;
+
+function cropContent() {
+  return `<div class="ask"><h2 class="crop-card">Move and zoom</h2></div>
+    <div class="crop-view"><i class="head"></i><i class="person"></i><i class="ring"></i></div>
+    <div class="slider"><span>−</span><span class="track"><i></i></span><span>+</span></div>`;
+}
+
+function nowQuestion(c) {
+  if (c.crop) {
+    return `<div class="scrim"></div><div class="now-sheet" style="width:auto;gap:0">${cropContent().replace('class="ask"', 'class="ask" style="margin-bottom:0"')}
+      <div class="btns" style="margin-top:20px"><span class="kb-now plain" data-answer="no"><kbd>Esc</kbd>Cancel</span><span class="kb-now primary" data-answer="yes"><kbd>↩</kbd>Done</span></div></div>`;
+  }
+  if (c.only) return '';
+  return `<div class="scrim"></div><div class="now-sheet"><h2>${c.title}</h2><p>${c.detail}</p>
+    <div class="answers"><div class="side" data-answer="yes"><span class="kc"><kbd>↩</kbd></span>${c.yes}</div><div class="side" data-answer="no"><span class="kc"><kbd>Esc</kbd></span>Cancel</div></div></div>`;
+}
+
+function cardQuestion(c, where) {
+  const cls = where === 'sheet' ? 'sheet' : 'card';
+  const scrim = `<div class="scrim light${where === 'sheet' ? ' below-bar' : ''}"></div>`;
+  if (c.crop) return `${scrim}<div class="${cls}" style="width:${where === 'sheet' ? 400 : 356}px">${cropContent()}<div class="btns" style="margin-top:22px">${keyed('Cancel', 'Esc', '')}${keyed('Done', '↩', 'primary')}</div></div>`;
+  return `${scrim}<div class="${cls}"><div class="ask ${c.tone}">${askHead(c)}${answers(c)}</div></div>`;
+}
+
+function bubbleQuestion(c) {
+  if (c.crop) return cardQuestion(c, 'card');
+  return `<div class="bubble" id="bubble"><i class="tail"></i><div class="ask ${c.tone}"><h2>${c.title}</h2><p>${c.detail}</p>${answers(c, 'sm')}</div></div>`;
+}
+
+// In place: the band the thing turns into.
+function inPlaceBand(c) {
+  const entering = state.answered ? '' : ' entering';
+  return `<div class="ip ${c.tone}${entering}"><div class="ask ${c.tone}"><span class="icon">${svg(c.icon)}</span><div><h2>${c.title}</h2><p>${c.detail}</p></div></div>${answers(c, 'sm')}</div>`;
+}
+function floatingBand(c) {
+  if (state.answered) return c.scene === 'contacts' ? marksBar('2 marked', [['M', 'merge'], ['Esc', 'clear']]) : marksBar('3 marked', [['Esc', 'clear']]);
+  return `<div class="ip-float entering">${inPlaceBand(c).replace(' entering', '')}</div>`;
+}
+
+// MARK: Drawing
+
+function page(c, inplace) {
+  switch (c.scene) {
+    case 'message': return messagePage(c, inplace ? `<div style="margin-bottom:24px">${inPlaceBand(c)}</div>` : '');
+    case 'list': return listPage(c, inplace);
+    case 'contacts': return contactsPage(c, inplace);
+    case 'contact': return contactPage(c, inplace);
+    case 'trash': case 'spam': return mailboxPage(c, inplace);
+    case 'thread': return threadPage(c, inplace);
+    case 'settings': return settingsPage(c, inplace);
+    case 'edit': return editPage();
+  }
+}
+
+function render() {
+  const c = current();
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  const asking = !state.answered;
+  const inplace = state.way === 'inplace' && !c.crop && asking;
+  let layer = '';
+  if (asking) {
+    if (state.way === 'now') layer = nowQuestion(c);
+    else if (state.way === 'card') layer = cardQuestion(c, 'card');
+    else if (state.way === 'sheet') layer = cardQuestion(c, 'sheet');
+    else if (state.way === 'bubble') layer = bubbleQuestion(c);
+    else if (state.way === 'inplace' && c.crop) layer = cardQuestion(c, 'card');
+  }
+  const stage = document.getElementById('stage');
+  stage.innerHTML = `<div class="win ${state.theme}" id="win">${page(c, inplace)}<div class="layer enter" id="layer">${layer}</div></div>`;
+  const win = document.getElementById('win');
+  const t = THEMES[state.theme];
+  for (const [k, v] of Object.entries(t)) if (k !== 'shadowColor') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--card-sh', shadow(CARD_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadowColor));
+  win.style.setProperty('--ghost-sh', shadow(CARD_SHADOW.slice(0, 2), t.shadowColor, 0.4));
+  win.style.setProperty('--float-sh', shadow(FLOAT_SHADOW, t.shadowColor));
+  win.style.setProperty('--bubble-sh', dropShadow(t.shadowColor, state.theme === 'dark'));
+  fit();
+  if (asking && state.way === 'bubble' && !c.crop) placeBubble(c);
+  for (const el of stage.querySelectorAll('[data-answer]')) el.addEventListener('click', () => answer(el.dataset.answer));
+  const scrim = stage.querySelector('.scrim');
+  if (scrim) scrim.addEventListener('mousedown', () => answer('no'));
+  // A click beside the bubble or the band is a no, as beside today's sheet.
+  if (asking && !scrim && (state.way === 'bubble' || state.way === 'inplace')) {
+    win.addEventListener('mousedown', (e) => { if (!e.target.closest('.bubble, .ip')) answer('no'); });
+  }
+  chrome();
+}
+
+// The window scaled to fit the stage's width.
+let scale = 1;
+function fit() {
+  const stage = document.getElementById('stage');
+  const win = document.getElementById('win');
+  scale = Math.min(1, stage.clientWidth / 1280);
+  win.style.transform = `scale(${scale})`;
+  stage.style.height = `${940 * scale}px`;
+}
+
+// A rectangle in the window's own points.
+function rectOf(el) {
+  const win = document.getElementById('win').getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  return { left: (r.left - win.left) / scale, top: (r.top - win.top) / scale, width: r.width / scale, height: r.height / scale,
+    get right() { return this.left + this.width; }, get bottom() { return this.top + this.height; },
+    get cx() { return this.left + this.width / 2; }, get cy() { return this.top + this.height / 2; } };
+}
+
+// Where the bubble goes: beside what it points at, its tail toward it.
+const PLACE = { sender: 'right', 'tab-news': 'below', 'drawer-x': 'above', 'drawer-e': 'above', 'drawer-d': 'above', marks: 'above', goldrow: 'below', 'card-name': 'right', button: 'above', connect: 'above', sheet: 'right' };
+function placeBubble(c) {
+  const target = state.point === 'dest' && c.dest ? c.dest : c.item;
+  const anchor = document.querySelector(`#win [data-anchor="${target}"]`);
+  const bubble = document.getElementById('bubble');
+  if (!anchor || !bubble) return;
+  const a = rectOf(anchor);
+  const b = { width: bubble.offsetWidth, height: bubble.offsetHeight };
+  const W = 1280, H = 940, GAP = 14, EDGE = 14;
+  const side = PLACE[target] || 'above';
+  let x, y;
+  if (side === 'above' || side === 'below') {
+    x = Math.max(EDGE, Math.min(W - EDGE - b.width, a.cx - b.width / 2));
+    y = side === 'above' ? a.top - GAP - b.height : a.bottom + GAP;
+  } else {
+    x = side === 'right' ? a.right + GAP : a.left - GAP - b.width;
+    y = Math.max(56 + EDGE, Math.min(H - EDGE - b.height, a.top + 6));
+  }
+  bubble.style.left = `${x}px`;
+  bubble.style.top = `${y}px`;
+  const tail = bubble.querySelector('.tail');
+  if (side === 'above' || side === 'below') {
+    const tx = Math.max(22, Math.min(b.width - 22, a.cx - x));
+    tail.style.left = `${tx - 8}px`;
+    tail.style[side === 'above' ? 'bottom' : 'top'] = '-6px';
+    bubble.style.setProperty('--ox', `${tx}px`);
+    bubble.style.setProperty('--oy', side === 'above' ? '100%' : '0%');
+  } else {
+    const ty = Math.max(20, Math.min(b.height - 20, (target === 'sender' ? a.top + 26 : a.cy) - y));
+    tail.style.top = `${ty - 8}px`;
+    tail.style[side === 'right' ? 'left' : 'right'] = '-6px';
+    bubble.style.setProperty('--ox', side === 'right' ? '0%' : '100%');
+    bubble.style.setProperty('--oy', `${ty}px`);
+  }
+  if (state.dim === '1') {
+    const pad = 6;
+    const round = target.startsWith('drawer') || target === 'marks' || target === 'button' || target === 'connect' || target === 'tab-news' ? 999 : 14;
+    const spot = document.createElement('div');
+    spot.className = 'spot';
+    Object.assign(spot.style, { left: `${a.left - pad}px`, top: `${a.top - pad}px`, width: `${a.width + pad * 2}px`, height: `${a.height + pad * 2}px`, borderRadius: `${round}px` });
+    document.getElementById('layer').prepend(spot);
+  }
+}
+
+function answer(which) {
+  const c = current();
+  if (state.answered || (state.way === 'now' && c.only)) return;
+  state.answered = which;
+  render();
+}
+
+// MARK: The controls around the window
+
+function segmented(id, items, value, set) {
+  const el = document.getElementById(id);
+  el.innerHTML = items.map(i => `<button data-id="${i.id}" class="${i.id === value ? 'on' : ''}">${i.name}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.id); };
+}
+
+function chrome() {
+  const c = current();
+  const way = WAYS.find(w => w.id === state.way);
+  document.getElementById('ways').innerHTML = '<p class="intro">Every question the app asks, <b>five ways</b>. Today’s two answers stacked become the pills in a row, the answer red when it loses something.</p>' +
+    WAYS.map((w, i) => `<button class="item${w.id === state.way ? ' on' : ''}" data-id="${w.id}"><div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.rec ? '<span class="rec">Suggested</span>' : ''}</div><p>${w.blurb}</p></button>`).join('');
+  document.getElementById('ways').onclick = (e) => { const b = e.target.closest('.item'); if (b) set({ way: b.dataset.id }); };
+  segmented('cases', CASES.map((k, i) => ({ id: k.id, name: `${i + 1} ${k.name}` })), state.case, id => set({ case: id }));
+  segmented('themes', THEME_NAMES, state.theme, id => set({ theme: id }));
+  segmented('points', POINTS, state.point, id => set({ point: id }));
+  segmented('dims', DIMS, state.dim, id => set({ dim: id }));
+  document.getElementById('point-group').classList.toggle('off', state.way !== 'bubble' || !c.dest);
+  document.getElementById('dim-group').classList.toggle('off', state.way !== 'bubble' || c.crop);
+  const above = document.getElementById('above');
+  if (state.answered) {
+    const said = state.answered === 'yes' ? (c.only ? 'OK: the bubble goes, nothing deleted' : `↩ ${c.yes}: went ahead with ${c.what}`) : `Esc: cancelled ${c.what}`;
+    above.innerHTML = `<span class="said">${said}</span><button id="again">Ask again (R)</button>`;
+    document.getElementById('again').onclick = () => set({});
+  } else if (state.way === 'now' && c.only) {
+    above.innerHTML = `<span>${c.nowSays.replace(/`([^`]+)`/g, '<code>$1</code>')}</span><button id="again">Shake again (R)</button>`;
+    document.getElementById('again').onclick = () => set({});
+  } else {
+    above.innerHTML = c.only
+      ? `<span>Asked: <span class="said">${c.title}</span></span><span><kbd>↩</kbd> or <kbd>Esc</kbd> OK</span>`
+      : `<span>Asked: <span class="said">${c.title}</span></span><span><kbd>↩</kbd> ${c.yes}</span><span><kbd>Esc</kbd> Cancel</span>`;
+  }
+  document.getElementById('caption').innerHTML = way.caption;
+}
+
+function set(change) {
+  Object.assign(state, change, { answered: null });
+  save();
+  render();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const wi = WAYS.findIndex(w => w.id === state.way);
+  const ci = CASES.findIndex(c => c.id === state.case);
+  const key = e.key;
+  if (key === 'ArrowRight') set({ way: WAYS[(wi + 1) % WAYS.length].id });
+  else if (key === 'ArrowLeft') set({ way: WAYS[(wi + WAYS.length - 1) % WAYS.length].id });
+  else if (key === 'ArrowDown' || key === ']') set({ case: CASES[(ci + 1) % CASES.length].id });
+  else if (key === 'ArrowUp' || key === '[') set({ case: CASES[(ci + CASES.length - 1) % CASES.length].id });
+  else if (key === 't' || key === 'T') set({ theme: state.theme === 'light' ? 'dark' : 'light' });
+  else if (key === 'p' || key === 'P') set({ point: state.point === 'item' ? 'dest' : 'item' });
+  else if (key === 'd' || key === 'D') set({ dim: state.dim === '1' ? '0' : '1' });
+  else if (key === 'r' || key === 'R') set({});
+  else if (key === 'Enter') answer('yes');
+  else if (key === 'Escape') answer('no');
+  else return;
+  e.preventDefault();
+});
+window.addEventListener('resize', () => { fit(); if (!state.answered && state.way === 'bubble') render(); });
+document.fonts.ready.then(render);
+render();
+</script>
+</body>
+</html>
