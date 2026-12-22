@@ -484,7 +484,7 @@ fn free_beside(path: &Path) -> PathBuf {
 /// A database built to restore from, and what SQLite left beside it.
 fn remove_built(building: &Path) {
     fs::remove_file(building).ok();
-    maintain::remove_journal(building);
+    restore::remove_journal(building);
 }
 
 /// `--vacuum`: the database vacuumed now, with Waterway quit.
@@ -574,11 +574,7 @@ pub fn parse_time(text: &str) -> Result<DateTime<Utc>> {
         return Ok(at.with_timezone(&Utc));
     }
     let text = text.replacen('T', " ", 1);
-    let formats = [
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%d %H:%M",
-    ];
+    let formats = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"];
     let naive = formats
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(&text, format).ok())

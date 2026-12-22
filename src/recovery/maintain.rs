@@ -94,7 +94,7 @@ fn remove_cut_short(archive: &Archive, now: DateTime<Utc>) -> Result<()> {
     let building = archive.restoring();
     if building.exists() && stale(&building, now)? {
         fs::remove_file(&building)?;
-        remove_journal(&building);
+        restore::remove_journal(&building);
     }
     Ok(())
 }
@@ -208,7 +208,7 @@ fn roll(generation: &Generation, horizon: i64) -> Result<bool> {
         Ok(true)
     });
     fs::remove_file(&raw).ok();
-    remove_journal(&raw);
+    restore::remove_journal(&raw);
     result
 }
 
@@ -227,13 +227,4 @@ fn remove_before(generation: &Generation, commit: u64) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// What SQLite left beside a database it checked.
-pub fn remove_journal(path: &Path) {
-    for suffix in ["-journal", "-wal", "-shm"] {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        fs::remove_file(name).ok();
-    }
 }

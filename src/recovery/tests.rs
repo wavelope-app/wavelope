@@ -568,6 +568,10 @@ fn reads_times_as_given() {
         "2026-12-17 14:30:00.000"
     );
     assert_eq!(
+        local("2026-12-17T14:30:05").format("%F %T%.3f").to_string(),
+        "2026-12-17 14:30:05.000"
+    );
+    assert_eq!(
         local("2026-12-17 14:30:05.250")
             .format("%F %T%.3f")
             .to_string(),

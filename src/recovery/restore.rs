@@ -5,7 +5,7 @@
 //! written into it in one transaction (`copy_into`).
 
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{self, File};
 use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::Path;
 
@@ -227,6 +227,13 @@ pub fn check(path: &Path, quick: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether the database attached as `schema` has `table`.
+fn has_table(connection: &Connection, schema: &str, table: &str) -> Result<bool> {
+    let sql = format!("SELECT 1 FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1");
+    let found = connection.query_row(&sql, [table], |_| Ok(())).optional()?;
+    Ok(found.is_some())
+}
+
 /// Where a restore notes the queued changes it took out of the queue: never sent, so not sent
 /// since either (`reconcile`).
 const WITHDRAWN: &str = "withdrawn_changes";
@@ -242,14 +249,7 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
         .to_str()
         .context("the database's path isn't UTF-8")?;
     connection.execute("ATTACH DATABASE ?1 AS live", [live])?;
-    let has = |schema: &str, table: &str| -> Result<bool> {
-        let sql =
-            format!("SELECT 1 FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1");
-        Ok(connection
-            .query_row(&sql, [table], |_| Ok(()))
-            .optional()?
-            .is_some())
-    };
+    let has = |schema: &str, table: &str| has_table(&connection, schema, table);
     let ids = |sql: &str| -> Result<BTreeSet<i64>> {
         let mut statement = connection.prepare(sql)?;
         let ids = statement.query_map([], |row| row.get(0))?;
@@ -403,15 +403,7 @@ fn reconcile_cards(connection: &Connection) -> Result<()> {
 pub fn detach(path: &Path) -> Result<()> {
     let connection = Connection::open(path)?;
     for table in ["sync_state", "pending_changes"] {
-        let exists = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
-                [table],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        if exists {
+        if has_table(&connection, "main", table)? {
             connection.execute(&format!("DELETE FROM {table}"), [])?;
         }
     }
@@ -427,5 +419,14 @@ pub fn copy_into(path: &Path, database: &Path) -> Result<()> {
     match backup.step(-1)? {
         rusqlite::backup::StepResult::Done => Ok(()),
         other => bail!("the restore was cut short ({other:?})"),
+    }
+}
+
+/// What SQLite left beside a database it checked.
+pub fn remove_journal(path: &Path) {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        fs::remove_file(name).ok();
     }
 }
