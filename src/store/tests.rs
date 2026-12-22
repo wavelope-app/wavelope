@@ -2477,6 +2477,201 @@ fn a_thread_in_the_trash_is_deleted_for_good_on_its_own() {
     assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
 }
 
+/// When message `id`'s thread last came where it is, or had a message come in
+/// (`threads.arrived_at`).
+fn arrived_at(store: &Store, id: EmailId) -> Option<String> {
+    store
+        .connection
+        .query_row(
+            "SELECT arrived_at FROM threads WHERE id = ?1",
+            [thread_of(store, id)],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Message `id`'s thread came where it is, and had its last message come in, `seconds` ago.
+fn arrived(store: &Store, id: EmailId, seconds: i64) {
+    let then = timestamp(Utc::now() - chrono::Duration::seconds(seconds));
+    store
+        .connection
+        .execute(
+            "UPDATE threads SET arrived_at = ?2 WHERE id = ?1",
+            params![thread_of(store, id), then],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_thread_arrives_as_its_made_moved_or_a_message_comes_into_it() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .insert_incoming(&incoming("a@x.com", "A", "Hi", 0))
+        .unwrap();
+    let just_now = |store: &Store, id| {
+        let at = arrived_at(store, id).expect("a time");
+        let at = DateTime::parse_from_rfc3339(&at).unwrap();
+        (Utc::now() - at.with_timezone(&Utc)) < chrono::Duration::seconds(5)
+    };
+    assert!(just_now(&store, id), "made");
+    arrived(&store, id, 60);
+    // Read, or put where it is already: no.
+    store.set_seen(id, true).unwrap();
+    move_thread(&store, id, Mailbox::Inbox);
+    assert!(!just_now(&store, id));
+    move_thread(&store, id, Mailbox::Junk);
+    assert!(just_now(&store, id), "moved");
+    arrived(&store, id, 60);
+    let answer = store
+        .insert_incoming(&incoming("a@x.com", "Re: A", "Again", 1))
+        .unwrap();
+    store.join_thread(answer, thread_of(&store, id)).unwrap();
+    assert!(just_now(&store, id), "a message joined it");
+    arrived(&store, id, 60);
+    let more = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, id)),
+            ..incoming("a@x.com", "Re: A", "And again", 2)
+        })
+        .unwrap();
+    assert_eq!(thread_of(&store, more), thread_of(&store, id));
+    assert!(just_now(&store, id), "a message came in it");
+}
+
+#[test]
+fn spam_is_emptied_but_for_what_came_there_in_the_last_seconds_telling_the_server() {
+    let store = Store::open_in_memory().unwrap();
+    let spam = |from, subject, minutes| Incoming {
+        mailbox: Mailbox::Junk,
+        ..incoming(from, subject, "Win", minutes)
+    };
+    let old = store.insert_incoming(&spam("a@x.com", "Prize", 0)).unwrap();
+    store
+        .connection
+        .execute("UPDATE emails SET jmap_id = 'M1' WHERE id = ?1", [old])
+        .unwrap();
+    let moved = store
+        .insert_incoming(&incoming("b@x.com", "Offer", "Buy", 1))
+        .unwrap();
+    let answered = store
+        .insert_incoming(&spam("c@x.com", "Lottery", 2))
+        .unwrap();
+    let kept = store
+        .insert_incoming(&incoming("d@x.com", "Lunch", "Thursday?", 3))
+        .unwrap();
+    for id in [old, moved, answered, kept] {
+        arrived(&store, id, 60);
+    }
+    // Moved to Spam just now (`x`, or by the server), and another message come in to a thread
+    // in Spam just now: they stay, all of that thread.
+    move_thread(&store, moved, Mailbox::Junk);
+    let again = store
+        .insert_incoming(&Incoming {
+            thread: Some(thread_of(&store, answered)),
+            ..spam("c@x.com", "Re: Lottery", 4)
+        })
+        .unwrap();
+    let before = Utc::now() - chrono::Duration::seconds(SPAM_GRACE_SECONDS);
+    assert_eq!(
+        store.spam_to_destroy(before).unwrap(),
+        SpamCount { doomed: 1, kept: 3 }
+    );
+    assert_eq!(store.destroy_spam(before).unwrap(), [old]);
+    assert!(store.email(old).unwrap().is_none());
+    // The server's told to destroy it, and nothing else about it.
+    assert_eq!(store.pending_changes(old).unwrap(), ["destroy=M1"]);
+    assert_eq!(store.count(Mailbox::Junk).unwrap(), 2);
+    assert_eq!(
+        store.spam_to_destroy(before).unwrap(),
+        SpamCount { doomed: 0, kept: 3 }
+    );
+    assert!(store.destroy_spam(before).unwrap().is_empty());
+    // Later, they go too; one never on the server leaves nothing to tell it. What isn't in Spam
+    // stays.
+    let later = Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(store.destroy_spam(later).unwrap(), [moved, answered, again]);
+    assert!(store.pending_changes(moved).unwrap().is_empty());
+    assert_eq!(store.count(Mailbox::Junk).unwrap(), 0);
+    assert_eq!(place(&store, kept), Mailbox::Inbox);
+    assert_eq!(
+        store.spam_to_destroy(later).unwrap(),
+        SpamCount { doomed: 0, kept: 0 }
+    );
+}
+
+#[test]
+fn emptying_spam_leaves_mine_in_sent_its_thread_in_no_drawer() {
+    let store = Store::open_in_memory().unwrap();
+    let first = store
+        .insert_incoming(&incoming("a@x.com", "A", "Hi", 0))
+        .unwrap();
+    let draft = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: A".into(),
+        body: "Hello".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(first),
+    };
+    let reply = store.save_draft(None, &draft, at(1)).unwrap();
+    store.send_draft(reply, "", at(2)).unwrap();
+    let thread = thread_of(&store, first);
+    assert_eq!(thread_of(&store, reply), thread);
+    move_thread(&store, first, Mailbox::Junk);
+    let queued = store.pending_changes(reply).unwrap();
+    let later = Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(
+        store.spam_to_destroy(later).unwrap(),
+        SpamCount { doomed: 1, kept: 0 }
+    );
+    assert_eq!(store.destroy_spam(later).unwrap(), [first]);
+    assert_eq!(place(&store, reply), Mailbox::Sent);
+    assert_eq!(
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState::default())
+    );
+    assert!(store.emails(Mailbox::Junk, 10).unwrap().is_empty());
+    assert_eq!(
+        subjects(&store.emails(Mailbox::Sent, 10).unwrap()),
+        ["Re: A"]
+    );
+    // Nothing more for the server about mine: it was in Sent, and is.
+    assert_eq!(store.pending_changes(reply).unwrap(), queued);
+}
+
+#[test]
+fn a_version_29_database_has_had_its_threads_where_they_are_long_enough() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 29;
+             INSERT INTO threads (id, mailbox) VALUES (1, 'junk'), (2, 'inbox');
+             INSERT INTO emails (id, thread_id, role, subject, received_at)
+             VALUES (1, 1, 'received', 'Prize', '2026-01-01T09:00:00Z'),
+                    (2, 2, 'received', 'Lunch', '2026-01-01T10:00:00Z');",
+            MIGRATIONS[..28].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    assert_eq!(arrived_at(&store, EmailId(1)), None);
+    let new = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Junk,
+            ..incoming("a@x.com", "Win", "Now", 0)
+        })
+        .unwrap();
+    assert!(arrived_at(&store, new).is_some());
+    let before = Utc::now() - chrono::Duration::seconds(SPAM_GRACE_SECONDS);
+    assert_eq!(
+        store.spam_to_destroy(before).unwrap(),
+        SpamCount { doomed: 1, kept: 1 }
+    );
+    assert_eq!(store.destroy_spam(before).unwrap(), [EmailId(1)]);
+    assert_eq!(place(&store, EmailId(2)), Mailbox::Inbox);
+}
+
 #[test]
 fn mail_sent_has_a_message_id_and_a_reply_the_references_of_what_it_answers() {
     let store = Store::open_in_memory().unwrap();

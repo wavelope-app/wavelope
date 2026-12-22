@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global};
 
 use crate::LogErr;
@@ -492,12 +492,28 @@ impl Mail {
         }
     }
 
+    /// Empties Spam ("Permanently delete all spam", under its mail), after asking
+    /// (`confirm.rs`): what came in there before `before` deleted for good, what came since
+    /// staying (`Store::destroy_spam`). Returns how many messages went.
+    pub fn empty_spam(&mut self, before: DateTime<Utc>, cx: &mut Context<Self>) -> Result<usize> {
+        let destroyed = cx.global::<Store>().destroy_spam(before)?;
+        let destroyed = self.forget(destroyed, cx);
+        log::info!("emptied spam: {destroyed} emails");
+        Ok(destroyed)
+    }
+
     /// Deletes threads in the Trash for good (`Store::destroy_trash`), and what was done to them
     /// for ⌘Z with them: there's nothing to put back.
     fn destroy_trash(&mut self, purge: Purge, cx: &mut Context<Self>) -> Result<usize> {
         let destroyed = cx.global::<Store>().destroy_trash(purge)?;
+        Ok(self.forget(destroyed, cx))
+    }
+
+    /// What was done to messages deleted for good, gone from ⌘Z with them: there's nothing to
+    /// put back. Returns how many there were.
+    fn forget(&mut self, destroyed: Vec<EmailId>, cx: &mut Context<Self>) -> usize {
         if destroyed.is_empty() {
-            return Ok(0);
+            return 0;
         }
         // A missing thread can still be restored by undo (deleted drafts, held-out mail).
         // Only discard actions on the very messages this purge removed.
@@ -510,7 +526,7 @@ impl Mail {
             Undo::Contacts(_) => true,
         });
         cx.emit(MailEvent::Changed);
-        Ok(destroyed.len())
+        destroyed.len()
     }
 
     /// The switch on a contact's page: their mail to News from now on, and what of theirs is in
