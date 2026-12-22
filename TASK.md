@@ -404,7 +404,7 @@ Merging contacts should give the user a choice what name and picture to use, if 
 
 ## Phase 8.2
 
-Sticky thread title/subject. As content is scrolled past it, it decreases in font size and sticks to the top. When confirmation dialogs, like "delete this thread?" are open, they point to the thread subject.
+Sticky thread title/subject. As content is scrolled past it, it decreases in font size and sticks to the top. When confirmation dialogs, like "delete this thread?" are open, they point to the thread subject. Start with a HTML mockup.
 
 ## Phase 8.3
 
