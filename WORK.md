@@ -67,6 +67,8 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] A picture drawn in a link has the image's menu alone: nothing there copies its link's URL (Safari's menu has Copy Link beside the image's items). A newsletter's buttons and banners are often such pictures.
 - [ ] A link in a message being written (compose) has no Copy URL: a right-click there opens the editing menu (Cut, Copy, Paste), as before.
+- [ ] A link in a message being written (compose) shows no URL under the mouse either (`LinkTip` is read-only text's).
+- [ ] Going straight from one link onto the next, whose URL shows at once, isn't checked by a test: the sample has no two links side by side, and only a message's first link logs where it is.
 
 ### Sign-off (2026-12-22)
 
@@ -83,6 +85,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Marked contacts without the gold dot among them still merge into the first, in the list's order.
 
 ## Done
+
+### 2026-12-22 — A link's URL under the mouse (branch `link-url-popup`)
+
+- [x] Asked: the mouse over a link in a message's text shows its whole URL in a small popup (aedde31).
+- [x] `TextField::link_spot` (`link_under` and the row the mouse is on) feeds `hover_link`. The popup (`LinkTip`, drawn by `ui::url_tip` in a tooltip's colors, at most 480 points wide, wrapping) goes under the row of text the mouse is on, 12 points right of the mouse to clear the pointing hand. At the window's bottom it goes over the row instead (`anchored().attach`, which flips). On a picture drawn in a link it goes 16 points under the mouse. It shows after the mouse rests 0.3 s (`LINK_TIP_AFTER`), so passing over a newsletter's links doesn't flash it. Going straight onto another link, the next one's shows at once. It covers the links whose menu has Copy URL (`rich::external_link`, a chip's too). It goes as the mouse leaves the link or the text, with a key (not a modifier alone), a click, a right-click (its menu instead) or a scroll, and with the window behind another (`hover_card::in_front`, now public). When the text moves under a mouse at rest (an image loading above, the page gliding), the paint checks the link is still under the mouse. Logged `showed the URL of link …` and `hid the URL of link …`, in the debug log alone.
+- [x] Checks: formatting and both Clippy runs clean. 526 Rust tests. Off screen, 2,055 passed (`link-menu`, 40: not at once and then after resting, off the link, ⌘C, a scroll and a right-click hiding it, a new sender's chip showing its link's URL; `link-url.png`, `chip-url.png`). A 300-character tracking URL wrapped in five lines at 480 points (tried in the fixture, not kept). VM core and `new-sender`, 256 passed, 0 failed (`target/e2e-vm/20261222-095235/`; `new-sender` moves the real mouse onto the build's link, off it and back, `02d-link-url.png`). No other scenario showed one: their clicks come before the 0.3 s.
 
 ### 2026-12-22 — Phase 7.9: small square images left out; contacts merged into the gold dot (branch `phase-7.9`, merged)
 
