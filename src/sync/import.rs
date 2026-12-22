@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -187,7 +188,10 @@ pub fn import_mbox(
     let mbox = Mbox::read(bytes).with_context(|| format!("reading {}", file.display()))?;
     progress(&format!("{} messages in it", mbox.messages.len()));
     let store = (database.exists())
-        .then(|| Store::open(database))
+        .then(|| match dry_run {
+            true => Store::open_read_only(database),
+            false => Store::open(database),
+        })
         .transpose()?;
     let Some((account, token)) = account else {
         ensure!(
@@ -238,6 +242,20 @@ fn plan_for(mbox: &Mbox, store: Option<&Store>, on_server: &HashSet<String>) -> 
 }
 
 impl Engine {
+    /// Connects for a dry run, which writes nothing here (`Engine::connect` keeps what the server
+    /// says of itself).
+    fn connect_reading(&self) -> Result<Arc<Client>> {
+        let client = Client::connect(&self.account.server, &self.token)?;
+        let known = self.store().sync_value("account")?;
+        ensure!(
+            known.is_none_or(|known| known == client.account),
+            "the server's account for {} is another now ({})",
+            self.account.username,
+            client.account
+        );
+        Ok(Arc::new(client))
+    }
+
     /// Imports `mbox`'s mail into the account, or says what it would (`dry_run`).
     pub(super) fn import(
         &mut self,
@@ -245,13 +263,15 @@ impl Engine {
         dry_run: bool,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Report> {
-        let client = self.connect()?;
+        let client = match dry_run {
+            true => self.connect_reading()?,
+            false => self.connect()?,
+        };
         ensure!(
             dry_run || !client.read_only(),
             "the token for {} only reads the account: importing needs one that changes it",
             self.account.username
         );
-        self.refresh_mailboxes(&client)?;
         progress("going through the mail the account has");
         let on_server = message_ids(&client)?;
         let keys: HashSet<String> = on_server.keys().cloned().collect();
@@ -260,6 +280,7 @@ impl Engine {
         if dry_run {
             return Ok(report);
         }
+        self.refresh_mailboxes(&client)?;
         log::info!(
             "import: {} of {} messages to import into {}",
             plan.placed.len(),

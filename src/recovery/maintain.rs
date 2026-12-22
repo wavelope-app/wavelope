@@ -14,6 +14,7 @@ use super::archive::{Archive, Generation, Named, Reader, SegmentHeader, Writer, 
 use super::archive::{BaseHeader, read_base_header, read_segment_header};
 use super::restore::{self, spans};
 use super::{RECOVERY_DAYS, ROLL_DAYS, archiver};
+use crate::LogErr as _;
 
 /// What maintenance found and did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,32 +32,36 @@ pub fn maintain(archive: &Archive, now: DateTime<Utc>) -> Result<Report> {
     let mut report = Report::default();
     let generations = archive.generations()?;
     let newest = generations.last().cloned();
+    remove_cut_short(archive, now).log_err("clear what a restore left");
     for generation in &generations {
-        remove_stale_tmp(generation, now)?;
+        remove_stale_tmp(generation, now)
+            .log_err(format_args!("clear generation {}", generation.name));
     }
 
     // A generation goes once a later one starts at or before the horizon: everything from then
     // on is restored from that one. One whose start was cut short goes, unless it's the newest
-    // (the archiver may be taking its base).
+    // (the archiver may be taking its base); one that can't be read stays till it's covered.
     let spans = spans(archive)?;
     for generation in &generations {
         let covered = spans
             .iter()
-            .any(|span| span.generation.name > generation.name && span.start <= horizon);
-        let unstarted = Some(generation) != newest.as_ref()
-            && !spans.iter().any(|span| &span.generation == generation);
+            .any(|span| span.generation.order() > generation.order() && span.start <= horizon);
+        let unstarted = Some(generation) != newest.as_ref() && generation.unstarted();
         if covered || unstarted {
-            fs::remove_dir_all(&generation.dir)?;
-            report.removed += 1;
+            let removed = fs::remove_dir_all(&generation.dir)
+                .log_err(format_args!("remove generation {}", generation.name));
+            report.removed += usize::from(removed.is_some());
         }
     }
 
     let yesterday = start_of_yesterday(now);
+    // One that can't be merged or rolled forward doesn't keep the others from it.
     for generation in archive.generations()? {
-        report.merged += merge(&generation, yesterday)?;
-        if roll(&generation, horizon)? {
-            report.rolled += 1;
-        }
+        let failed = format_args!("keep generation {}", generation.name).to_string();
+        let merged = merge(&generation, yesterday).log_err(&failed);
+        report.merged += merged.unwrap_or(0);
+        let rolled = roll(&generation, horizon).log_err(&failed);
+        report.rolled += usize::from(rolled == Some(true));
     }
     report.oldest = spans_now(archive)?;
     report.size = archive.size()?;
@@ -78,16 +83,33 @@ fn start_of_yesterday(now: DateTime<Utc>) -> i64 {
         .map_or(now.timestamp_millis(), |at| at.timestamp_millis())
 }
 
-/// What's left of a file being written when the app stopped (an hour old: not one being written
-/// now).
+/// Whether the file at `path` was last written over an hour ago: it isn't being written now.
+fn stale(path: &Path, now: DateTime<Utc>) -> Result<bool> {
+    let modified: DateTime<Utc> = fs::metadata(path)?.modified()?.into();
+    Ok(now - modified > Duration::hours(1))
+}
+
+/// The database a restore was building when it was cut short.
+fn remove_cut_short(archive: &Archive, now: DateTime<Utc>) -> Result<()> {
+    let building = archive.restoring();
+    if building.exists() && stale(&building, now)? {
+        fs::remove_file(&building)?;
+        remove_journal(&building);
+    }
+    Ok(())
+}
+
+/// What's left of a file being written when the app stopped, and the segments a merge cut short
+/// had merged already.
 fn remove_stale_tmp(generation: &Generation, now: DateTime<Utc>) -> Result<()> {
     for entry in fs::read_dir(&generation.dir)? {
-        let entry = entry?;
-        let tmp = entry.file_name().to_string_lossy().ends_with(".tmp");
-        let modified: DateTime<Utc> = entry.metadata()?.modified()?.into();
-        if tmp && now - modified > Duration::hours(1) {
-            fs::remove_file(entry.path())?;
+        let path = entry?.path();
+        if path.extension().is_some_and(|its| its == "tmp") && stale(&path, now)? {
+            fs::remove_file(path)?;
         }
+    }
+    for segment in generation.superseded()? {
+        fs::remove_file(segment.path)?;
     }
     Ok(())
 }
@@ -165,6 +187,8 @@ fn roll(generation: &Generation, horizon: i64) -> Result<bool> {
         return Ok(false);
     }
     let raw = tmp_of(&generation.dir.join("rolled.raw"));
+    // One cut short, under an hour ago: only the upkeep rolls.
+    fs::remove_file(&raw).ok();
     let built = restore::build_in(generation, horizon, &raw);
     let result = built.and_then(|built| {
         if built.commit == header.commit {

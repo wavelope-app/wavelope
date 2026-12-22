@@ -1162,7 +1162,8 @@ fn a_message_refused_and_put_in_the_trash_isnt_tried_again_and_goes_for_good() {
 
 /// Waterway archiving the database as it runs (`recovery`), till it's dropped, as the app quits.
 fn archiving(path: &std::path::Path) -> Archiving {
-    crate::recovery::start(crate::recovery::prepare(path).expect("archiving it"));
+    let prepared = crate::recovery::prepare(path).expect("no one else's");
+    crate::recovery::start(prepared.expect("archiving it"));
     Archiving
 }
 

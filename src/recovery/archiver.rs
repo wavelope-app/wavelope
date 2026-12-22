@@ -76,6 +76,8 @@ pub struct Archiver {
     locked: bool,
     /// Where the log was last checkpointed from, and when.
     tried: Option<(Position, i64)>,
+    /// No commit read from now on is timed before this (`next_is_later`).
+    not_before: i64,
 }
 
 impl Archiver {
@@ -103,8 +105,15 @@ impl Archiver {
             left_over,
             locked: false,
             tried: None,
+            not_before: i64::MIN,
         };
-        archiver.resume()?;
+        // One that can't be read is left as it is, for what can be restored from it.
+        if let Err(error) = archiver.resume() {
+            log::warn!(
+                "recovery: can't go on with {}'s archive, so a new generation starts: {error:#}",
+                database.display()
+            );
+        }
         archiver.begin_read()?;
         Ok(archiver)
     }
@@ -150,6 +159,20 @@ impl Archiver {
             .map(|current| (&current.generation, current.next - 1, current.time))
     }
 
+    /// The next commit is timed after the last one archived, whatever the clock says (it may have
+    /// been set back): restoring to that one is to before the next.
+    pub fn next_is_later(&mut self) {
+        if let Some((_, _, time)) = self.last() {
+            self.not_before = time + 1;
+        }
+    }
+
+    /// Whether `ms` have gone by since `then`. With the clock set back since, they have: what's
+    /// due isn't put off till it's caught up.
+    fn gone_by(&self, then: i64, ms: i64) -> bool {
+        !(0..ms).contains(&(self.now() - then))
+    }
+
     /// What's new in the log read, a segment written if it's time (or `now`), and the log
     /// checkpointed once it's long.
     pub fn pass(&mut self, now: bool) -> Result<()> {
@@ -159,11 +182,10 @@ impl Archiver {
             return Ok(());
         }
         self.read_new()?;
-        let due = self.now() - self.written_at >= self.thresholds.segment_ms;
+        let due = self.gone_by(self.written_at, self.thresholds.segment_ms);
         if !self.pending.is_empty() && (now || due) {
             self.write_segment()?;
         }
-        let now = self.now();
         let Some(current) = &self.current else {
             return Ok(());
         };
@@ -176,9 +198,9 @@ impl Archiver {
                 .is_none_or(|done| done.position != position)
             && self
                 .tried
-                .is_none_or(|(at, when)| at != position || now - when >= 5000);
+                .is_none_or(|(at, when)| at != position || self.gone_by(when, 5000));
         if due {
-            self.tried = Some((position, now));
+            self.tried = Some((position, self.now()));
             self.checkpoint()?;
         }
         Ok(())
@@ -202,7 +224,12 @@ impl Archiver {
             return self.start_generation();
         };
         let Some(wal) = wal else {
-            return Ok(());
+            // No log: its last commit is in the database, or whoever took the log away wrote more
+            // there, which the archive doesn't have.
+            return match self.pending.is_empty() && self.restarted_after_checkpoint()? {
+                true => Ok(()),
+                false => self.start_generation(),
+            };
         };
         let from = self
             .pending
@@ -227,11 +254,12 @@ impl Archiver {
         let now = self.now();
         let mut first = start.frame + 1;
         let mut time = self.pending.last().map_or(current.time, |seen| seen.time);
+        time = time.max(self.not_before);
         for commit in wal.commits_after(&start)? {
             let left = self
                 .left_over
                 .filter(|left| left.salts == commit.end.salts && commit.end.frame <= left.frames);
-            time = time.max(left.map_or(now, |left| left.time));
+            time = time.max(left.map_or(now, |left| left.time.min(now)));
             self.pending.push(Seen {
                 first,
                 end: commit.end,
@@ -543,7 +571,8 @@ pub fn write_base(raw: &Path, path: PathBuf, header: &BaseHeader) -> Result<()> 
 }
 
 /// A connection of the archiver's: never one that creates the database, checkpoints on its own,
-/// or checkpoints as it closes.
+/// or checkpoints as it closes. What it does checkpoint is on the disk before the log it's from
+/// may start over (a plain fsync leaves it in the drive's cache on a Mac).
 fn connect(database: &Path) -> Result<Connection> {
     let connection = Connection::open_with_flags(
         database,
@@ -551,10 +580,8 @@ fn connect(database: &Path) -> Result<Connection> {
     )
     .with_context(|| format!("opening {}", database.display()))?;
     connection.pragma_update(None, "wal_autocheckpoint", 0)?;
-    connection.set_db_config(
-        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
-        true,
-    )?;
+    connection.pragma_update(None, "checkpoint_fullfsync", true)?;
+    crate::store::never_checkpoint_on_close(&connection)?;
     Ok(connection)
 }
 

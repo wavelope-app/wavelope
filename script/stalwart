@@ -480,7 +480,7 @@ case "$command" in
     fi
     db="target/jmap/$user.sqlite"
     mkdir -p target/jmap
-    rm -rf "$db" "$db-wal" "$db-shm" target/jmap/Attachments
+    rm -rf "$db" "$db-wal" "$db-shm" "$db.Recovery" target/jmap/Attachments
     WATERWAY_DEBUG=${WATERWAY_DEBUG:-1} exec cargo run -- --db "$db" --empty \
       --server "$url" --user "$(usage_of "$user")" "$@"
     ;;
