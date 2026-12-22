@@ -11,6 +11,7 @@ use ego_tree::{NodeId, iter::Edge};
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::from_text::{outlook_original, strip_padding};
+use super::headers::{SUBJECT, says_forward};
 use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style, TINY_IMAGE};
 
 /// A row with a cell longer than this isn't data, but articles side by side.
@@ -51,33 +52,79 @@ pub fn from_html(html: &str) -> Rich {
     rich
 }
 
-/// Keep the visible text of deeply nested mail without recursing or loading its images.
+/// Deeply nested mail's visible text, in its lines, quotes and links, without recursing: no
+/// lists, tables, styles or images.
 fn flattened(document: &Html) -> Rich {
     let hidden = hidden_by_rules(document);
     let mut skipped = None;
     let mut builder = Builder::new();
+    // Quotes may be deeper than a paragraph can say.
+    let mut quotes: usize = 0;
+    let quoted = |quotes: usize| Paragraph {
+        kind: Kind::Text,
+        quote: u8::try_from(quotes).unwrap_or(u8::MAX),
+    };
+    // The outermost link open: one inside it (across tables) would be a link in a link.
+    let mut link = None;
     for edge in document.root_element().traverse() {
-        match edge {
-            Edge::Close(node) if skipped == Some(node.id()) => skipped = None,
-            Edge::Open(node) if skipped.is_none() => match node.value() {
-                Node::Element(value)
-                    if is_dropped(value.name())
-                        || hidden.contains(&node.id())
-                        || value.attr("hidden").is_some()
-                        || hides(value.attr("style").unwrap_or("")) =>
-                {
-                    skipped = Some(node.id())
-                }
-                Node::Text(text) => {
+        let (node, opens) = match edge {
+            Edge::Open(node) => (node, true),
+            Edge::Close(node) => (node, false),
+        };
+        if let Some(id) = skipped {
+            if !opens && id == node.id() {
+                skipped = None;
+            }
+            continue;
+        }
+        let value = match node.value() {
+            Node::Element(value) => value,
+            Node::Text(text) => {
+                if opens {
                     builder.text(&strip_padding(text), true);
-                    builder.text(" ", true);
                 }
-                _ => {}
-            },
+                continue;
+            }
+            _ => continue,
+        };
+        if opens
+            && (is_dropped(value.name())
+                || hidden.contains(&node.id())
+                || value.attr("hidden").is_some()
+                || hides(value.attr("style").unwrap_or("")))
+        {
+            skipped = Some(node.id());
+            continue;
+        }
+        match value.name() {
+            "br" if opens => builder.line_break(),
+            "blockquote" => {
+                builder.block(2);
+                quotes = if opens { quotes + 1 } else { quotes - 1 };
+                builder.set_next(quoted(quotes));
+            }
+            "a" if opens && link.is_none() => {
+                let href = value.attr("href").map(str::trim).unwrap_or("");
+                if super::external_link(href) {
+                    builder.open(Style::Link(href.to_string()));
+                    link = Some(node.id());
+                }
+            }
+            "a" if link == Some(node.id()) => {
+                builder.close(&Style::Link(String::new()));
+                link = None;
+            }
+            "td" | "th" => builder.text(" ", true),
+            "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "menu" | "pre" | "hr"
+            | "table" => builder.block(2),
+            "li" | "tr" => builder.block(1),
+            name if is_line_block(name) => builder.block(1),
             _ => {}
         }
     }
-    builder.finish()
+    let mut rich = builder.finish();
+    mark_outlook_original(&mut rich);
+    rich
 }
 
 /// An original that isn't quoted, under a block of its headers that no element marks (Outlook
@@ -189,10 +236,7 @@ impl Walker {
             self.builder.open(style.clone());
         }
         match name {
-            "head" | "style" | "script" | "title" | "template" | "svg" | "math" | "video"
-            | "audio" | "iframe" | "object" | "embed" | "noscript" | "input" | "select"
-            | "textarea" | "option" | "datalist" | "canvas" | "map" | "area" | "meter"
-            | "progress" | "picture" | "source" | "track" => {}
+            name if is_dropped(name) => {}
             "br" => {
                 if self.cell {
                     self.builder.text(" ", true);
@@ -203,11 +247,7 @@ impl Walker {
             "hr" => self.block(2),
             "img" => self.image(element),
             "p" => self.wrapped(element, 2),
-            "div" | "section" | "article" | "header" | "footer" | "center" | "main" | "nav"
-            | "aside" | "address" | "figure" | "figcaption" | "dl" | "dt" | "dd" | "fieldset"
-            | "legend" | "hgroup" | "form" | "body" | "html" | "caption" => {
-                self.wrapped(element, 1)
-            }
+            name if is_line_block(name) => self.wrapped(element, 1),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => self.heading(element, name),
             "ul" | "ol" | "menu" => self.list(element, name == "ol"),
             "li" => self.item(element),
@@ -230,6 +270,11 @@ impl Walker {
                 } else {
                     self.children(element);
                 }
+            }
+            // One that its own style says isn't: Google Docs puts all it copies in one.
+            "b" | "strong" if is_plain(element, "font-weight") => self.children(element),
+            "i" | "em" | "cite" | "var" | "dfn" if is_plain(element, "font-style") => {
+                self.children(element)
             }
             "b" | "strong" => self.styled(element, Style::Bold),
             "i" | "em" | "cite" | "var" | "dfn" => self.styled(element, Style::Italic),
@@ -378,18 +423,18 @@ impl Walker {
 
     fn table(&mut self, table: ElementRef) {
         self.block(2);
-        for row in rows(table) {
-            if self.is_hidden(row) {
-                continue;
+        for caption in table.child_elements() {
+            if caption.value().name() == "caption" {
+                self.element(caption);
             }
+        }
+        for row in self.rows(table) {
             match self.data_cells(row) {
                 Some(cells) => self.data_row(table, row, cells),
                 None => {
                     self.block(2);
                     for cell in row.child_elements() {
-                        if !self.is_hidden(cell) {
-                            self.wrapped(cell, 2);
-                        }
+                        self.element(cell);
                     }
                     self.block(2);
                 }
@@ -446,7 +491,14 @@ impl Walker {
             if index > 0 {
                 self.builder.cell_break();
             }
+            let styled = inline_styles(cell.value().attr("style").unwrap_or(""));
+            for style in &styled {
+                self.builder.open(style.clone());
+            }
             self.children(cell);
+            for style in styled.iter().rev() {
+                self.builder.close(style);
+            }
         }
         self.cell = false;
         self.builder.block(1);
@@ -488,6 +540,22 @@ impl Walker {
         length
     }
 
+    /// A table's rows that aren't hidden: its own, in its sections, not those of tables in it.
+    fn rows<'a>(&self, table: ElementRef<'a>) -> Vec<ElementRef<'a>> {
+        let mut rows = Vec::new();
+        for child in table.child_elements() {
+            match child.value().name() {
+                "tr" => rows.push(child),
+                "tbody" | "thead" | "tfoot" if !self.is_hidden(child) => {
+                    rows.extend((child.child_elements()).filter(|row| row.value().name() == "tr"))
+                }
+                _ => {}
+            }
+        }
+        rows.retain(|row| !self.is_hidden(*row));
+        rows
+    }
+
     fn is_hidden(&self, element: ElementRef) -> bool {
         let value = element.value();
         value.attr("hidden").is_some()
@@ -503,28 +571,77 @@ impl Builder {
     }
 }
 
+/// Elements whose contents aren't text to show. (A `picture`'s are: its `img`.)
 fn is_dropped(name: &str) -> bool {
     matches!(
         name,
-        "head" | "style" | "script" | "title" | "template" | "svg" | "noscript"
+        "head"
+            | "style"
+            | "script"
+            | "title"
+            | "template"
+            | "svg"
+            | "math"
+            | "video"
+            | "audio"
+            | "iframe"
+            | "object"
+            | "embed"
+            | "noscript"
+            | "input"
+            | "select"
+            | "textarea"
+            | "option"
+            | "datalist"
+            | "canvas"
+            | "map"
+            | "area"
+            | "meter"
+            | "progress"
+            | "source"
+            | "track"
     )
 }
 
-/// A table's rows: its own, in its sections, not those of tables inside it.
-fn rows(table: ElementRef) -> Vec<ElementRef> {
-    let mut rows = Vec::new();
-    for child in table.child_elements() {
-        match child.value().name() {
-            "tr" => rows.push(child),
-            "tbody" | "thead" | "tfoot" => rows.extend(
-                child
-                    .child_elements()
-                    .filter(|row| row.value().name() == "tr"),
-            ),
-            _ => {}
-        }
-    }
-    rows
+/// Blocks with a line of their own, and no empty line around them.
+fn is_line_block(name: &str) -> bool {
+    matches!(
+        name,
+        "div"
+            | "section"
+            | "article"
+            | "header"
+            | "footer"
+            | "center"
+            | "main"
+            | "nav"
+            | "aside"
+            | "address"
+            | "figure"
+            | "figcaption"
+            | "dl"
+            | "dt"
+            | "dd"
+            | "fieldset"
+            | "legend"
+            | "hgroup"
+            | "form"
+            | "body"
+            | "html"
+            | "caption"
+    )
+}
+
+/// Whether an element's own style takes its bold or italics off it: `property` (`font-weight`,
+/// `font-style`) said to be normal, or lighter than bold.
+fn is_plain(element: ElementRef, property: &str) -> bool {
+    declarations(element.value().attr("style").unwrap_or(""))
+        .filter(|(name, _)| name == property)
+        .last()
+        .is_some_and(|(_, value)| {
+            matches!(value.as_str(), "normal" | "lighter")
+                || value.parse::<u32>().is_ok_and(|weight| weight < 600)
+        })
 }
 
 fn align_of(element: ElementRef) -> Option<Align> {
@@ -560,13 +677,13 @@ fn declarations(style: &str) -> impl Iterator<Item = (String, String)> + '_ {
 }
 
 /// Whether declarations hide what they're on: `display: none`, `visibility: hidden`,
-/// `mso-hide: all`, `max-height: 0`, `opacity: 0`. (Not a font size or line height of 0: tables
-/// set them on a wrapper and reset them inside.)
+/// `max-height: 0`, `opacity: 0`. (Not a font size or line height of 0: tables set them on a
+/// wrapper and reset them inside. Nor `mso-hide: all`: it's for Outlook alone, over what every
+/// other program shows.)
 fn hides(style: &str) -> bool {
     declarations(style).any(|(name, value)| match name.as_str() {
         "display" => value == "none",
         "visibility" => value == "hidden",
-        "mso-hide" => value == "all",
         "max-height" | "opacity" => pixels(&value) == Some(0.),
         _ => false,
     })
@@ -597,14 +714,30 @@ fn inline_styles(style: &str) -> Vec<Style> {
     styles
 }
 
+/// The most selectors looked for in a message (`hidden_by_rules`), each through all of it.
+const MOST_SELECTORS: usize = 200;
+
 /// The elements the rules of a message's own `<style>`s hide (`.preheader { display: none }`),
-/// outside `@media` (rules for small screens) and other at-rules.
+/// outside `@media` (rules for small screens) and other at-rules, and those of a `<style>` for
+/// another medium (`media="print"`). The first `MOST_SELECTORS`.
 fn hidden_by_rules(document: &Html) -> HashSet<NodeId> {
     let mut hidden = HashSet::new();
     let Ok(styles) = Selector::parse("style") else {
         return hidden;
     };
+    let mut left = MOST_SELECTORS;
+    let on_screen = |media: &str| {
+        media.trim().is_empty()
+            || (media.split(',').map(str::trim)).any(|media| {
+                ["all", "screen"]
+                    .iter()
+                    .any(|on| media.eq_ignore_ascii_case(on))
+            })
+    };
     for style in document.select(&styles) {
+        if !style.value().attr("media").is_none_or(on_screen) {
+            continue;
+        }
         let css: String = style.text().collect();
         for (selectors, declarations) in rules(&css) {
             if !hides(&declarations) {
@@ -616,6 +749,10 @@ fn hidden_by_rules(document: &Html) -> HashSet<NodeId> {
                 if selector.is_empty() || selector.len() > 512 || selector.contains(':') {
                     continue;
                 }
+                if left == 0 {
+                    return hidden;
+                }
+                left -= 1;
                 if let Ok(selector) = Selector::parse(selector) {
                     hidden.extend(document.select(&selector).map(|element| element.id()));
                 }
@@ -638,18 +775,10 @@ fn rules(css: &str) -> Vec<(String, String)> {
         }
         if rest.starts_with('@') {
             // To its `;`, or past its block.
-            let brace = rest.find('{');
-            let semicolon = rest.find(';');
-            match (brace, semicolon) {
-                (Some(brace), Some(semicolon)) if semicolon < brace => {
-                    rest = &rest[semicolon + 1..];
-                }
-                (Some(brace), _) => {
-                    let end = block_end(rest, brace);
-                    rest = &rest[end..];
-                }
-                (None, Some(semicolon)) => rest = &rest[semicolon + 1..],
-                (None, None) => break,
+            match rest.find(['{', ';']) {
+                Some(at) if rest[at..].starts_with('{') => rest = &rest[block_end(rest, at)..],
+                Some(at) => rest = &rest[at + 1..],
+                None => break,
             }
             continue;
         }
@@ -711,15 +840,10 @@ fn outlook_forward(document: &Html) -> bool {
             .chain(text.split("  "))
             .any(|line| {
                 let line = line.trim();
-                ["subject:", "predmet:", "betreff:", "objet:"]
-                    .iter()
-                    .filter_map(|name| line.find(name).map(|at| &line[at + name.len()..]))
-                    .any(|subject| {
-                        let subject = subject.trim_start();
-                        ["fw:", "fwd:", "tr:", "wg:"]
-                            .iter()
-                            .any(|prefix| subject.starts_with(prefix))
-                    })
+                (SUBJECT.iter()).any(|name| {
+                    (line.split_once(&format!("{name}:")))
+                        .is_some_and(|(_, subject)| says_forward(subject))
+                })
             })
     })
 }
@@ -737,8 +861,27 @@ mod tests {
             "</blockquote>".repeat(512)
         );
         let rich = from_html(&html);
-        assert_eq!(rich.text, "hello world");
+        assert_eq!(rich.text, "hello\n\nworld");
+        assert_eq!(rich.paragraphs[0].quote, u8::MAX);
+        assert_eq!(rich.paragraphs[2], Paragraph::default());
         assert!(rich.spans.is_empty());
+        // Its lines, quotes and links stay, in tables in tables too.
+        let rich = from_html(&format!(
+            "{}<p>Hi <b>J</b>ana,</p>One<br>two<div>See <a href=\"https://x.sk\">the <i>plan</i></a>\
+             </div><blockquote><p>An</p><p>answer</p></blockquote><a href=\"javascript:x\">No</a>{}",
+            "<table><tr><td>".repeat(100),
+            "</td></tr></table>".repeat(100)
+        ));
+        assert_eq!(
+            rich.text,
+            "Hi Jana,\n\nOne\ntwo\nSee the plan\n\nAn\n\nanswer\n\nNo"
+        );
+        let quotes: Vec<u8> = rich.paragraphs.iter().map(|p| p.quote).collect();
+        assert_eq!(quotes, [0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0]);
+        assert_eq!(
+            spans(&rich, |style| matches!(style, Style::Link(_))),
+            ["the plan"]
+        );
     }
 
     fn spans(rich: &Rich, pick: impl Fn(&Style) -> bool) -> Vec<&str> {
@@ -825,12 +968,21 @@ mod tests {
              @media (max-width: 600px) { .wide { display: none } } a:hover { display: none }\
              </style><div class=\"preheader\">Preview text&zwnj;&nbsp;&zwnj;</div>\
              <span style=\"display:none;max-height:0\">Also hidden</span>\
-             <div style=\"mso-hide: all\">Outlook only</div><p hidden>Hidden</p>\
+             <div style=\"mso-hide: all\">Not in Outlook</div><p hidden>Hidden</p>\
              <div style=\"opacity:0\">Faded</div><div class=\"wide\">Wide</div>\
              <div style=\"font-size:0\"><span style=\"font-size:14px\">Shown</span></div>\
              <a href=\"https://x.sk\">Link</a><script>alert(1)</script>",
         );
-        assert_eq!(rich.text, "Wide\nShown\nLink");
+        assert_eq!(rich.text, "Not in Outlook\nWide\nShown\nLink");
+        // A style sheet for another medium says nothing of what's on screen.
+        let shown = |media: &str| {
+            let html = format!("<style{media}>p {{ display: none }}</style><p>Text</p>End");
+            from_html(&html).text != "End"
+        };
+        assert!(shown(" media=\"print\"") && shown(" media=\"(max-width: 600px)\""));
+        for media in ["", " media", " media=\"all\"", " media=\"print, Screen\""] {
+            assert!(!shown(media), "{media}");
+        }
     }
 
     #[test]
@@ -874,6 +1026,30 @@ mod tests {
         assert!(lines[8].0.starts_with("An article: word"));
         assert_eq!(lines[10].0, "Another");
         assert_eq!(spans(&rich, |style| *style == Style::Bold), ["green"]);
+        // Its caption, not its hidden sections; and a cell's own style, in columns or not.
+        let rich = from_html(
+            "<table><caption>Prices</caption><thead style=\"display:none\"><tr><td>Hidden</td>\
+             <td>too</td></tr></thead><tr><td style=\"font-weight:bold\">Total</td><td>2 €</td>\
+             </tr><tr><td style=\"font-weight:700\">Thanks</td></tr></table>",
+        );
+        assert_eq!(rich.text, "Prices\n\nTotal\t2 €\n\nThanks");
+        assert_eq!(
+            spans(&rich, |style| *style == Style::Bold),
+            ["Total", "Thanks"]
+        );
+    }
+
+    #[test]
+    fn bold_that_says_it_isnt() {
+        // What Google Docs copies.
+        let rich = from_html(
+            "<b style=\"font-weight:normal\" id=\"docs-internal-guid-1\">a \
+             <span style=\"font-weight:700\">b</span></b> <strong style=\"font-weight:400\">c\
+             </strong> <em style=\"font-style: normal\">d</em> <b style=\"color:red\">e</b>",
+        );
+        assert_eq!(rich.text, "a b c d e");
+        assert_eq!(spans(&rich, |style| *style == Style::Bold), ["b", "e"]);
+        assert!(spans(&rich, |style| *style == Style::Italic).is_empty());
     }
 
     #[test]
@@ -888,7 +1064,8 @@ mod tests {
              <p><a href=\"https://x.sk\"><img src=\"https://x/hero.jpg\" alt=\" Our  sale \"></a></p>\
              <img src=\"cid:logo@x\" width=\"400\" style=\"width: 200px\">\
              <img src=\"data:image/png;base64,AAAA\" alt=\"Inline\">\
-             <img src=\"file:///x.png\" alt=\"File\">",
+             <picture><source srcset=\"https://x/f.webp\"><img src=\"file:///x.png\" alt=\"File\">\
+             </picture>",
         );
         // The pixel is gone, and so is anything smaller than an icon (`TINY_IMAGE`) either way;
         // the spacer, its size not said, and the icon with no `alt` are decoration.
@@ -1041,6 +1218,18 @@ mod tests {
                        <p>Dobrý deň</p>";
         assert_eq!(quoted(centrum)[0], "______________________________");
         assert_eq!(quoted(centrum).last().unwrap(), "Dobrý deň");
+        // In Czech, as Outlook writes them; its reply isn't a forward.
+        let czech = "<p>Díky</p><p><b>Od:</b> Jana &lt;jana@example.cz&gt;<br><b>Odesláno:</b> \
+                     pondělí 14. prosince 2026 9:30<br><b>Komu:</b> eva@example.cz<br>\
+                     <b>Předmět:</b> Fotky</p><p>Dobrý den</p>";
+        assert_eq!(quoted(czech)[0], "Od: Jana <jana@example.cz>");
+        assert_eq!(quoted(czech).last().unwrap(), "Dobrý den");
+        let text =
+            "Díky\n\n-----Původní zpráva-----\nOd: Jana\nOdesláno: pondělí\nPředmět: Fotky\n\nAhoj";
+        let rich = crate::rich::from_text(text, Default::default());
+        assert_eq!(rich.end_quote().map(|quote| quote.start), Some(2));
+        let forwarded = czech.replace("Fotky", "FW: Fotky");
+        assert!(quoted(&forwarded).is_empty());
         // A ticket's From and To are places, not a message's headers.
         let ticket = "<p>Váš lístok</p><p>From: Bratislava<br>Date: 20. 6. 2026<br>\
                       To: Wien</p><p>Šťastnú cestu</p>";

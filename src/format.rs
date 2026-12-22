@@ -103,20 +103,14 @@ pub fn forward_subject(subject: &str) -> String {
 /// A subject without the `Re:` and `Fwd:` before it (as many as there are, in the languages mail
 /// comes in here: `Fw:`, `AW:`, `WG:`, `PD:`, `TR:`, `SV:`), trimmed.
 pub fn bare_subject(subject: &str) -> &str {
+    const REPLY_PREFIXES: &[&str] = &["re", "aw", "sv"];
     let mut subject = subject.trim();
-    'strip: loop {
-        let lowercase = subject.to_lowercase();
-        for prefix in ["re", "fwd", "fw", "aw", "wg", "pd", "tr", "sv"] {
-            if let Some(rest) = lowercase.strip_prefix(prefix)
-                && rest.trim_start().starts_with(':')
-            {
-                let colon = subject.len() - rest.trim_start().len();
-                subject = subject[colon + 1..].trim_start();
-                continue 'strip;
-            }
-        }
-        return subject;
+    while let Some(rest) = rich::without_prefix(subject, REPLY_PREFIXES)
+        .or_else(|| rich::without_prefix(subject, rich::FORWARD_PREFIXES))
+    {
+        subject = rest.trim_start();
     }
+    subject
 }
 
 fn prefixed(prefix: &str, subject: &str) -> String {
@@ -129,7 +123,6 @@ fn prefixed(prefix: &str, subject: &str) -> String {
     }
 }
 
-/// The body of a reply: room to write, then the message quoted.
 /// A reply's text when it's started: room to write in, then who wrote the message and when, and
 /// what it shows (`rich::shown`), a quote deeper (`> ` in its text, `<blockquote>` in its HTML).
 /// Not its decoration (images with no alt text), which shows only as the images themselves.
@@ -391,6 +384,9 @@ mod tests {
         );
         assert_eq!(bare_subject(" RE : Fw: AW:Ahoj "), "Ahoj");
         assert_eq!(bare_subject("Refund"), "Refund");
+        // A capital whose lowercase takes more bytes.
+        assert_eq!(bare_subject("Re: İLGİLİ KİŞİ"), "İLGİLİ KİŞİ");
+        assert_eq!(bare_subject("İ: Re: x"), "İ: Re: x");
         assert_eq!(bare_subject("Trip: Wien"), "Trip: Wien");
     }
 

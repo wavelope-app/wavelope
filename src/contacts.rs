@@ -40,6 +40,9 @@ pub fn fold(text: &str) -> String {
 pub fn fold_char(letter: char, folded: &mut String) {
     for letter in letter.to_lowercase() {
         match letter {
+            // A mark on the letter before it: decomposed (`a` and `\u{301}`), as macOS names
+            // files, or left by a capital's lowercase (`İ`).
+            '\u{300}'..='\u{36f}' => {}
             'ß' => folded.push_str("ss"),
             'æ' => folded.push_str("ae"),
             'œ' => folded.push_str("oe"),
@@ -53,11 +56,18 @@ pub fn fold_char(letter: char, folded: &mut String) {
     }
 }
 
-/// What a contact is ordered by: me first, then its name (or address) folded, then as it's
-/// written.
-fn sort_key(contact: &Contact) -> (bool, String, String, i64) {
+/// What a contact is ordered by: me first, then those with no letter to be under (all of `#`
+/// together, `(Acme)`, `1&1` and an emoji alike), then its name (or address) folded, then as
+/// it's written.
+fn sort_key(contact: &Contact) -> (bool, bool, String, String, i64) {
     let name = contact.shown_name();
-    (!contact.me, fold(name), name.to_string(), contact.id.0)
+    (
+        !contact.me,
+        letter(contact) != "#",
+        fold(name),
+        name.to_string(),
+        contact.id.0,
+    )
 }
 
 /// Puts contacts in alphabetical order: by name, or by address without one, ignoring case and
@@ -235,6 +245,9 @@ mod tests {
         assert_eq!(fold("Ľudovít Štúr"), "ludovit stur");
         assert_eq!(fold("Straße"), "strasse");
         assert_eq!(fold("jana@zoznam.sk"), "jana@zoznam.sk");
+        // Decomposed, as macOS names files; and a capital whose lowercase is.
+        assert_eq!(fold("Nova\u{301}kova\u{301}"), "novakova");
+        assert_eq!(fold("İstanbul"), "istanbul");
     }
 
     #[test]
@@ -264,6 +277,17 @@ mod tests {
         assert_eq!(letters, ["A", "B", "C", "C", "D", "Z"]);
         assert_eq!(letter(&contact(7, "", "1password@example.com")), "#");
         assert_eq!(letter(&contact(8, "Ľubo", "l@example.sk")), "L");
+        // What has no letter to be under is all in one place, before `A`.
+        let mut contacts = vec![
+            contact(1, "Anna", "anna@example.com"),
+            contact(2, "🌊 Surf", "surf@example.com"),
+            contact(3, "1&1", "info@example.de"),
+            contact(4, "(Acme)", "acme@example.com"),
+            contact(5, "Žofia", "z@example.sk"),
+        ];
+        sort(&mut contacts);
+        let letters: Vec<_> = contacts.iter().map(letter).collect();
+        assert_eq!(letters, ["#", "#", "#", "A", "Z"]);
     }
 
     #[test]

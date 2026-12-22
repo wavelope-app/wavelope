@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use super::headers::{Field, field, is_forward_marker, is_rule, says_forward};
 use super::{Builder, Kind, Paragraph, Rich, Style};
 
 /// How a text part is written (`Content-Type: text/plain; format=flowed; delsp=yes`).
@@ -89,8 +90,8 @@ fn join_flowed(lines: Vec<(u8, String)>, delsp: bool) -> Vec<(u8, String)> {
 }
 
 /// Outlook quotes nothing: the original follows a line of underscores and a block of its
-/// headers (`From:`, `Sent:`, `To:`, `Subject:`, or in Slovak `Od:`, `Odoslané:`…). From
-/// there on, it's a quote. Not in a forward.
+/// headers (`From:`, `Sent:`, `To:`, `Subject:`, or in Slovak `Od:`, `Odoslané:`…:
+/// `headers::field`). From there on, it's a quote. Not in a forward.
 fn mark_outlook_quote(lines: &mut [(u8, String)]) {
     let view: Vec<(u8, &str)> = lines
         .iter()
@@ -109,25 +110,10 @@ fn mark_outlook_quote(lines: &mut [(u8, String)]) {
 /// Od:` (centrum.sk's webmail), count too. `with_address`: only where the `From:` has an address
 /// (in HTML, where a ticket's "From: Bratislava, To: Vienna, Date: …" would look like one).
 pub(crate) fn outlook_original(lines: &[(u8, &str)], with_address: bool) -> Option<usize> {
-    let starts = |line: &str, names: &[&str]| {
-        let line = line
-            .trim_start_matches(|c: char| c == '>' || c.is_whitespace())
-            .to_lowercase();
-        names.iter().any(|name| line.starts_with(name))
+    let named = |line: &str| {
+        let line = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+        field(line).map(|(field, _)| field)
     };
-    const FROM: &[&str] = &["from:", "od:", "von:", "de:"];
-    const SENT: &[&str] = &[
-        "sent:",
-        "date:",
-        "odoslané:",
-        "odoslane:",
-        "dátum:",
-        "datum:",
-        "gesendet:",
-        "envoyé:",
-    ];
-    const TO: &[&str] = &["to:", "komu:", "an:", "à:", "cc:"];
-    const SUBJECT: &[&str] = &["subject:", "predmet:", "betreff:", "objet:"];
     let next_line =
         |from: usize| (from..lines.len()).find(|&index| !lines[index].1.trim().is_empty());
     for index in 0..lines.len() {
@@ -135,9 +121,7 @@ pub(crate) fn outlook_original(lines: &[(u8, &str)], with_address: bool) -> Opti
             continue;
         }
         let line = lines[index].1.trim();
-        let rule = (line.chars().count() >= 8 && line.chars().all(|c| c == '_'))
-            || is_original_marker(line);
-        let from = if rule {
+        let from = if is_rule(line) {
             match next_line(index + 1) {
                 Some(from) => from,
                 None => continue,
@@ -145,23 +129,25 @@ pub(crate) fn outlook_original(lines: &[(u8, &str)], with_address: bool) -> Opti
         } else {
             index
         };
-        if !starts(lines[from].1, FROM) || (with_address && !lines[from].1.contains('@')) {
+        if named(lines[from].1) != Some(Field::From)
+            || (with_address && !lines[from].1.contains('@'))
+        {
             continue;
         }
         let block = &lines[from + 1..(from + 6).min(lines.len())];
-        let has = |names: &[&str]| block.iter().any(|(_, line)| starts(line, names));
-        if !has(SENT) || !(has(TO) || has(SUBJECT)) {
+        let has = |fields: &[Field]| {
+            let named = |line| named(line).is_some_and(|field| fields.contains(&field));
+            block.iter().any(|(_, line)| named(line))
+        };
+        if !has(&[Field::Date]) || !has(&[Field::To, Field::Cc, Field::Subject]) {
             continue;
         }
         // Not a forward: a marker just before it, or the subject of one.
         let forwarded_subject = block.iter().any(|(_, line)| {
-            starts(line, SUBJECT) && {
-                let subject = line.split_once(':').map_or("", |(_, value)| value);
-                let subject = subject.trim_start().to_lowercase();
-                ["fw:", "fwd:", "tr:", "wg:"]
-                    .iter()
-                    .any(|prefix| subject.starts_with(prefix))
-            }
+            named(line) == Some(Field::Subject)
+                && line
+                    .split_once(':')
+                    .is_some_and(|(_, subject)| says_forward(subject))
         });
         let marker_before = lines[..index]
             .iter()
@@ -175,31 +161,6 @@ pub(crate) fn outlook_original(lines: &[(u8, &str)], with_address: bool) -> Opti
         return Some(index);
     }
     None
-}
-
-/// `-----Original Message-----`, and so on.
-fn is_original_marker(line: &str) -> bool {
-    let line = line.to_lowercase();
-    line.starts_with("-----")
-        && ["original message", "pôvodná správa", "povodna sprava"]
-            .iter()
-            .any(|marker| line.contains(marker))
-}
-
-/// The line a forwarded message starts with: Gmail's, Apple Mail's, Outlook's, in English and
-/// Slovak. A forward is never a quote to hide.
-pub(crate) fn is_forward_marker(line: &str) -> bool {
-    let line = line.to_lowercase();
-    [
-        "forwarded message",
-        "begin forwarded message",
-        "preposlaná správa",
-        "preposlana sprava",
-        "začiatok preposlanej správy",
-        "weitergeleitete nachricht",
-    ]
-    .iter()
-    .any(|marker| line.contains(marker))
 }
 
 /// Decodes the HTML codes left in a text part: `&nbsp;`, `&amp;`, `&#8217;`, `&#x2019;`. Only
@@ -280,7 +241,8 @@ fn is_pictographic(c: char) -> bool {
     matches!(c, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{fe0f}')
 }
 
-/// A long URL shown as a link's text: its start, without the scheme, cut short.
+/// A long URL shown as a link's text: its start, without the scheme, cut short, but never in its
+/// host: cut there, `https://bank.example.…attacker.example/` would show as the bank's.
 pub(crate) fn short_url(url: &str) -> String {
     let bare = url.strip_prefix("mailto:").unwrap_or(url).to_string();
     if url.chars().count() <= 60 {
@@ -291,8 +253,13 @@ pub(crate) fn short_url(url: &str) -> String {
         .or_else(|| bare.strip_prefix("http://"))
         .unwrap_or(&bare);
     let bare = bare.strip_prefix("www.").unwrap_or(bare);
-    let cut: String = bare.chars().take(40).collect();
-    format!("{cut}…")
+    let host = bare.find(['/', '?', '#']).unwrap_or(bare.len());
+    let start = bare.char_indices().nth(40).map_or(bare.len(), |(at, _)| at);
+    let shown = &bare[..start.max(host)];
+    match shown.len() == bare.len() {
+        true => shown.to_string(),
+        false => format!("{shown}…"),
+    }
 }
 
 /// A line's text, its links (`text ( URL )`, `text <URL>`, `text [URL]` shown as the text; a
@@ -594,6 +561,12 @@ mod tests {
         let links = links_of(&rich);
         assert_eq!(links[0], ("https://x.sk/a", "https://x.sk/a"));
         assert_eq!(links[1].1, long);
+        // Its host is never cut, whatever it starts like.
+        let host = "www.bank.example.login.session.account.verify.attacker.example";
+        assert_eq!(
+            short_url(&format!("https://{host}/a/b")),
+            format!("{}…", &host["www.".len()..])
+        );
         assert_eq!(
             rich.to_text(),
             format!("Go to https://x.sk/a, then {long}.")
