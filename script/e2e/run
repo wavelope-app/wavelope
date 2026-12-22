@@ -1115,7 +1115,7 @@ scenario_contacts() {
   key $KEY_X shift
   check "⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
   check "its drawer pulled out" wait_for 3 pulled_out_is spammers
-  check "the sample's four, marked so (spam come in makes none)" \
+  check "the sample's four, their mail come in as spam" \
     equals "$(sql 'select count(*) from contacts where spam')" 4
   sleep 0.6
   shot 19-spammers
@@ -2099,27 +2099,32 @@ scenario_jmap() {
   sleep 0.5
   shot 20c-moved-elsewhere
 
-  step "Moved to Junk by another app, it's in Spam here, and that's all: Nina's a new sender still"
-  # Spam the server's filter (or another app) found makes no spammer: only x here does.
-  check "the prize, come in as spam, made no spammer" equals "$(sql "select c.spam from contacts c
-    join contact_addresses a on a.contact_id = c.id where a.address = 'winner@prizes.example'")" 0
+  step "Moved to Junk by another app, Nina's a spammer, as x makes one: her other mail goes along"
+  # Spam the server's filter (or another app) found makes a new sender a spammer, as x here does.
+  check "the prize, come in as spam, made a spammer" equals "$(sql "select c.spam from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'winner@prizes.example'")" 1
   log_mark
   deliver_to_server "An offer from Nina"
   deliver_to_server "A reminder from Nina"
   check "both come in" wait_for 15 both_here "An offer from Nina" "A reminder from Nina"
   offer=$(id_of "An offer from Nina")
   reminder=$(id_of "A reminder from Nina")
+  check "her reminder in Sort through" equals "$(mailbox_of "$reminder")" inbox
   log_mark
   move_on_server "$(jmap_id_of "$offer")" inbox junk
   check "the server's push brings the move" wait_for 15 log_since "sync: updated email $offer"
   check "it's in Spam here" equals "$(mailbox_of "$offer")" junk
-  check "her other mail stays in Sort through" equals "$(mailbox_of "$reminder")" inbox
-  check "she's no spammer" equals "$(sql "select c.spam || c.approved from contacts c
-    join contact_addresses a on a.contact_id = c.id where a.address = 'nina@example.org'")" 00
-  check "nothing marked" not_logged_since "marked sender nina@example.org"
-  check "nothing to tell the server" equals "$(sql 'select count(*) from pending_changes')" 0
-  check "her reminder still in the server's inbox" \
-    equals "$(server_roles "$(jmap_id_of "$reminder")")" inbox
+  check "she's marked a spammer" wait_for 3 log_since "marked sender nina@example.org spammer"
+  check "she's a spammer, not approved" equals "$(sql "select c.spam || c.approved from contacts c
+    join contact_addresses a on a.contact_id = c.id where a.address = 'nina@example.org'")" 10
+  check "her reminder goes along" equals "$(mailbox_of "$reminder")" junk
+  check "the change goes to the server" \
+    wait_for 15 log_since_matching "sync: sent change [0-9]+ for email $reminder"
+  check "her reminder in the server's junk" \
+    equals "$(server_roles "$(jmap_id_of "$reminder")")" junk
+  check "nothing's left to send" equals "$(sql 'select count(*) from pending_changes')" 0
+  sleep 0.5
+  shot 20c-spammer-elsewhere
 
   step "Refused by the server: its row in Sent, and the time beside its sheet, say it isn't sent, and why"
   # Sent as an identity the account hasn't: Stalwart won't send it (and says so). The rest is off

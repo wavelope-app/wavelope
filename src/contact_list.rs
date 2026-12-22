@@ -1,6 +1,6 @@
 //! The Contacts tab (the toolbar's last, `⇧4`): its drawers are its groups
 //! (`ContactStatus::DRAWERS`), the approved (where it opens), the new senders, the blocked and the
-//! spammers (new senders whose mail I marked spam), each a list of its own, in alphabetical order
+//! spammers (new senders whose mail was marked spam), each a list of its own, in alphabetical order
 //! (`contacts::sort`), under their letters, headed by its name as a mailbox's list is; its search
 //! finds anyone. Everyone who has written is one. Approved has me first, under Me (`Contact::me`),
 //! and New contact (`n`) at the right end of its title's line. Each is on a card: their picture,

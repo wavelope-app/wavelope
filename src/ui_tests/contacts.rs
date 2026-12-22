@@ -127,7 +127,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("Kevin, the only one", selected)?;
     ui.key_logs("tab", "Tab: Spammers", "showed drawer spammers")?;
     let loaded = ui.log_since(&in_group(ui, "spammers"));
-    ui.check("new senders I marked spammers (the sample's)", loaded)?;
+    ui.check("new senders whose mail came in as spam", loaded)?;
     let title = ui.log_since("title spammers at ");
     ui.check("its name over them", title)?;
     let pulled_out = ui.pulled_out();

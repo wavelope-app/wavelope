@@ -537,49 +537,95 @@ fn a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam() {
 }
 
 #[test]
-fn a_new_senders_mail_come_in_as_spam_leaves_them_new_and_the_rest_of_theirs_in_place() {
+fn a_new_senders_mail_come_in_as_spam_makes_them_a_spammer_the_rest_of_theirs_along() {
     let store = Store::open_in_memory().unwrap();
     let parcel = "notice@parcel.example";
     let waiting = store
         .insert_incoming(&incoming(parcel, "Your parcel is waiting", "", 0))
         .unwrap();
     let thread = thread_of(&store, waiting);
-    // The server's filter put it in Junk: it's in Spam, and that's all.
+    let receipt = store
+        .insert_incoming(&incoming(parcel, "Your receipt", "", 2))
+        .unwrap();
+    move_thread(&store, receipt, Mailbox::Archive);
+    // The server's filter put it in Junk: they're a spammer, as `x` makes them.
     let pay = store
         .insert_incoming(&Incoming {
             mailbox: Mailbox::Junk,
             ..incoming(parcel, "Pay 1.99 €", "", 5)
         })
         .unwrap();
-    assert_eq!(place(&store, pay), Mailbox::Junk);
     assert_eq!(
         store.thread_state(thread_of(&store, pay)).unwrap(),
         Some(ThreadState::at(Mailbox::Junk)),
         "come in as spam: Not spam takes it to Sort through"
     );
-    let sender = store.sender(parcel).unwrap().unwrap();
-    assert!(!sender.spam && !sender.approved, "a new sender still");
-    assert_eq!(
-        store.thread_state(thread).unwrap(),
-        Some(ThreadState::at(Mailbox::Inbox)),
-        "the rest of theirs stays in Sort through"
-    );
-    assert!(store.pending_changes(waiting).unwrap().is_empty());
     assert!(
         store.pending_changes(pay).unwrap().is_empty(),
         "the server has it there"
     );
-    // Their next comes in to Sort through, as a new sender's does.
+    let sender = store.sender(parcel).unwrap().unwrap();
+    assert!(sender.spam && !sender.approved, "a spammer");
+    let contact = store.contact(sender.contact_id).unwrap().unwrap();
+    assert_eq!(contact.status(), ContactStatus::Spammer);
+    // The rest of theirs in Sort through goes to Spam, to go back there as it's not spam; the
+    // server's told. Theirs elsewhere stays.
+    assert_eq!(
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState {
+            spam_from: Some(Mailbox::Inbox),
+            ..ThreadState::at(Mailbox::Junk)
+        })
+    );
+    assert_eq!(store.pending_changes(waiting).unwrap(), ["mailbox=junk"]);
+    assert_eq!(place(&store, receipt), Mailbox::Archive);
+    // Their next comes in to Spam, as a spammer's does.
     let next = store
         .insert_incoming(&incoming(parcel, "Delivery today", "", 10))
         .unwrap();
-    assert_eq!(place(&store, next), Mailbox::Inbox);
-    // Marked a spammer (as `x` does), their later mail goes to Spam: that stays.
-    store.set_sender_spam(sender.contact_id, true).unwrap();
-    let later = store
-        .insert_incoming(&incoming(parcel, "Last chance", "", 15))
+    assert_eq!(place(&store, next), Mailbox::Junk);
+    assert_eq!(store.pending_changes(next).unwrap(), ["mailbox=junk"]);
+}
+
+#[test]
+fn spam_come_in_from_someone_approved_blocked_or_me_makes_no_spammer() {
+    let store = Store::open_in_memory().unwrap();
+    let spam = |from: &str, subject: &str, minutes| {
+        store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Junk,
+                ..incoming(from, subject, "", minutes)
+            })
+            .unwrap()
+    };
+    // Approved: in Spam, and they're approved still; the rest of theirs stays.
+    let friend = "friend@example.org";
+    let hello = store
+        .insert_incoming(&incoming(friend, "Hello", "", 0))
         .unwrap();
-    assert_eq!(place(&store, later), Mailbox::Junk);
+    store
+        .set_sender_approved(id_of(&store, friend), true)
+        .unwrap();
+    let odd = spam(friend, "An odd one", 5);
+    assert_eq!(place(&store, odd), Mailbox::Junk);
+    let sender = store.sender(friend).unwrap().unwrap();
+    assert!(sender.approved && !sender.spam);
+    assert_eq!(place(&store, hello), Mailbox::Inbox);
+    // Blocked: in Blocked, as their mail is.
+    let pest = "pest@example.net";
+    store
+        .insert_incoming(&incoming(pest, "First", "", 10))
+        .unwrap();
+    store.set_sender_blocked(id_of(&store, pest), true).unwrap();
+    let again = spam(pest, "Again", 15);
+    assert_eq!(place(&store, again), Mailbox::Blocked);
+    let sender = store.sender(pest).unwrap().unwrap();
+    assert!(sender.blocked && !sender.spam);
+    // Mine (an address of mine, made up by a spammer): I'm never a spammer.
+    let mine = spam("me@example.com", "From yourself", 20);
+    assert_eq!(place(&store, mine), Mailbox::Junk);
+    let me = store.sender("me@example.com").unwrap().unwrap();
+    assert!(me.me && !me.spam);
 }
 
 #[test]
@@ -2670,6 +2716,74 @@ fn a_version_29_database_has_had_its_threads_where_they_are_long_enough() {
     );
     assert_eq!(store.destroy_spam(before).unwrap(), [EmailId(1)]);
     assert_eq!(place(&store, EmailId(2)), Mailbox::Inbox);
+}
+
+#[test]
+fn a_version_30_database_has_new_senders_with_mail_in_spam_as_spammers() {
+    let connection = Connection::open_in_memory().unwrap();
+    // A new sender with mail in Spam, in Sort through and in the archive; one with mail in Sort
+    // through alone; an approved one and a blocked one with mail in Spam; and mine in Spam.
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 30;
+             INSERT INTO contacts (id, name, approved, blocked)
+             VALUES (10, 'Parcel', 0, 0), (11, 'Hello', 0, 0), (12, 'Forge', 1, 0),
+                    (13, 'Ads', 0, 1);
+             INSERT INTO contact_addresses (id, address, contact_id)
+             VALUES (10, 'parcel@example.com', 10), (11, 'hello@example.com', 11),
+                    (12, 'forge@example.com', 12), (13, 'ads@example.com', 13);
+             INSERT INTO threads (id, mailbox)
+             VALUES (10, 'junk'), (11, 'inbox'), (12, 'archive'), (13, 'inbox'), (14, 'junk'),
+                    (15, 'junk'), (16, 'junk');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (10, 10, 'received', 'Pay', '2026-01-01T09:00:00Z', 10),
+                    (11, 11, 'received', 'Waiting', '2026-01-01T08:00:00Z', 10),
+                    (12, 12, 'received', 'Receipt', '2026-01-01T07:00:00Z', 10),
+                    (13, 13, 'received', 'Hello', '2026-01-01T10:00:00Z', 11),
+                    (14, 14, 'received', 'Build', '2026-01-01T11:00:00Z', 12),
+                    (15, 15, 'received', 'Sale', '2026-01-01T12:00:00Z', 13),
+                    (16, 16, 'received', 'Me', '2026-01-01T13:00:00Z',
+                     (SELECT id FROM contact_addresses WHERE address = 'me@example.com'));",
+            MIGRATIONS[..29].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let status = |id| store.contact(ContactId(id)).unwrap().unwrap().status();
+    assert_eq!(status(10), ContactStatus::Spammer);
+    assert_eq!(status(11), ContactStatus::New);
+    assert_eq!(status(12), ContactStatus::Known);
+    assert_eq!(status(13), ContactStatus::Blocked);
+    let me = store.sender("me@example.com").unwrap().unwrap();
+    assert!(me.me && !me.spam);
+    // The spammer's mail in Sort through went to Spam as it opened, the server told; theirs in
+    // the archive, and anyone else's, stayed.
+    assert_eq!(
+        store.thread_state(ThreadId(11)).unwrap(),
+        Some(ThreadState {
+            spam_from: Some(Mailbox::Inbox),
+            ..ThreadState::at(Mailbox::Junk)
+        })
+    );
+    assert_eq!(
+        store.pending_changes(EmailId(11)).unwrap(),
+        ["mailbox=junk"]
+    );
+    assert_eq!(place(&store, EmailId(12)), Mailbox::Archive);
+    assert_eq!(place(&store, EmailId(13)), Mailbox::Inbox);
+    assert_eq!(store.pending_count().unwrap(), 1);
+    // A spammer is a contact the server keeps a record of.
+    let records: i64 = store
+        .connection
+        .query_row(
+            "SELECT count(*) FROM records WHERE contact_id = 10 AND changed > 0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(records, 1);
+    // Opened again, nothing more moves.
+    store.file_spammers().unwrap();
+    assert_eq!(store.pending_count().unwrap(), 1);
 }
 
 #[test]

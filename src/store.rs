@@ -55,6 +55,11 @@ pub const TRASH_DAYS: i64 = 30;
 /// (`Store::destroy_spam`): mail nobody may have seen yet, come in just before or after.
 pub const SPAM_GRACE_SECONDS: i64 = 30;
 
+/// The schema's version from which mail marked spam elsewhere makes a new sender a spammer
+/// (`Store::spammer_by_spam`). A database from before it has theirs in Sort through filed as it
+/// opens (`Store::file_spammers`).
+const SPAM_MAKES_SPAMMERS: i64 = 31;
+
 /// How much of the body a list row loads for its preview.
 const PREVIEW_CHARS: usize = 300;
 /// How much of the body to read for a preview: quotes are left out, so it can take more.
@@ -180,8 +185,34 @@ impl Store {
             _ => {}
         }
         let store = Self { connection, path };
+        if (1..SPAM_MAKES_SPAMMERS).contains(&version) {
+            store.file_spammers()?;
+        }
         store.give_faces()?;
         Ok(store)
+    }
+
+    /// Every spammer's mail in Sort through to Spam (`file_spammer`), once, as a database from
+    /// before `SPAM_MAKES_SPAMMERS` opens: the new senders it made spammers had theirs left there.
+    fn file_spammers(&self) -> Result<()> {
+        self.in_transaction(|store| {
+            let spammers: Vec<ContactId> = store
+                .connection
+                .prepare(
+                    "SELECT id FROM contacts WHERE spam AND NOT approved AND NOT blocked
+                     ORDER BY id",
+                )?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut moved = 0;
+            for contact in spammers {
+                moved += store.file_spammer(contact)?.len();
+            }
+            if moved > 0 {
+                log::info!("moved {moved} threads of spammers to spam");
+            }
+            Ok(())
+        })
     }
 
     /// `~/Library/Application Support/Waterway/mail.sqlite`
@@ -249,14 +280,15 @@ impl Store {
     // MARK: Incoming mail
 
     /// Stores a message that came in, and its sender if they're new. Mail from a sender in the
-    /// news goes to News instead of the inbox; a spammer's (`Contact::spam`, someone `x` was
-    /// pressed on), to Spam (where Not spam takes it to Sort through); mail that came in as spam
-    /// is in Spam, its sender left as they were; a blocked sender's, to Blocked, wherever it came
-    /// (but the Trash), remembering where it goes as they're let in (`unblocked_place`). In a
-    /// thread (`Incoming::thread`), mail that came in takes the thread where it goes
-    /// (`file_new_mail`), or is held out of it, bound for Spam or Blocked (`thread_for_incoming`);
-    /// mine (sent) leaves it where it is. A draft, and a message in the Trash already (deleted
-    /// alone), are threads of their own. Moving the thread isn't an action to undo.
+    /// news goes to News instead of the inbox; a spammer's (`Contact::spam`), to Spam (where Not
+    /// spam takes it to Sort through); a new sender's that came in as spam (the server's filter
+    /// put it in Junk) makes them a spammer, as `x` does (`spammer_by_spam`); a blocked sender's,
+    /// to Blocked, wherever it came (but the Trash), remembering where it goes as they're let in
+    /// (`unblocked_place`). In a thread (`Incoming::thread`), mail that came in takes the thread
+    /// where it goes (`file_new_mail`), or is held out of it, bound for Spam or Blocked
+    /// (`thread_for_incoming`); mine (sent) leaves it where it is. A draft, and a message in the
+    /// Trash already (deleted alone), are threads of their own. Moving the thread isn't an action
+    /// to undo.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
         self.in_transaction(|store| store.insert_incoming_now(email))
     }
@@ -289,8 +321,14 @@ impl Store {
             Mailbox::Inbox if news => Mailbox::News,
             mailbox => mailbox,
         };
-        // Mail come in as spam (the server's filter, `Mailbox::Junk`) is in Spam, and that's all:
-        // its sender stays as they were. Only `x` here makes a spammer (`mail::mark_spammer`).
+        // A new sender's mail come in as spam (the server's filter, `Mailbox::Junk`) makes them a
+        // spammer, the rest of theirs in Sort through going to Spam with it, once it's in.
+        let new_spammer = sender
+            .as_ref()
+            .filter(|sender| {
+                mailbox == Mailbox::Junk && !sender.spam && !approved && !blocked && !sender.me
+            })
+            .cloned();
         let joins = email
             .thread
             .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
@@ -355,6 +393,9 @@ impl Store {
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
         }
         self.queue_filing(id, email.mailbox)?;
+        if let Some(sender) = new_spammer {
+            self.spammer_by_spam(&sender)?;
+        }
         Ok(id)
     }
 
@@ -866,9 +907,9 @@ impl Store {
     }
 
     /// A spammer's threads (`threads_of`) in Sort through, to Spam, each to go back there as it's
-    /// not spam (`ThreadState::spam_from`): one of their messages marked spam here (`x`; not by
-    /// the server's filter, nor by another app). Returns the threads moved, each as it was before
-    /// (for an undo). Their later mail follows (`insert_incoming`).
+    /// not spam (`ThreadState::spam_from`): one of their messages marked spam, here (`x`) or
+    /// elsewhere, or come in as spam. Returns the threads moved, each as it was before (for an
+    /// undo). Their later mail follows (`insert_incoming`).
     pub fn file_spammer(&self, contact: ContactId) -> Result<Vec<(ThreadId, ThreadState)>> {
         self.in_transaction(|store| {
             let mut moved = Vec::new();
@@ -884,6 +925,24 @@ impl Store {
                 moved.push((thread, before));
             }
             Ok(moved)
+        })
+    }
+
+    /// A new sender's mail marked spam by the server's filter (come in to Junk) or by another app
+    /// (moved there): they're a spammer, as `x` makes them (`mail::mark_spammer`), and the rest
+    /// of theirs in Sort through goes to Spam (`file_spammer`). Nothing to undo: Not spam (`q`)
+    /// makes them a new sender again.
+    pub(crate) fn spammer_by_spam(&self, sender: &Sender) -> Result<()> {
+        self.in_transaction(|store| {
+            let address = &sender.address;
+            if !sender.spam {
+                store.set_sender_spam(sender.contact_id, true)?;
+                log::info!("marked sender {address} spammer");
+            }
+            for (thread, _) in store.file_spammer(sender.contact_id)? {
+                log::info!("moved thread {thread} of spammer {address} to spam");
+            }
+            Ok(())
         })
     }
 

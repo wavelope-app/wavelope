@@ -821,6 +821,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
          UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = NEW.thread_id;
      END;",
+    // 31: a new sender's mail come in as spam (the server's filter), or moved to Junk by
+    // another app, makes them a spammer again, as `x` does: a new sender with mail in Spam now is
+    // one. Their mail in Sort through goes to Spam as the database opens
+    // (`Store::file_spammers`).
+    "UPDATE contacts SET spam = 1
+     WHERE NOT approved AND NOT blocked AND NOT me AND NOT spam
+       AND EXISTS (SELECT 1 FROM emails e
+                   JOIN contact_addresses a ON a.id = e.from_address_id
+                   JOIN threads t ON t.id = e.thread_id
+                   WHERE a.contact_id = contacts.id AND e.role = 'received'
+                     AND t.mailbox = 'junk');",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

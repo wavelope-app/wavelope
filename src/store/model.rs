@@ -324,7 +324,7 @@ pub struct Sender {
     pub news: bool,
     /// Blocked: their mail goes to Blocked. (Never approved nor in the news meanwhile.)
     pub blocked: bool,
-    /// A spammer: a new sender whose mail I marked spam (`Contact::spam`).
+    /// A spammer: a new sender whose mail was marked spam (`Contact::spam`).
     pub spam: bool,
     pub first_seen_at: Option<DateTime<Utc>>,
     /// The contact the address is one of.
@@ -360,10 +360,10 @@ pub struct Contact {
     /// Their mail goes to News, not Sort through.
     pub news: bool,
     pub blocked: bool,
-    /// A spammer: a new sender whose mail I marked spam (`x`, here: not mail that came in as
-    /// spam, nor moved to Junk by another app), in Spammers rather than New senders (`status`).
-    /// Approving them, blocking them, making them a new sender again or their mail not spam (`q`
-    /// in Spam) clears it.
+    /// A spammer: a new sender whose mail was marked spam (`x` here, come in as spam, or moved to
+    /// Junk by another app), in Spammers rather than New senders (`status`). Approving them,
+    /// blocking them, making them a new sender again or their mail not spam (`q` in Spam) clears
+    /// it.
     pub spam: bool,
     /// When their first message came (none: added by hand, and nothing from them yet).
     pub first_seen_at: Option<DateTime<Utc>>,
@@ -376,7 +376,7 @@ pub struct Contact {
 }
 
 /// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
-/// theirs loads), blocked, or a spammer (a new sender whose mail I marked spam, `x`).
+/// theirs loads), blocked, or a spammer (a new sender whose mail was marked spam).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContactStatus {
     Known,

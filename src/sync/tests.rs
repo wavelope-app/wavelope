@@ -295,8 +295,8 @@ fn the_first_sync_brings_in_the_mail_its_threads_and_places() {
     assert_eq!(live.place(prize), Mailbox::Junk);
     let sender = live.store.sender_of(prize).unwrap().unwrap();
     assert!(
-        !sender.spam && !sender.approved,
-        "come in as spam, a new sender still: only x here makes a spammer"
+        sender.spam && !sender.approved,
+        "a new sender's mail come in as spam makes them a spammer"
     );
 
     // The flowed text is joined; the HTML-only newsletter has its HTML, its remote images
@@ -747,8 +747,8 @@ fn changes_on_the_server_come_here() {
         "{first_there:?}"
     );
 
-    // Moved to Junk by another app (Nina's hello): in Spam here, and that's all. She's a new
-    // sender still, and her other mail stays in Sort through, here and on the server.
+    // Moved to Junk by another app (Nina's hello): in Spam here, and she's a spammer, as `x`
+    // makes her. Her other mail in Sort through goes to Spam too, here and on the server.
     live.deliver(
         "From: Nina Novak <nina@example.org>\nTo: test@example.com\nSubject: Hello again\n\
          Message-ID: <nina-2@example.org>\nDate: Mon, 14 Dec 2026 09:30:00 +0000\n\n\
@@ -765,12 +765,16 @@ fn changes_on_the_server_come_here() {
     live.cycle();
     assert_eq!(live.place(hello), Mailbox::Junk);
     let nina = live.store.sender_of(hello).unwrap().unwrap();
-    assert!(!nina.spam && !nina.approved, "a new sender still");
-    assert_eq!(live.place(again), Mailbox::Inbox, "her other mail stays");
-    assert_eq!(live.store.pending_count().unwrap(), 0, "nothing to tell");
+    assert!(nina.spam && !nina.approved, "a spammer");
+    assert_eq!(
+        live.place(again),
+        Mailbox::Junk,
+        "her other mail goes along"
+    );
+    assert_eq!(live.store.pending_count().unwrap(), 0, "the server told");
     let again_there = live.only_on_server("Hello again");
-    assert!(has(&again_there, "mailboxIds", &inbox), "{again_there}");
-    assert!(!has(&again_there, "mailboxIds", &junk), "{again_there}");
+    assert!(has(&again_there, "mailboxIds", &junk), "{again_there}");
+    assert!(!has(&again_there, "mailboxIds", &inbox), "{again_there}");
 }
 
 #[test]
@@ -1911,17 +1915,24 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
     let (server, token) = server().unwrap();
     // Jana, whom the mail brought in approved (I wrote to her), is written with the next pass.
     a.pass();
-    // This database's records: mine, Jana's and one of each kind, in a mailbox of their own
-    // that isn't subscribed, read, none of them mail.
+    // This database's records: mine, Jana's, the prize's sender's (a spammer, as their mail
+    // came in as spam) and one of each kind, in a mailbox of their own that isn't subscribed,
+    // read, none of them mail.
     let mailbox = a.mailbox(records::MAILBOX);
     let got = a.call("Mailbox/get", json!({"ids": [mailbox]}));
     assert_eq!(got["list"][0]["isSubscribed"], false, "{got}");
     assert_eq!(got["list"][0]["parentId"], Value::Null);
     let first = a.records_on_server();
     let headers: Vec<&str> = first.iter().map(|(_, header, _)| header.as_str()).collect();
-    assert_eq!(headers.len(), 7, "{headers:?}");
+    assert_eq!(headers.len(), 8, "{headers:?}");
     let jana = a.store.contact_of("jana@example.sk").unwrap().unwrap();
     assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(jana))));
+    let prize = a
+        .store
+        .contact_of("winner@prizes.example")
+        .unwrap()
+        .unwrap();
+    assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(prize))));
     for kind in ["signatures", "language_rules", "words", "settings", "trash"] {
         assert!(headers.contains(&&*format!("{kind}; rev=1")), "{headers:?}");
     }
@@ -1964,7 +1975,7 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
         .iter()
         .map(|(_, header, _)| header.as_str())
         .collect();
-    assert_eq!(headers.len(), 8, "{headers:?}");
+    assert_eq!(headers.len(), 9, "{headers:?}");
     assert!(headers.contains(&"signatures; rev=2"), "{headers:?}");
     assert!(headers.contains(&"trash; rev=2"), "{headers:?}");
     assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(sender))));
@@ -2022,7 +2033,7 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
             .iter()
             .any(|(_, header, _)| *header == contact)
     );
-    assert_eq!(a.records_on_server().len(), 8, "the revision before gone");
+    assert_eq!(a.records_on_server().len(), 9, "the revision before gone");
 
     // A record another app moves to the Inbox is moved back.
     let (id, ..) = a.records_on_server().into_iter().next().unwrap();

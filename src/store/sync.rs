@@ -853,7 +853,8 @@ impl Store {
     /// moves with it if it's the newest message that came in it (the one that says where a
     /// thread is), and otherwise it's put back with its thread (the server's told). A thread in
     /// Blocked stays there: a blocked sender's mail is (the server's told again). Mine is put back
-    /// in Sent or Drafts, but a thread of only mine moves to the Trash with it.
+    /// in Sent or Drafts, but a thread of only mine moves to the Trash with it. Moved to Junk, a
+    /// new sender's makes them a spammer (`spammer_by_spam`).
     fn reconcile(
         &self,
         map: &HashMap<String, Mailbox>,
@@ -952,10 +953,18 @@ impl Store {
             },
             other => ThreadState::at(other),
         };
-        // Moved to Junk elsewhere (another app, or the server's filter), it's in Spam here, and
-        // that's all: its sender isn't made a spammer, and the rest of theirs stays where it is.
-        // Only `x` here does that (`mail::mark_spammer`).
         self.set_thread_state_except(thread, to, Some(id))?;
+        // Moved to Junk elsewhere (another app, or the server's filter), a new sender's mail
+        // makes them a spammer, as `x` here does, the rest of theirs in Sort through going to
+        // Spam with it.
+        if target == Mailbox::Junk
+            && let Some(sender) = self.sender_of(id)?
+            && !sender.approved
+            && !sender.blocked
+            && !sender.me
+        {
+            self.spammer_by_spam(&sender)?;
+        }
         Ok(())
     }
 
