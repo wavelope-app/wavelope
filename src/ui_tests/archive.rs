@@ -128,15 +128,43 @@ pub fn run(ui: &mut Ui) -> Checked {
         "G on the last message goes to its end: on the page, it starts marking it read",
         marking,
     )?;
-    ui.advance(Duration::from_millis(3100));
+    // Half way, its pill on the sheet's edge is green to the middle, the paper's past it (under
+    // its words, in its bottom half).
+    ui.advance(Duration::from_millis(1500));
+    ui.shot("marking-read");
+    if let Some((x, y)) = ui.at(&format!("countdown of email {answer}")) {
+        let (filled, empty) = (ui.color_at((x - 45, y + 9)), ui.color_at((x + 45, y + 9)));
+        ui.check(
+            &format!(
+                "half way, its pill green on the left, {filled:?}, not on the right, {empty:?}"
+            ),
+            {
+                let [filled, empty] = [filled, empty].map(|color| color.map(i32::from));
+                filled[1] > filled[0] + 10 && filled[1] > filled[2] && empty[1] <= empty[0] + 4
+            },
+        )?;
+    }
+    ui.advance(Duration::from_millis(1600));
     let seen = ui.log_since(&format!("email {answer} seen after 3 s"));
     ui.check("3 seconds later (on gpui's clock), it's read", seen)?;
     let seen = ui.seen_of(answer);
     ui.equals("in the database too", seen.as_str(), "1")?;
     let countdown = ui.at(&format!("countdown of email {answer}"));
+    let corner = ui.at(&format!("bottom left corner of email {answer}"));
+    let middle = ui
+        .at(&format!("email {answer} in its thread"))
+        .map(|(x, _)| x);
     ui.check(
-        "its countdown was low on the page, in its sheet's bottom left corner",
-        countdown.is_some_and(|(x, y)| y > height / 2 && y < height && x < width / 2),
+        &format!(
+            "its countdown was low on the page, centred on its sheet's bottom edge: {countdown:?}, \
+             the corner {corner:?}, the middle {middle:?}"
+        ),
+        countdown
+            .zip(corner)
+            .zip(middle)
+            .is_some_and(|(((x, y), corner), middle)| {
+                y > height / 2 && y < height && (y - corner.1).abs() <= 1 && (x - middle).abs() <= 1
+            }),
     )?;
     ui.wait(ms(500));
     ui.shot("thread-end-seen");

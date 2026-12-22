@@ -1045,17 +1045,19 @@ impl Ui {
         beside
     }
 
-    /// Whether message `id`'s countdown was drawn in its sheet's bottom left corner: below its
-    /// text's start, a little to the right of it (as the VM's `in_bottom_left`).
-    pub fn in_bottom_left(&self, id: i64) -> bool {
+    /// Whether message `id`'s countdown was drawn on its sheet's bottom edge, centred: its middle
+    /// on the edge, below its text and well to the right of its start (its sheet's middle).
+    pub fn on_bottom_edge(&self, id: i64) -> bool {
         let countdown = self.at(&format!("countdown of email {id}"));
         let text = self.at(&format!("text of email {id}"));
-        let corner = matches!((countdown, text), (Some((x, y)), Some((text_x, text_y)))
-            if y > text_y && x > text_x && x < text_x + 150);
-        if !corner {
-            println!("    countdown at {countdown:?}, text at {text:?}");
+        let corner = self.at(&format!("bottom left corner of email {id}"));
+        let edge = matches!((countdown, text, corner),
+            (Some((x, y)), Some((text_x, text_y)), Some((_, bottom)))
+            if y > text_y && (y - bottom).abs() <= 1 && x > text_x + 200);
+        if !edge {
+            println!("    countdown at {countdown:?}, text at {text:?}, corner at {corner:?}");
         }
-        corner
+        edge
     }
 
     /// Whether a line of the log has `text` in it.

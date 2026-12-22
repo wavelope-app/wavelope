@@ -62,8 +62,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("after 3 seconds open (on gpui's clock), it's read", seen)?;
     let seen = ui.seen_of(recruiter);
     ui.equals("in the database too", seen.as_str(), "1")?;
-    let corner = ui.in_bottom_left(recruiter);
-    ui.check("it counted down in its sheet's bottom left corner", corner)?;
+    let edge = ui.on_bottom_edge(recruiter);
+    ui.check("it counted down on its sheet's bottom edge, centred", edge)?;
     ui.wait(ms(150));
     let unfolded = ui.log_has(&format!("unfolded the corner of email {recruiter}"));
     ui.check("its folded corner unfolds", unfolded)?;

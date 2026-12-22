@@ -149,8 +149,13 @@ pub struct Theme {
     pub danger: Hsla,
     pub danger_background: Hsla,
     pub danger_border: Hsla,
-    /// Something done well: a message marked read after it's been open a while.
+    /// Something done well: a message marked read after it's been open a while (and its
+    /// words, in light a green dark enough for small text: 6.1:1 on the paper).
     pub success: Hsla,
+    /// Marking a message read: the pill on its sheet's edge filling with `read_fill`, in a ring
+    /// of `read_ring` (`references/read-countdown.html`, Tint).
+    pub read_fill: Hsla,
+    pub read_ring: Hsla,
     /// Icons, labels, typed text and the caret on the toolbar, which is on the page: the
     /// headings' color.
     pub toolbar_text: Hsla,
@@ -375,7 +380,9 @@ impl Theme {
             danger: oklch(0.560, 0.190, 25.).into(),
             danger_background: oklch(0.955, 0.025, 25.).into(),
             danger_border: oklch(0.780, 0.100, 25.).into(),
-            success: oklch(0.560, 0.140, 150.).into(),
+            success: oklch(0.480, 0.130, 150.).into(),
+            read_fill: oklch(0.560, 0.140, 150.).hsla().alpha(0.16),
+            read_ring: oklch(0.560, 0.140, 150.).hsla().alpha(0.35),
             // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a `sheet`
             // with the `text` on it.
             toolbar_text: oklch(0.440, 0.011, 78.).into(),
@@ -486,6 +493,8 @@ impl Theme {
             danger_background: oklch(0.300, 0.050, 25.).into(),
             danger_border: oklch(0.450, 0.110, 25.).into(),
             success: oklch(0.780, 0.135, 155.).into(),
+            read_fill: oklch(0.780, 0.135, 155.).hsla().alpha(0.26),
+            read_ring: oklch(0.780, 0.135, 155.).hsla().alpha(0.40),
             // The toolbar on the page: `heading`, `placeholder`, `hover`; the open tab a sheet a
             // step lighter than a message's, with the `text` on it.
             toolbar_text: oklch(0.770, 0.010, 80.).into(),
