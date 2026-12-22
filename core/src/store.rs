@@ -25,6 +25,7 @@ mod contacts;
 mod drafts;
 mod held;
 mod mailbox;
+mod merge;
 mod model;
 pub(crate) mod records;
 mod rows;
@@ -35,6 +36,7 @@ mod sync;
 mod tests;
 
 pub use mailbox::Mailbox;
+pub use merge::{MergeChoice, MergeField, MergeOption, MergePick, Merging};
 pub use model::*;
 pub use settings::signature_block;
 pub use sync::{

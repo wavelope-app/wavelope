@@ -4,8 +4,8 @@
 //! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
 //! delete this thread" all of it, as emptying Spam does what's in it ("Permanently delete all
 //! spam"), but for what came in the last 30 seconds; merging contacts (`m` on the index) makes
-//! them one for good; blocking a contact (`e` on the index or their page) sends all their mail to
-//! Blocked.
+//! them one for good, what they differ in picked in the question (`choices.rs`); blocking a
+//! contact (`e` on the index or their page) sends all their mail to Blocked.
 //! Beside what it's about, a bubble with the question and its two answers (`references/
 //! questions.html`, Bubble, by what it's about; dimmed around it: `bubble.rs`), its tail pointing
 //! at it, the page dimmed but for it: who wrote the message, the row, the bar of marked rows, the
@@ -17,6 +17,7 @@
 //! seconds.
 
 mod bubble;
+mod choices;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -31,6 +32,7 @@ use gpui::{
 use anyhow::Context as _;
 
 pub use bubble::{About, mark};
+use choices::Choices;
 
 use crate::LogErr;
 use crate::address::Address;
@@ -38,8 +40,8 @@ use crate::debug_log;
 use crate::layout::log_position;
 use crate::mail::{self, Ask, MailAction};
 use crate::store::{
-    Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, StoreContext as _,
-    SyncAccount, TRASH_DAYS,
+    Contact, EmailId, MailHere, MergeChoice, MergeField, MergePick, Merging, Purge,
+    SPAM_GRACE_SECONDS, SpamCount, StoreContext as _, SyncAccount, TRASH_DAYS,
 };
 use crate::theme::{self, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -51,6 +53,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Yes, Some("Modal")),
         KeyBinding::new("escape", No, Some("Modal")),
     ]);
+    choices::bind_keys(cx);
 }
 
 /// How long the bubble takes to come up, and the page to dim around it.
@@ -68,6 +71,8 @@ pub enum Answer {
 
 pub struct Question {
     words: Words,
+    /// What there is to pick, if anything (`Words::choices`).
+    choices: Choices,
     /// What it's about, as drawn on the page: the first of them found there.
     about: Vec<About>,
     window: WindowId,
@@ -88,7 +93,13 @@ pub struct Question {
 impl EventEmitter<Answer> for Question {}
 
 impl Question {
-    fn new(words: Words, about: Vec<About>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        mut words: Words,
+        about: Vec<About>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let choices = Choices::new(std::mem::take(&mut words.choices));
         let focus_handle = cx.focus_handle();
         // The keyboard gone elsewhere (another tab, a new message): no.
         let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
@@ -99,6 +110,7 @@ impl Question {
         bubble::forget(id);
         Self {
             words,
+            choices,
             about,
             window: id,
             measured: Rc::default(),
@@ -212,6 +224,25 @@ impl Render for Question {
                     )
             }
         };
+        let choices = match self.choices.is_empty() {
+            true => None,
+            false => Some(self.render_choices(&theme, window, cx)),
+        };
+        // The keys that pick, beside the answers.
+        let keys = choices.is_some().then(|| {
+            div()
+                .flex()
+                .gap(px(4.))
+                .children(["←", "→"].map(|key| ui::key_hint(key, &theme)))
+                .child(
+                    div()
+                        .ml(px(2.))
+                        .text_size(ui_px(12.5))
+                        .line_height(ui_px(17.))
+                        .text_color(theme.secondary_text)
+                        .child("pick"),
+                )
+        });
         let measured = self.measured.clone();
         let tail = placed.and_then(|(placed, _)| placed.tail);
         let bubble = div()
@@ -245,7 +276,16 @@ impl Render for Question {
                     .text_color(theme.secondary_text)
                     .child(words.detail.clone()),
             )
-            .child(div().mt(px(14.)).flex().justify_end().child(answers))
+            .children(choices)
+            .child(
+                div()
+                    .mt(px(14.))
+                    .flex()
+                    .items_center()
+                    .children(keys)
+                    .child(div().flex_1())
+                    .child(answers),
+            )
             .children(tail.map(|(side, along)| bubble::tail(side, along, theme.tab_pill)))
             .child(
                 canvas(
@@ -263,8 +303,15 @@ impl Render for Question {
         let origin = placed.map_or(point(px(0.), px(0.)), |(placed, _)| placed.origin);
         div()
             .id("question")
-            .key_context("Modal")
+            .key_context(match self.choices.is_empty() {
+                true => "Modal",
+                false => "Modal Choosing",
+            })
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::next_line))
+            .on_action(cx.listener(Self::previous_line))
+            .on_action(cx.listener(Self::next_option))
+            .on_action(cx.listener(Self::previous_option))
             .on_action(cx.listener(|this, _: &Yes, _, cx| this.answer(Answer::Yes, cx)))
             .on_action(cx.listener(|this, _: &No, _, cx| this.answer(Answer::No, cx)))
             .absolute()
@@ -432,6 +479,28 @@ pub fn ask<T: Asks>(
     cx: &mut Context<T>,
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
+    ask_to_pick(
+        this,
+        question,
+        what,
+        about,
+        window,
+        cx,
+        move |this, _, window, cx| yes(this, window, cx),
+    );
+}
+
+/// `ask`, where the question has something to pick (`Words::merge_contacts`): yes calls `yes` with
+/// what's picked.
+pub fn ask_to_pick<T: Asks>(
+    this: &mut T,
+    question: Words,
+    what: String,
+    about: Vec<About>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    yes: impl Fn(&mut T, Vec<MergePick>, &mut Window, &mut Context<T>) + 'static,
+) {
     log::info!("asked about {what}");
     open(this, question, what, about, window, cx, yes);
 }
@@ -446,7 +515,7 @@ pub fn tell<T: Asks>(
     cx: &mut Context<T>,
 ) {
     let what = words.title.to_lowercase();
-    open(this, words, what, about, window, cx, |_, _, _| {});
+    open(this, words, what, about, window, cx, |_, _, _, _| {});
 }
 
 /// The question (or what's said), open over the page.
@@ -457,7 +526,7 @@ fn open<T: Asks>(
     about: Vec<About>,
     window: &mut Window,
     cx: &mut Context<T>,
-    yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+    yes: impl Fn(&mut T, Vec<MergePick>, &mut Window, &mut Context<T>) + 'static,
 ) {
     let tell = question.tell;
     let question = cx.new(|cx| Question::new(question, about, window, cx));
@@ -479,7 +548,8 @@ fn open<T: Asks>(
                 (_, true) => log::info!("closed {what}"),
                 (Answer::Yes, false) => {
                     log::info!("went ahead with {what}");
-                    yes(this, window, cx)
+                    let picks = question.read(cx).choices.picks();
+                    yes(this, picks, window, cx)
                 }
                 (Answer::No, false) => log::info!("cancelled {what}"),
             }
@@ -589,6 +659,8 @@ pub struct Words {
     yes: &'static str,
     loses: bool,
     tell: bool,
+    /// What there is to pick in it (`choices.rs`): merging contacts that differ.
+    choices: Vec<MergeChoice>,
 }
 
 impl Words {
@@ -604,6 +676,7 @@ impl Words {
             yes,
             loses,
             tell: false,
+            choices: Vec::new(),
         }
     }
 
@@ -855,6 +928,7 @@ impl Words {
             yes: "OK",
             loses: false,
             tell: true,
+            choices: Vec::new(),
         }
     }
 
@@ -873,28 +947,37 @@ impl Words {
         )
     }
 
-    /// Whether to merge `count` contacts (`m` on the index) into `into`, the gold dot's (or me,
-    /// or the first: `ContactList::merge`, `Root::ask_merge_contacts`): `addresses` of theirs go
-    /// after its own.
-    pub fn merge_contacts(into: &Contact, count: usize, addresses: usize) -> Self {
-        let name = into.shown_name();
+    /// Whether to merge contacts (`m` on the index) as `merging` says, into the gold dot's (or me,
+    /// or the first: `ContactList::merge`): the others' addresses go after its own, and what they
+    /// differ in is picked.
+    pub fn merge_contacts(merging: Merging) -> Self {
+        let name = merging.into.shown_name();
+        let count = merging.others.len() + 1;
+        let addresses: usize = (merging.others.iter())
+            .map(|other| other.addresses.len())
+            .sum();
         let theirs = match addresses {
             1 => "Their address goes".to_string(),
             addresses => format!("Their {addresses} addresses go"),
+        };
+        // Where their mail goes is picked, or it's all the same.
+        let picks_mail = (merging.choices.iter()).any(|choice| choice.field == MergeField::Mail);
+        let mail = match picks_mail {
+            true => String::new(),
+            false => format!(", and their mail where {name}'s goes"),
         };
         let others = match count {
             2 => "The other contact goes".to_string(),
             count => format!("The other {} contacts go", count - 1),
         };
-        Words::question(
+        let mut words = Words::question(
             format!("Merge {count} contacts into {name}?"),
-            format!(
-                "{theirs} after {name}'s, and their mail where {name}'s goes. {others}. It \
-                 can't be undone."
-            ),
+            format!("{theirs} after {name}'s{mail}. {others}. It can't be undone."),
             "Merge",
             false,
-        )
+        );
+        words.choices = merging.choices;
+        words
     }
 }
 
@@ -909,6 +992,7 @@ impl Asking {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{ContactId, MergeOption};
 
     #[test]
     fn emptying_the_trash_says_how_many_go() {
@@ -973,7 +1057,7 @@ mod tests {
     #[test]
     fn merging_contacts_names_the_one_they_merge_into() {
         let jana = Contact {
-            id: crate::store::ContactId(1),
+            id: ContactId(1),
             name: "Jana Nováková".into(),
             company: String::new(),
             addresses: vec!["jana@example.sk".into()],
@@ -985,7 +1069,18 @@ mod tests {
             has_picture: false,
             me: false,
         };
-        let two = Words::merge_contacts(&jana, 2, 1);
+        let other = |id, addresses: &[&str]| Contact {
+            id: ContactId(id),
+            addresses: addresses.iter().map(ToString::to_string).collect(),
+            ..jana.clone()
+        };
+        let merging = |others, choices| Merging {
+            into: jana.clone(),
+            others,
+            choices,
+        };
+        let one = other(2, &["jana@work.example"]);
+        let two = Words::merge_contacts(merging(vec![one.clone()], vec![]));
         assert_eq!(two.title, "Merge 2 contacts into Jana Nováková?");
         assert_eq!(
             two.detail,
@@ -993,9 +1088,26 @@ mod tests {
              The other contact goes. It can't be undone."
         );
         assert_eq!(two.yes, "Merge");
-        let three = Words::merge_contacts(&jana, 3, 4).detail;
+        let more = other(3, &["a@example.sk", "b@example.sk", "c@example.sk"]);
+        let three = Words::merge_contacts(merging(vec![one.clone(), more], vec![])).detail;
         assert!(three.starts_with("Their 4 addresses go after"));
         assert!(three.contains("The other 2 contacts go."));
+        // Where their mail goes is picked: it isn't said.
+        let option = |id, says: &str| MergeOption {
+            of: ContactId(id),
+            says: says.into(),
+        };
+        let choice = MergeChoice {
+            field: MergeField::Mail,
+            options: vec![option(1, "Inbox"), option(2, "News")],
+        };
+        let picked = Words::merge_contacts(merging(vec![one], vec![choice]));
+        assert_eq!(
+            picked.detail,
+            "Their address goes after Jana Nováková's. The other contact goes. It can't be \
+             undone."
+        );
+        assert_eq!(picked.choices.len(), 1);
     }
 
     #[test]

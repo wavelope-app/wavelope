@@ -835,47 +835,46 @@ impl Root {
         });
     }
 
-    /// `m` on the contacts' index, contacts `ids` marked: it asks first, over the page; yes merges
-    /// them into the first (`Mail::merge_contacts`), selected on the index after.
+    /// `m` on the contacts' index, contacts `ids` marked: it asks first, over the page, what they
+    /// differ in to pick in the question; yes merges them into the first, or me
+    /// (`Mail::merge_contacts`), selected on the index after.
     fn ask_merge_contacts(
         &mut self,
         ids: &[ContactId],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let store = cx.store();
-        let contact = |id: ContactId| {
-            (store.contact(id)?).ok_or_else(|| anyhow::anyhow!("contact {id} is gone"))
-        };
-        let contacts = (ids.iter().map(|&id| contact(id))).collect::<anyhow::Result<Vec<_>>>();
-        let Some(mut contacts) = contacts.log_err("read the contacts to merge") else {
+        let merging = cx.store().merging(ids);
+        let Some(merging) = merging.log_err("read the contacts to merge") else {
             return;
         };
-        // Me among them, it's me they're merged into, wherever I am (`Store::merge_contacts`):
-        // the question names me.
-        if let Some(at) = contacts.iter().position(|contact| contact.me) {
-            let me = contacts.remove(at);
-            contacts.insert(0, me);
+        let into = merging.into.id;
+        crate::debug_log(format_args!("asked to merge into contact {into}"));
+        for choice in &merging.choices {
+            let from: Vec<String> = (choice.options.iter())
+                .map(|option| option.of.to_string())
+                .collect();
+            crate::debug_log(format_args!(
+                "the {} to pick, of contacts {}",
+                choice.field.code(),
+                from.join(", ")
+            ));
         }
-        let [into, others @ ..] = &contacts[..] else {
-            return;
-        };
-        crate::debug_log(format_args!("asked to merge into contact {}", into.id));
-        let addresses = others.iter().map(|other| other.addresses.len()).sum();
-        let question = Words::merge_contacts(into, contacts.len(), addresses);
-        let what = format!("merging {} contacts", contacts.len());
+        let what = format!("merging {} contacts", merging.others.len() + 1);
+        let question = Words::merge_contacts(merging);
         let ids = ids.to_vec();
         // Beside the bar of those marked, or the one they merge into.
-        let about = vec![About::Marks, About::Contact(into.id)];
-        confirm::ask(
+        let about = vec![About::Marks, About::Contact(into)];
+        confirm::ask_to_pick(
             self,
             question,
             what,
             about,
             window,
             cx,
-            move |this, _, cx| {
-                let result = mail::mail(cx).update(cx, |mail, cx| mail.merge_contacts(&ids, cx));
+            move |this, picks, _, cx| {
+                let result =
+                    mail::mail(cx).update(cx, |mail, cx| mail.merge_contacts(&ids, &picks, cx));
                 if let Some(into) = result.log_err("merge contacts") {
                     this.contacts
                         .update(cx, |contacts, cx| contacts.merged(into, cx));

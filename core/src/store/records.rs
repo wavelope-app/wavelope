@@ -1148,7 +1148,17 @@ impl Store {
             };
             match into {
                 Some(into) if into != contact => {
+                    let changed = self.record_of(into)?.map_or(0, |row| row.changed);
                     self.merge_contacts(&[into, contact])?;
+                    // The merge is the other Mac's, and so is what it kept of theirs (the name
+                    // picked, say): that comes with the record of the one merged into, which
+                    // what's kept here meanwhile mustn't go over as a change of this Mac's.
+                    if changed == 0 {
+                        self.connection.execute(
+                            "UPDATE records SET changed = 0 WHERE contact_id = ?1",
+                            [into],
+                        )?;
+                    }
                 }
                 _ => {
                     let mine = self.me()?.is_some_and(|me| me.id == contact);

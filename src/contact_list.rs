@@ -463,8 +463,8 @@ impl ContactList {
 
     /// `m`: the contacts marked, or a count's from the selected one down (`3m`), to merge into
     /// the one selected (the gold dot) if it's among them, else the first of them, once asked:
-    /// its name, picture and addresses first are the ones kept (`Store::merge_contacts`). One
-    /// alone has nothing to merge with.
+    /// its addresses go first, and what they differ in is its unless another's is picked in the
+    /// question (`Store::merging`). One alone has nothing to merge with.
     fn merge(&mut self, _: &Merge, _: &mut Window, cx: &mut Context<Self>) {
         let mut ids = self.targets(marks::take(cx));
         if let Some(dot) = self.selected()

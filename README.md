@@ -112,7 +112,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - Everyone who has written is a contact, and approved, in the news, blocked and spammer belong to the contact, across all their addresses. An address belongs to one contact.
 - An index lists contacts alphabetically, ignoring case and diacritics, me first in Approved, then names that start with no letter under `#`. Search finds contacts in every drawer.
 - `q`, `s` and `e` move the selected or marked contacts to Approved, New senders or Blocked. Blocking asks first and takes their mail along.
-- `m` merges marked contacts into the selected one if it's marked, else into the first, or into me if I'm among them. That one's name, picture, flags and first addresses stay, what it lacks comes from the others, and all their mail follows. A merge can't be undone.
+- `m` merges marked contacts into the selected one if it's marked, else into the first, or into me if I'm among them. Its addresses come first, what it lacks comes from the others, and all their mail follows. Where they differ in name, picture, company, where their mail goes (Inbox, News, a new sender's, Spam, Blocked) or language, the question has each value to pick from, that one's picked at first. A language picked is for all the addresses. Merged into me, where mail goes and the language aren't asked. A drawn face isn't a picture to pick. A merge can't be undone.
 - A contact's page has their card over all their mail. The card has a switch for where their mail goes, Inbox or News, which doesn't ask. `h` and `l` go to the contacts before and after.
 - The mouse resting on a name, picture, address or recipient shows a small card with the one address that's of.
 - **Editing** (`i`): name, company, addresses, language and picture. Addresses are in an order, dragged or moved with `⌥↑` and `⌥↓`. The first is shown on the index, decides the language rule and, on my card, is the one mail is sent from. An address someone else has is refused: merge instead. An address taken off that has written becomes a contact of its own.
@@ -356,6 +356,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `q`, `s`, `e` | To Approved, New senders, Blocked (asks) |
 | `i`, `n` | Edit the contact, add one |
 | `m` | On the index: merge those marked (asks) |
+| `←` / `→`, `↑` / `↓` | In that question: pick the value before, after; the line above, below (`h`, `l`, `k`, `j` and Tab too) |
 | `h` / `l` | On a contact's page: the previous, next contact |
 | `⌥↑` / `⌥↓` | In the editor: the address up, down a place |
 
@@ -397,7 +398,7 @@ Paths are under `core/src/`.
 | `store/changes.rs` | moves, read state, deleting for good, the queue's changes |
 | `store/drafts.rs`, `store/attaching.rs` | drafts, and their files |
 | `store/cache.rs` | downloaded attachments |
-| `store/contacts.rs`, `store/held.rs` | contacts, messages held out of a thread |
+| `store/contacts.rs`, `store/merge.rs`, `store/held.rs` | contacts, merging them, messages held out of a thread |
 | `store/settings.rs` | signatures, language rules, words, settings |
 | `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
 | `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
@@ -485,7 +486,7 @@ Paths are under `src/`.
 | `contact_card.rs`, `hover_card.rs` | a contact's card, on their page and over any page |
 | `contact_editor.rs` | editing and adding a contact |
 | `avatars.rs`, `feather.rs` | pictures as drawn, soft edges |
-| `confirm.rs`, `confirm/bubble.rs` | questions, and where their bubble goes |
+| `confirm.rs`, `confirm/bubble.rs`, `confirm/choices.rs` | questions, where their bubble goes, and what's picked in one |
 | `picture_crop.rs` | cropping a contact's picture |
 | `settings_page.rs`, `settings_page/account.rs`, `secret_field.rs` | Settings, its Account, and the token's field |
 | `help.rs`, `empty.rs` | the shortcuts panel, empty lists' drawings |

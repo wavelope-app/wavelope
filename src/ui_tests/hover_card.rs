@@ -401,7 +401,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         store.join_thread(EmailId(work), thread).unwrap();
         crate::mail::mail(cx).update(cx, |mail, cx| {
             let ids = [ContactId(id), ContactId(other_id)];
-            mail.merge_contacts(&ids, cx).expect("merge them");
+            mail.merge_contacts(&ids, &[], cx).expect("merge them");
         });
     });
     ui.settle();

@@ -102,7 +102,7 @@ const SECTIONS: &[Section] = &[
             ),
             (
                 &["m"],
-                "In Contacts: merge those marked, into the selected one (it asks first)",
+                "In Contacts: merge those marked, into the selected one (it asks first; ← → ↑ ↓ pick what to keep)",
             ),
             (&["⌥Tab", "⇧⌥Tab"], "Next, previous tab, around"),
             (&["Tab", "⇧Tab"], "Next, previous drawer of the tab's"),

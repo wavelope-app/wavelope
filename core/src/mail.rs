@@ -14,7 +14,8 @@ use crate::LogErr as _;
 use crate::address::Address;
 use crate::store::{
     Contact, ContactEdit, ContactId, ContactStatus, DeletedDraft, Email, EmailId, HeldOut, Mailbox,
-    Moved, Purge, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId, ThreadState,
+    MergePick, Moved, Purge, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId,
+    ThreadState,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -404,15 +405,19 @@ pub fn save_contact(store: &Store, edit: &ContactEdit) -> Result<ContactId> {
     Ok(id)
 }
 
-/// Merges contacts `ids` into the first (`Store::merge_contacts`), once that's been asked. Not an
-/// action to undo: an address taken off again in the editor is a contact of its own. Its id.
-pub fn merge_contacts(store: &Store, ids: &[ContactId]) -> Result<ContactId> {
-    let into = store.merge_contacts(ids)?;
+/// Merges contacts `ids` into the first, keeping what's in `picks` from the contact picked
+/// (`Store::merge_contacts_keeping`), once that's been asked. Not an action to undo: an address
+/// taken off again in the editor is a contact of its own. Its id.
+pub fn merge_contacts(store: &Store, ids: &[ContactId], picks: &[MergePick]) -> Result<ContactId> {
+    let into = store.merge_contacts_keeping(ids, picks)?;
     let merged: Vec<String> = (ids.iter())
         .filter(|&&id| id != into)
         .map(ToString::to_string)
         .collect();
     log::info!("merged contacts {} into {into}", merged.join(", "));
+    for (field, from) in picks {
+        log::info!("kept the {} of contact {from}", field.code());
+    }
     Ok(into)
 }
 

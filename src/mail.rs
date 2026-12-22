@@ -11,7 +11,9 @@ use gpui::{App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global
 use crate::LogErr;
 use crate::debug_log;
 use crate::shake;
-use crate::store::{Contact, ContactEdit, ContactId, ContactStatus, EmailId, StoreContext as _};
+use crate::store::{
+    Contact, ContactEdit, ContactId, ContactStatus, EmailId, MergePick, StoreContext as _,
+};
 use waterway_core::mail as core;
 pub use waterway_core::mail::*;
 
@@ -239,14 +241,15 @@ impl Mail {
         Ok(id)
     }
 
-    /// Merges contacts `ids` into the first, after asking (`confirm.rs`, `core::merge_contacts`).
-    /// Its id.
+    /// Merges contacts `ids` into the first, keeping what's in `picks`, after asking
+    /// (`confirm.rs`, `core::merge_contacts`). Its id.
     pub fn merge_contacts(
         &mut self,
         ids: &[ContactId],
+        picks: &[MergePick],
         cx: &mut Context<Self>,
     ) -> Result<ContactId> {
-        let into = core::merge_contacts(cx.store(), ids)?;
+        let into = core::merge_contacts(cx.store(), ids, picks)?;
         for &id in ids {
             crate::avatars::forget(id, cx);
         }

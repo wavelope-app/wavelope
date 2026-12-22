@@ -129,7 +129,8 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// Beside `about`, drawn at `at`: on its side, or the other if there's no room there.
+    /// Beside `about`, drawn at `at`: on its side, or the other if there's no room there; with
+    /// none on either (a tall one, with a lot to pick, in a small window), in the middle.
     pub fn beside(
         about: About,
         at: Bounds<Pixels>,
@@ -177,6 +178,9 @@ impl Placed {
                 )
             }
         };
+        if y < page_top || y + bubble_height > height - EDGE {
+            return Self::middle(bubble, window);
+        }
         Placed {
             origin: point(px(x), px(y)),
             tail: Some((side, along)),
@@ -341,6 +345,10 @@ mod tests {
         let placed = Placed::beside(About::Sender(EmailId(7)), sender, bubble, window);
         assert_eq!(placed.origin, point(px(200. + GAP), px(126.)));
         assert_eq!(placed.tail, Some((Side::Right, 120. + 26. - 126.)));
+        // Too tall for over it or under it: in the middle, pointing at nothing.
+        let tall = sized(WIDTH, 600.);
+        let placed = Placed::beside(About::Marks, at(540., 500., 200., 36.), tall, window);
+        assert_eq!(placed, Placed::middle(tall, window));
         // A row at the right edge: the bubble stays in the window, its tail as far as it goes.
         let row = at(1100., 300., 170., 60.);
         let placed = Placed::beside(About::Row(EmailId(7)), row, bubble, window);

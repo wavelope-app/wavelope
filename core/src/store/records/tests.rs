@@ -6,7 +6,7 @@ use chrono::{Duration, TimeZone};
 use super::*;
 use crate::address::Address;
 use crate::rich::TextFormat;
-use crate::store::{ContactEdit, Incoming, Mailbox, PictureEdit};
+use crate::store::{ContactEdit, Incoming, Mailbox, MergeField, PictureEdit};
 
 fn at(minutes: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 1, 1, 9, 0, 0).unwrap() + Duration::minutes(minutes)
@@ -498,6 +498,18 @@ fn a_tombstone_from_another_database_merges_the_contact_here() {
     let work = mail_from(&a, "jana@work.example.com", 1);
     a.set_sender_approved(jana, true).unwrap();
     a.set_sender_approved(work, true).unwrap();
+    for (id, address, name) in [
+        (jana, "jana@example.com", "Jana"),
+        (work, "jana@work.example.com", "Jana Nováková"),
+    ] {
+        a.save_contact(&ContactEdit {
+            id: Some(id),
+            name: name.into(),
+            addresses: vec![address.into()],
+            ..Default::default()
+        })
+        .unwrap();
+    }
     write_all(&a, &mut server, at(2));
     let b = Store::open_in_memory().unwrap();
     for (file, id) in &server {
@@ -506,7 +518,9 @@ fn a_tombstone_from_another_database_merges_the_contact_here() {
     mail_from(&b, "jana@work.example.com", 3);
     let b_work = b.contact_of("jana@work.example.com").unwrap().unwrap();
     let work_uid = uid_of(&a, work);
-    a.merge_contacts(&[jana, work]).unwrap();
+    // The name's picked from the one that goes: it's hers on both.
+    a.merge_contacts_keeping(&[jana, work], &[(MergeField::Name, work)])
+        .unwrap();
     let mut changes = Vec::new();
     write_all(&a, &mut changes, at(4));
     // As the sync reads them: tombstones first.
@@ -524,6 +538,7 @@ fn a_tombstone_from_another_database_merges_the_contact_here() {
     }
     let b_jana = b.contact_of("jana@example.com").unwrap().unwrap();
     assert_eq!(b.contact_of("jana@work.example.com").unwrap(), Some(b_jana));
+    assert_eq!(b.contact(b_jana).unwrap().unwrap().name, "Jana Nováková");
     assert!(b.contact(b_work).unwrap().is_none() || b_work == b_jana);
     let tombstone = b.record_row(&work_uid).unwrap().unwrap();
     assert_eq!(tombstone.kind, RecordKind::Tombstone);
