@@ -855,6 +855,9 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // since before that was kept (30) has its days from now.
     "UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE mailbox = 'junk' AND arrived_at IS NULL;",
+    // 34: whether I had a message's remote content load though it may not be from who it says
+    // (`Store::load_remote`).
+    "ALTER TABLE emails ADD COLUMN load_remote INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

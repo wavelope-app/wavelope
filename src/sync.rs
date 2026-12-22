@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 use crate::LogErr as _;
 use crate::address::{self, Address};
-use crate::dmarc::{self, Dmarc};
+use crate::dmarc::{self, Dmarc, Word};
 use crate::format;
 use crate::headers;
 use crate::jmap::{self, Client, call};
@@ -1121,6 +1121,8 @@ impl Engine {
         // Mail from an address of mine: whether it passed DMARC, which decides if it loads
         // anything remote.
         let mut mine = Vec::new();
+        // What may not be from who it says: an approved sender's loads nothing either.
+        let mut doubtful = Vec::new();
         let server = &self.account.server;
         store.in_transaction(|store| {
             let my_addresses = store.my_addresses()?;
@@ -1132,6 +1134,12 @@ impl Engine {
                 {
                     let dmarc = dmarc::verdict(&email.headers, server, &email.from.email);
                     mine.push((*id, dmarc));
+                }
+                if let Imported::Added(id) = &imported
+                    && let Word::Doubtful(why) =
+                        dmarc::theirs(&email.headers, server, &email.from.email)
+                {
+                    doubtful.push((*id, why));
                 }
                 log.push((imported, email.jmap_id.to_string()));
             }
@@ -1168,6 +1176,9 @@ impl Engine {
         }
         for (id, dmarc) in &mine {
             log_dmarc(*id, dmarc);
+        }
+        for (id, why) in &doubtful {
+            log::info!("sync: email {id} may not be from who it says ({why})");
         }
         if !log.is_empty() {
             self.tell(Event::Changed);
@@ -1229,9 +1240,8 @@ impl Engine {
             for (id, dmarc) in &mine {
                 log_dmarc(*id, dmarc);
             }
-            if mine.iter().any(|(_, dmarc)| *dmarc == Dmarc::Pass) {
-                self.tell(Event::Changed);
-            }
+            // What loads in them may be known now (`Store::remote_content`).
+            self.tell(Event::Changed);
         }
     }
 

@@ -50,7 +50,8 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 ### Remote content
 
 - Remote images load only in my outgoing mail and in mail from approved, unblocked senders, never in Spam. Any error blocks them (`Store::remote_content`).
-- Mail that came in from one of my own addresses loads nothing unless Fastmail's own `Authentication-Results` say it passed DMARC for its domain. No other server's word is taken.
+- Anyone can write an approved sender's address on their mail. If Fastmail delivered it and couldn't confirm the domain sent it, a red band over the message says so and nothing remote loads, until Load images, for that message alone. A DMARC pass confirms it. If the domain has no DMARC, so does its own DKIM signature or SPF. Mail brought in from elsewhere, which Fastmail never checked, loads as usual.
+- Mail from one of my own addresses loads nothing without a DMARC pass by Fastmail. No other server's word is taken for either.
 - For anyone else, an image is a chip in the text. A click opens its link in the browser, or a picture that came with the message in its app. An attachment that isn't a picture by its type and its name is never opened from a chip, only from its row.
 - The original's web view follows the same rule. When remote content is blocked, it makes no connection at all.
 - Files opened or saved from a message are marked as downloaded (`com.apple.quarantine`), so macOS checks an app or a script among them, and asks, before it first runs.
@@ -449,7 +450,7 @@ Paths are under `src/`. Each file's own header says more.
 | `sync/backfill.rs` | all of the server's mail brought in |
 | `sync/records.rs`, `sync/cards.rs` | the records and the address book, read and written |
 | `sync/import.rs`, `import.rs` | an mbox imported into the account; read and planned |
-| `headers.rs`, `dmarc.rs` | a message's header section; whether it passed DMARC |
+| `headers.rs`, `dmarc.rs` | a message's header section; whether it's from who it says |
 | `store.rs` | the database: opening it, mail coming in, senders, remote content, search |
 | `store/schema.rs` | the tables and their migrations |
 | `store/model.rs`, `store/mailbox.rs`, `store/rows.rs` | what the app reads and writes, the mailboxes, rows read into structs |

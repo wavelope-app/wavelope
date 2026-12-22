@@ -8,9 +8,11 @@
 //! have the server's name, the first's. A sender's own come under the server's other fields, so
 //! they're never in it, whatever name they give.
 //!
-//! Mail that came in from an address of mine loads remote content only with this
-//! (`Store::remote_content`): anyone can write my address on theirs, but only my domain's servers
-//! can make it pass DMARC. Only Fastmail's word is taken for now (`authserv_of`).
+//! Mail that came in loads remote content only by this (`Store::remote_content`), as anyone can
+//! write an approved sender's address, or mine, on theirs. From an address of mine, only with a
+//! DMARC pass (`verdict`). From an approved sender, unless the server's word is that it may not be
+//! theirs (`theirs`): their domain may have no DMARC, and mail brought in from elsewhere has no
+//! word at all. Only Fastmail's word is taken for now (`authserv_of`).
 
 use crate::headers;
 
@@ -44,18 +46,102 @@ pub fn verdict(section: &str, server: &str, from: &str) -> Dmarc {
     }
 }
 
+/// Whether a message is from who its From says, by the word of the account's server (`theirs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Word {
+    /// It's from their domain.
+    Theirs,
+    /// The server had it come in, and can't say it's from their domain: why, for the log.
+    Doubtful(String),
+    /// Nothing's said: the server's word isn't taken, or the message didn't come in to it, but
+    /// was brought in from elsewhere (an import).
+    Unsaid,
+}
+
+/// Whether a message from `from` with this header section is from their domain, by the word of
+/// the account's server at `server` (`authserv_of`): it passed DMARC; or, the domain having none,
+/// it's signed by the domain (DKIM) or sent from its servers (SPF). A failed DMARC is final.
+pub fn theirs(section: &str, server: &str, from: &str) -> Word {
+    let Some(authserv) = authserv_of(server) else {
+        return Word::Unsaid;
+    };
+    let (id, found) = match found(section, authserv) {
+        Ok(found) => found,
+        // No word of the server's at the top, where it always writes it as mail comes in.
+        Err(why) if came_in(section, authserv) => return Word::Doubtful(why),
+        Err(_) => return Word::Unsaid,
+    };
+    let why = match dmarc(&id, &found, from) {
+        Dmarc::Pass => return Word::Theirs,
+        Dmarc::Not(why) => why,
+    };
+    let domain = domain_of(from).unwrap_or_default();
+    let decided = (found.iter())
+        .any(|found| found.method == "dmarc" && matches!(&*found.result, "pass" | "fail"));
+    let aligned = found.iter().any(|found| {
+        let of = match (&*found.method, &*found.result) {
+            ("dkim", "pass") => found.property("header.d"),
+            ("spf", "pass") => found.property("smtp.mailfrom"),
+            _ => None,
+        };
+        of.is_some_and(|of| within(of, &domain))
+    });
+    match !decided && aligned {
+        true => Word::Theirs,
+        false => Word::Doubtful(why),
+    }
+}
+
+/// Whether `domain` is the one `of` (a domain, or an address at one) is at, or under it: mail from
+/// `news.example.com` signed by `example.com`. Not the other way around: whoever has a name under
+/// a domain doesn't speak for it.
+fn within(of: &str, domain: &str) -> bool {
+    let of = normal(of.rsplit_once('@').map_or(of, |(_, domain)| domain));
+    let under =
+        || (domain.strip_suffix(&of)).is_some_and(|rest| of.contains('.') && rest.ends_with('.'));
+    !of.is_empty() && (of == domain || under())
+}
+
+/// Whether a message with this header section came in to the server `authserv` is of, by the
+/// fields it writes as mail does. (Anyone can write them on theirs: that makes it doubtful, never
+/// more trusted.)
+fn came_in(section: &str, authserv: &str) -> bool {
+    headers::fields(section).any(|(name, value)| {
+        let name = name.trim().to_ascii_lowercase();
+        let by = || {
+            let value = uncommented(value).to_ascii_lowercase();
+            let mut words = value.split_whitespace();
+            words.any(|word| word == "by")
+                && (words.next()).is_some_and(|host| within(authserv, &normal(host)))
+        };
+        matches!(&*name, "x-delivered-to" | "x-me-authentication-results")
+            || (name == "received" && by())
+    })
+}
+
 /// Whether a message from `from` with this header section passed DMARC for its domain, by the
 /// word of the server whose Authentication-Results are under `authserv` (the domain, or a host
 /// in it): its run of them at the top (see above) says `dmarc=pass` for `from`'s domain, and no
 /// other DMARC result in it.
 pub fn check(section: &str, authserv: &str, from: &str) -> Dmarc {
-    let Some(domain) = from.rsplit_once('@').map(|(_, domain)| normal(domain)) else {
-        return Dmarc::Not("no address".into());
-    };
+    match found(section, authserv) {
+        Ok((id, found)) => dmarc(&id, &found, from),
+        Err(why) => Dmarc::Not(why),
+    }
+}
+
+/// `address`'s domain, as it's compared.
+fn domain_of(address: &str) -> Option<String> {
+    (address.rsplit_once('@')).map(|(_, domain)| normal(domain))
+}
+
+/// What the server whose Authentication-Results are under `authserv` found, in its run of them at
+/// the top (see above), and the name it goes by there; or why there's nothing of it.
+fn found(section: &str, authserv: &str) -> Result<(String, Vec<Found>), String> {
     let fields: Vec<(&str, &str)> = headers::fields(section).collect();
     let is_results = |(name, _): &&(&str, &str)| name.trim().eq_ignore_ascii_case(RESULTS);
     let Some(first) = fields.iter().position(|field| is_results(&field)) else {
-        return Dmarc::Not("no Authentication-Results".into());
+        return Err("no Authentication-Results".into());
     };
     // The run, each split into its name and its results.
     let run: Vec<(String, Vec<String>)> = (fields[first..].iter())
@@ -70,30 +156,37 @@ pub fn check(section: &str, authserv: &str, from: &str) -> Dmarc {
     let id = run[0].0.clone();
     let authserv = normal(authserv);
     if id != authserv && !id.ends_with(&format!(".{authserv}")) {
-        return Dmarc::Not(format!(
+        return Err(format!(
             "the topmost Authentication-Results is {id:?}'s, not {authserv}'s"
         ));
     }
-    let results: Vec<(String, String)> = (run.iter())
+    let found = (run.iter())
         .take_while(|(name, _)| *name == id)
         .flat_map(|(_, parts)| parts.iter().filter_map(|part| result(part)))
-        .filter(|(method, ..)| method == "dmarc")
-        .map(|(_, result, from)| (result, from.unwrap_or_default()))
+        .collect();
+    Ok((id, found))
+}
+
+/// Whether what the server `id` found says a message from `from` passed DMARC.
+fn dmarc(id: &str, found: &[Found], from: &str) -> Dmarc {
+    let Some(domain) = domain_of(from) else {
+        return Dmarc::Not("no address".into());
+    };
+    let results: Vec<&Found> = (found.iter())
+        .filter(|found| found.method == "dmarc")
         .collect();
     if results.is_empty() {
         return Dmarc::Not(format!("no DMARC result by {id}"));
     }
-    if let Some((result, _)) = results.iter().find(|(result, _)| result != "pass") {
+    if let Some(Found { result, .. }) = results.iter().find(|found| found.result != "pass") {
         return Dmarc::Not(format!("dmarc={result} by {id}"));
     }
-    match results
-        .iter()
-        .find(|(_, header_from)| *header_from == domain)
-    {
-        Some(_) => Dmarc::Pass,
-        None => Dmarc::Not(format!(
+    let header_from = |found: &Found| normal(found.property("header.from").unwrap_or_default());
+    match results.iter().any(|found| header_from(found) == domain) {
+        true => Dmarc::Pass,
+        false => Dmarc::Not(format!(
             "dmarc=pass by {id} for {}, not {domain}",
-            results[0].1
+            header_from(results[0])
         )),
     }
 }
@@ -173,9 +266,25 @@ fn split_outside_quotes(value: &str, separator: char) -> Vec<String> {
     parts
 }
 
-/// A result (RFC 8601's `resinfo`, its comments out): its method (`dmarc`), its result (`pass`),
-/// both lowercase, and its `header.from`, if it says.
-fn result(part: &str) -> Option<(String, String, Option<String>)> {
+/// A result (RFC 8601's `resinfo`, its comments out).
+struct Found {
+    /// `dmarc`, `dkim`, `spf`, in lowercase.
+    method: String,
+    /// `pass`, `fail`, `none`, in lowercase.
+    result: String,
+    /// What it's of, `ptype.property` (`header.from`, in lowercase) and its value.
+    properties: Vec<(String, String)>,
+}
+
+impl Found {
+    /// The first `name` it says.
+    fn property(&self, name: &str) -> Option<&str> {
+        let mut properties = self.properties.iter();
+        (properties.find(|(key, _)| key == name)).map(|(_, value)| value.as_str())
+    }
+}
+
+fn result(part: &str) -> Option<Found> {
     let (method, rest) = part.split_once('=')?;
     // A method may have a version: `dmarc/1`.
     let method = method.split('/').next()?.trim().to_ascii_lowercase();
@@ -185,8 +294,9 @@ fn result(part: &str) -> Option<(String, String, Option<String>)> {
     if method.is_empty() || method.contains(char::is_whitespace) || result.is_empty() {
         return None;
     }
-    // Its properties, `ptype.property=value`, a value maybe quoted (a reason's).
-    let mut header_from = None;
+    // A value's end is the first space outside its quotes: `"a b"@example.com` is one, the
+    // address it's of at its end. (A sender picks what's in the quotes.)
+    let mut properties = Vec::new();
     let mut rest = &rest[end..];
     while let Some((key, after)) = rest.split_once('=') {
         let key: String = key
@@ -194,30 +304,27 @@ fn result(part: &str) -> Option<(String, String, Option<String>)> {
             .collect::<String>()
             .to_ascii_lowercase();
         let after = after.trim_start();
-        let (value, next) = match after.strip_prefix('"') {
-            Some(quoted) => {
-                let mut escaped = false;
-                let end = quoted
-                    .char_indices()
-                    .find(|&(_, c)| {
-                        let close = c == '"' && !escaped;
-                        escaped = c == '\\' && !escaped;
-                        close
-                    })
-                    .map_or(quoted.len(), |(index, _)| index);
-                (&quoted[..end], quoted.get(end + 1..).unwrap_or_default())
+        let (mut quoted, mut escaped) = (false, false);
+        let end = after.find(|c: char| {
+            let ends = c.is_whitespace() && !quoted;
+            if escaped {
+                escaped = false;
+            } else if c == '\\' && quoted {
+                escaped = true;
+            } else if c == '"' {
+                quoted = !quoted;
             }
-            None => {
-                let end = after.find(char::is_whitespace).unwrap_or(after.len());
-                (&after[..end], &after[end..])
-            }
-        };
-        if key == "header.from" && header_from.is_none() {
-            header_from = Some(normal(value));
-        }
+            ends
+        });
+        let (value, next) = after.split_at(end.unwrap_or(after.len()));
+        properties.push((key, unquoted(value).to_string()));
         rest = next;
     }
-    Some((method, result, header_from))
+    Some(Found {
+        method,
+        result,
+        properties,
+    })
 }
 
 #[cfg(test)]
@@ -331,6 +438,84 @@ mod tests {
             ),
             Dmarc::Pass
         );
+    }
+
+    /// A section as Fastmail writes it, with `results` its word.
+    fn delivered(results: &str) -> String {
+        format!(
+            "X-Delivered-To: me@example.com\r\n\
+             Authentication-Results: phl-mx-02.messagingengine.com; {results}\r\n\
+             Received: from mail.example.org by phl-mx-02.phl.messagingengine.com\r\n\
+             From: <maria@example.sk>\r\n"
+        )
+    }
+
+    #[test]
+    fn an_approved_senders_mail_is_theirs_by_dmarc_or_their_domains_own_dkim_or_spf() {
+        let word = |results: &str, from: &str| {
+            theirs(&delivered(results), "https://api.fastmail.com", from)
+        };
+        let maria = "maria@example.sk";
+        assert_eq!(
+            word("dmarc=pass header.from=example.sk", maria),
+            Word::Theirs
+        );
+        // No DMARC of the domain's, or its record not read: its own signature, or its servers.
+        for results in [
+            "dkim=pass header.d=example.sk; dmarc=none header.from=example.sk",
+            "dkim=fail header.d=example.sk; dkim=pass header.d=Example.SK.",
+            "spf=pass smtp.mailfrom=bounces@example.sk; dmarc=none",
+            "spf=pass smtp.mailfrom=example.sk; dmarc=temperror",
+        ] {
+            assert_eq!(word(results, maria), Word::Theirs, "{results}");
+        }
+        // Signed by the domain over theirs, but not by a name under it.
+        let news = "maria@news.example.sk";
+        assert_eq!(word("dkim=pass header.d=example.sk", news), Word::Theirs);
+        for results in [
+            "dkim=pass header.d=evil.example.sk",
+            "dkim=pass header.d=sk",
+            "dkim=pass header.d=notexample.sk",
+            "dkim=pass header.d=example.org; spf=pass smtp.mailfrom=x@example.org; dmarc=none",
+            "dkim=none; spf=softfail smtp.mailfrom=maria@example.sk; dmarc=none",
+            "dkim=pass; spf=pass",
+            // Failed, or passed for another: final, whatever else passed.
+            "dkim=pass header.d=example.sk; dmarc=fail header.from=example.sk",
+            "dkim=pass header.d=example.sk; dmarc=pass header.from=example.org",
+            // What a sender writes in quotes isn't the domain it's from.
+            r#"spf=pass smtp.mailfrom="x@example.sk"@example.org; dmarc=none"#,
+            r#"spf=pass smtp.mailfrom="x smtp.mailfrom=y@example.sk"@example.org"#,
+            r#"spf=pass smtp.mailfrom="\"; dkim=pass header.d=example.sk"@example.org"#,
+        ] {
+            assert!(
+                matches!(word(results, maria), Word::Doubtful(_)),
+                "{results}"
+            );
+        }
+    }
+
+    #[test]
+    fn mail_that_didnt_come_in_to_the_server_has_no_word_of_its() {
+        let fastmail = "https://api.fastmail.com";
+        let word = |section: &str| theirs(section, fastmail, "maria@example.sk");
+        // Brought in from elsewhere, with another server's word, or none.
+        let elsewhere = "Received: from a by mx.example.org\r\n\
+                         Authentication-Results: mx.example.org; dmarc=fail\r\n";
+        assert_eq!(word(elsewhere), Word::Unsaid);
+        assert_eq!(word(""), Word::Unsaid);
+        // It came in, but its word isn't at the top: doubtful, whatever another says.
+        for trace in [
+            "X-Delivered-To: me@example.com\r\n",
+            "Received: from a (b [192.0.2.1]) by phl-mx-02.phl.messagingengine.com (Postfix)\r\n",
+        ] {
+            let word = word(&format!("{trace}{elsewhere}"));
+            assert!(matches!(word, Word::Doubtful(_)), "{trace}");
+        }
+        // Another server's account: its word isn't taken.
+        let section = delivered("dmarc=fail header.from=example.sk");
+        assert!(matches!(word(&section), Word::Doubtful(_)));
+        let other = theirs(&section, "https://mail.example.com", "maria@example.sk");
+        assert_eq!(other, Word::Unsaid);
     }
 
     #[test]

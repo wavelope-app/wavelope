@@ -5066,9 +5066,9 @@ fn a_version_24_database_asks_the_server_for_its_mails_headers() {
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
     let remote = |id: i64| store.remote_content(&store.email(EmailId(id)).unwrap().unwrap());
-    // Mine: nothing loads till its headers are here. Jana's loads as it did.
+    // Nothing loads till their headers are here, mine or Jana's: either may be forged.
     assert_eq!(remote(2), RemoteContent::Blocked);
-    assert_eq!(remote(1), RemoteContent::Allowed);
+    assert_eq!(remote(1), RemoteContent::Blocked);
     // Asked for, mine first.
     assert_eq!(
         store.without_headers(10).unwrap(),
@@ -5085,4 +5085,7 @@ fn a_version_24_database_asks_the_server_for_its_mails_headers() {
         )
         .unwrap();
     assert_eq!(remote(2), RemoteContent::Allowed);
+    // Jana's was brought in from elsewhere: Fastmail has no word on it, and it loads.
+    store.set_headers(EmailId(1), "Subject: Hi\r\n").unwrap();
+    assert_eq!(remote(1), RemoteContent::Allowed);
 }

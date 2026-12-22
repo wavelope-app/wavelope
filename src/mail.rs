@@ -238,6 +238,11 @@ pub fn draft_changed(cx: &mut App) {
     }
 }
 
+/// Tells every window that what's shown of a message changed, with nothing for ⌘Z to undo.
+pub fn message_changed(cx: &mut App) {
+    mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Changed));
+}
+
 /// Tells every window that the sync changed messages (`sync.rs`).
 pub fn changed_on_server(cx: &mut App) {
     if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {

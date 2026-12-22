@@ -13,7 +13,7 @@ use chrono::Utc;
 use gpui::Global;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::dmarc::{self, Dmarc};
+use crate::dmarc::{self, Dmarc, Word};
 use crate::query::{self, Query};
 use crate::rich;
 
@@ -46,6 +46,18 @@ pub use sync::{
 pub use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
+
+/// How far a message's sender is trusted (`Store::trust`): what `Store::remote_content` and
+/// `Store::doubt` go by.
+enum Trust {
+    /// Mine, or an approved sender's.
+    Allowed,
+    /// Neither, or it can't be known.
+    Blocked,
+    /// It says it's an approved sender's, or mine, and may not be; `load`: I had its remote
+    /// content load.
+    Doubtful { load: bool },
+}
 
 /// How long the Trash and Spam keep a thread before it's deleted for good: from when it went to
 /// the Trash (`Store::destroy_trash`), or last came to Spam or had a message come in there
@@ -901,20 +913,45 @@ impl Store {
     /// Whether `email`'s remote content may load: only for my own mail, or a sender who's
     /// approved and not blocked, out of Spam. Anything else blocks it: a new sender, no sender at
     /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
-    /// a lie), an error reading it. Mail that came in from an address of mine only when the
-    /// account's server said, at the top of its header section, that it passed DMARC for its
-    /// domain (`dmarc::verdict`): anyone can write my address on theirs.
+    /// a lie), an error reading it. Anyone can write their address, or mine, on theirs: mail that
+    /// may not be from who it says (`doubt`) loads nothing until I say so (`load_remote`).
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
+        match self.trust(email) {
+            Trust::Allowed | Trust::Doubtful { load: true } => RemoteContent::Allowed,
+            Trust::Blocked | Trust::Doubtful { load: false } => RemoteContent::Blocked,
+        }
+    }
+
+    /// Whether `email`, from an approved sender's address or mine, may not be from them, by the
+    /// server's word (`dmarc::theirs`); and whether its remote content loads all the same.
+    pub fn doubt(&self, email: &Email) -> Option<RemoteContent> {
+        match self.trust(email) {
+            Trust::Doubtful { load: true } => Some(RemoteContent::Allowed),
+            Trust::Doubtful { load: false } => Some(RemoteContent::Blocked),
+            Trust::Allowed | Trust::Blocked => None,
+        }
+    }
+
+    /// Lets message `id`'s remote content load though it may not be from who it says (`doubt`):
+    /// Load images, in the band over it. Its sender blocked, or it in Spam, it still doesn't.
+    pub fn load_remote(&self, id: EmailId) -> Result<()> {
+        self.connection
+            .execute("UPDATE emails SET load_remote = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    fn trust(&self, email: &Email) -> Trust {
         // Read role, filing, trust, the headers and the server in one snapshot, even with a
         // concurrent sync.
         let read = self
             .connection
             .prepare_cached(
-                "SELECT e.role IN ('sent', 'draft'),
+                "SELECT e.role IN ('sent', 'draft') AS mine,
                     coalesce(e.role = 'received' AND t.mailbox IS NOT 'junk'
-                             AND c.approved AND NOT c.blocked, 0),
-                    coalesce(c.me, 0), e.headers,
-                    (SELECT value FROM sync_state WHERE key = 'server')
+                             AND c.approved AND NOT c.blocked, 0) AS trusted,
+                    coalesce(c.me, 0) AS me, e.headers, e.jmap_id IS NOT NULL AS on_server,
+                    e.load_remote,
+                    (SELECT value FROM sync_state WHERE key = 'server') AS server
              FROM emails e JOIN threads t ON t.id = e.thread_id
              LEFT JOIN contact_addresses a ON a.id = e.from_address_id
              LEFT JOIN contacts c ON c.id = a.contact_id
@@ -922,30 +959,40 @@ impl Store {
             )
             .and_then(|mut statement| {
                 statement.query_row(params![email.id, email.from.email], |row| {
-                    Ok((
-                        row.get::<_, bool>(0)?,
-                        row.get::<_, bool>(1)?,
-                        row.get::<_, bool>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                    ))
+                    if row.get("mine")? {
+                        return Ok(Trust::Allowed);
+                    }
+                    if !row.get::<_, bool>("trusted")? {
+                        return Ok(Trust::Blocked);
+                    }
+                    let me: bool = row.get("me")?;
+                    let headers: Option<String> = row.get("headers")?;
+                    let server: Option<String> = row.get("server")?;
+                    let synced = server.is_some();
+                    let (Some(headers), Some(server)) = (headers, server) else {
+                        // No server's word on it. Or its headers aren't here yet, brought in by
+                        // an older Waterway: nothing loads till they are.
+                        let waits = me || (synced && row.get("on_server")?);
+                        return Ok(if waits {
+                            Trust::Blocked
+                        } else {
+                            Trust::Allowed
+                        });
+                    };
+                    let from = &email.from.email;
+                    if let Word::Doubtful(_) = dmarc::theirs(&headers, &server, from) {
+                        let load = row.get("load_remote")?;
+                        return Ok(Trust::Doubtful { load });
+                    }
+                    let passed = || dmarc::verdict(&headers, &server, from) == Dmarc::Pass;
+                    Ok(if !me || passed() {
+                        Trust::Allowed
+                    } else {
+                        Trust::Blocked
+                    })
                 })
             });
-        let allowed = match read {
-            Ok((true, ..)) => true,
-            Ok((false, trusted, me, headers, server)) => {
-                trusted
-                    && (!me
-                        || headers.zip(server).is_some_and(|(headers, server)| {
-                            dmarc::verdict(&headers, &server, &email.from.email) == Dmarc::Pass
-                        }))
-            }
-            Err(_) => false,
-        };
-        match allowed {
-            true => RemoteContent::Allowed,
-            false => RemoteContent::Blocked,
-        }
+        read.unwrap_or(Trust::Blocked)
     }
 
     /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in Sort through

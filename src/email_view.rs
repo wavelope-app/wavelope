@@ -79,7 +79,9 @@ use crate::memo::{self, Memo};
 use crate::original;
 use crate::quote_button;
 use crate::shake;
-use crate::store::{Attachment, Email, EmailId, Mailbox, Sender, Store, ThreadId, Unsent};
+use crate::store::{
+    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId, Unsent,
+};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
@@ -234,6 +236,8 @@ struct Message {
     /// Its attachments known to be downloaded (`is_downloaded`): not looked for again each
     /// frame.
     downloaded: RefCell<HashSet<i64>>,
+    /// It may not be from who it says (`Store::doubt`), and whether its images load all the same.
+    doubt: Option<RemoteContent>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -241,6 +245,7 @@ struct Message {
 impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
         let sender = sender_of(cx.global::<Store>(), &email);
+        let doubt = cx.global::<Store>().doubt(&email);
         let memo = read_memo(&email, None, cx);
         log_unsent(&email, None);
         let mut texts = Texts::new(cx);
@@ -256,6 +261,7 @@ impl Message {
             notice: None,
             saved: HashSet::new(),
             downloaded: RefCell::default(),
+            doubt,
             sheet_bounds: Rc::default(),
         }
     }
@@ -264,6 +270,7 @@ impl Message {
     /// hasn't changed).
     fn update(&mut self, email: Email, cx: &mut App) {
         self.sender = sender_of(cx.global::<Store>(), &email);
+        self.doubt = cx.global::<Store>().doubt(&email);
         // A contact's name edited, say.
         self.memo = read_memo(&email, self.memo.as_ref(), cx);
         // Sent meanwhile, or refused.
@@ -1149,6 +1156,7 @@ impl EmailView {
                     .when(!first, |this| this.pt(px(GAP)))
                     .children(heading)
                     .children(band)
+                    .children(self.render_doubt(index, theme, cx))
                     .child(sheet),
             )
             .into_any_element()

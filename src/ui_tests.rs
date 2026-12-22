@@ -34,6 +34,7 @@ mod empty;
 mod empty_spam;
 mod find;
 mod first_launch;
+mod forged;
 mod forward;
 mod history;
 mod hover_card;
@@ -103,6 +104,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("empty-spam", empty_spam::run),
+    ("forged", forged::run),
     ("thread", thread::run),
     ("find", find::run),
     ("history", history::run),

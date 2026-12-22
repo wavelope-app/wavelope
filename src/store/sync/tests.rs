@@ -1295,6 +1295,90 @@ fn mail_from_my_address_loads_remote_content_only_when_fastmail_said_it_passed_d
 }
 
 #[test]
+fn an_approved_senders_mail_loads_unless_fastmail_doubts_its_theirs_or_i_say_so() {
+    let (store, map) = store();
+    store
+        .set_sync_account(&SyncAccount::new(
+            "https://api.fastmail.com",
+            "me@example.com",
+        ))
+        .unwrap();
+    let maria = "maria@example.org";
+    let theirs = |id: &str, headers: String| {
+        let email = ServerEmail {
+            headers,
+            ..server(id, id, &["I"], maria, 0)
+        };
+        import(&store, &map, &email)
+    };
+    let passed = theirs("M1", fastmail_said("pass", "example.org"));
+    store
+        .connection
+        .execute(
+            "UPDATE contacts SET approved = 1 WHERE id = ?1",
+            [store.sender(maria).unwrap().unwrap().contact_id],
+        )
+        .unwrap();
+    let email = |id: EmailId| store.email(id).unwrap().unwrap();
+    let remote = |id: EmailId| store.remote_content(&email(id));
+    let doubt = |id: EmailId| store.doubt(&email(id));
+    assert_eq!(
+        (remote(passed), doubt(passed)),
+        (RemoteContent::Allowed, None)
+    );
+    // Their domain has no DMARC, but signed it.
+    let signed = theirs("M2", fastmail_said("none", "example.org"));
+    assert_eq!(
+        (remote(signed), doubt(signed)),
+        (RemoteContent::Allowed, None)
+    );
+    // Brought in from elsewhere: Fastmail never saw it come in.
+    let imported = theirs(
+        "M3",
+        "Authentication-Results: mx.example.com; dmarc=fail\r\n".into(),
+    );
+    assert_eq!(
+        (remote(imported), doubt(imported)),
+        (RemoteContent::Allowed, None)
+    );
+    // Failed: nothing loads, till I say so, of this one alone.
+    let forged = theirs("M4", fastmail_said("fail", "example.org"));
+    let again = theirs("M5", fastmail_said("fail", "example.org"));
+    assert_eq!(doubt(forged), Some(RemoteContent::Blocked));
+    assert_eq!(remote(forged), RemoteContent::Blocked);
+    store.load_remote(forged).unwrap();
+    assert_eq!(doubt(forged), Some(RemoteContent::Allowed));
+    assert_eq!(remote(forged), RemoteContent::Allowed);
+    assert_eq!(remote(again), RemoteContent::Blocked);
+    // Not in Spam, nor once they're blocked, whatever I said.
+    let thread = store.thread_of(forged).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Junk))
+        .unwrap();
+    assert_eq!(
+        (remote(forged), doubt(forged)),
+        (RemoteContent::Blocked, None)
+    );
+    // Its headers not here yet: nothing loads, and nothing's said.
+    store
+        .connection
+        .execute("UPDATE emails SET headers = NULL WHERE id = ?1", [passed])
+        .unwrap();
+    assert_eq!(
+        (remote(passed), doubt(passed)),
+        (RemoteContent::Blocked, None)
+    );
+    // Another server's word isn't taken: as before, approving them is enough.
+    store
+        .set_sync_value("server", "https://mail.example.com")
+        .unwrap();
+    assert_eq!(
+        (remote(again), doubt(again)),
+        (RemoteContent::Allowed, None)
+    );
+}
+
+#[test]
 fn older_mail_and_mine_dont_follow_a_message_deleted_alone_to_the_trash() {
     // The newest first, as the backfill brings them in, and the oldest first.
     for newest_first in [true, false] {
