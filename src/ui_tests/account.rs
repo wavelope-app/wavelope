@@ -83,6 +83,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("taken, pasted without the space and line break", taken)?;
     let asked = ui.log_since("asked about replacing the mail with me@example.com's");
     ui.check("asks before the sample mail goes", asked)?;
+    ui.wait(ms(300));
+    let pointed = ui.log_since("question points at the connect button");
+    ui.check("in a bubble beside Connect", pointed)?;
     ui.shot("asked");
     ui.key_logs(
         "escape",

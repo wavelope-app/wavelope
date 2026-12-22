@@ -180,6 +180,7 @@ pub fn me(what: &'static str, cx: &App) -> Who {
         contact: None,
         picture: crate::avatars::me(cx).and_then(|me| crate::avatars::of(me, cx)),
         found: None,
+        email: None,
     }
 }
 

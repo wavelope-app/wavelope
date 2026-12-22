@@ -410,6 +410,20 @@ pub fn key_button(
         .child(button_key(key, kind, false, theme))
 }
 
+/// A small button with its label, then its key: a question's answers.
+pub fn small_key_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    key: &'static str,
+    kind: ButtonKind,
+    theme: &Theme,
+) -> Stateful<Div> {
+    pill_button(id, kind, true, theme)
+        .pr(px(6.))
+        .child(label.into())
+        .child(button_key(key, kind, true, theme))
+}
+
 /// A small button with no key of its own, as wide as its label: Settings' "Copy the rule".
 pub fn text_button(
     id: impl Into<ElementId>,

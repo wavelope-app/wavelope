@@ -181,6 +181,8 @@ pub struct Theme {
     pub destructive_hover: Hsla,
     pub destructive_pressed: Hsla,
     pub destructive_text: Hsla,
+    /// The page around what a question's about, dimmed (`confirm/bubble.rs`).
+    pub question_dim: Hsla,
     /// The open tab's pill, and its name on it: a sheet of paper lying on the page, its shadow a
     /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
@@ -406,6 +408,7 @@ impl Theme {
             toolbar_placeholder: oklch(0.700, 0.009, 78.).into(),
             toolbar_field: oklch(0.945, 0.012, 88.).into(),
             toolbar_hover: oklch(0.945, 0.012, 88.).into(),
+            question_dim: oklch(0.200, 0.020, 80.).hsla().alpha(0.14),
             button: oklch(0.996, 0.002, 88.).into(),
             button_hover: oklch(1., 0., 0.).into(),
             button_pressed: oklch(0.925, 0.014, 88.).into(),
@@ -530,6 +533,7 @@ impl Theme {
             toolbar_placeholder: oklch(0.530, 0.009, 75.).into(),
             toolbar_field: oklch(0.265, 0.006, 70.).into(),
             toolbar_hover: oklch(0.265, 0.006, 70.).into(),
+            question_dim: oklch(0., 0., 0.).hsla().alpha(0.32),
             button: oklch(0.290, 0.008, 70.).into(),
             button_hover: oklch(0.315, 0.008, 70.).into(),
             button_pressed: oklch(0.300, 0.007, 70.).into(),
@@ -706,6 +710,15 @@ pub fn pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
 
 /// How much of the open pill's shadow a drawer that isn't open has.
 const GHOST_SHADOW: f32 = 0.4;
+
+/// A question's bubble, beside what it's about: a hairline at its edge, and a soft shadow
+/// under it, as if it floated a little above the page.
+pub fn bubble_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    shadow(
+        theme,
+        &[(2.2, 0., 0., 0.5), (1.1, 6., 5., 0.), (0.9, 16., 12., 0.)],
+    )
+}
 
 /// A drawer that isn't open (`Theme::drawer_field`): the open pill's shadow, faint.
 pub fn ghost_pill_shadow(theme: &Theme) -> Vec<BoxShadow> {

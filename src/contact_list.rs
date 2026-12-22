@@ -30,6 +30,7 @@ use gpui::{
 };
 
 use crate::LogErr;
+use crate::confirm::{self, About};
 use crate::contacts;
 use crate::debug_log as log;
 use crate::empty;
@@ -880,6 +881,8 @@ impl ContactList {
                 this.set_selected(id);
                 cx.emit(ContactListEvent::Open(id));
             }))
+            // Where it is, for a question about them (`m`, `e`).
+            .child(confirm::mark(About::Contact(id)))
             .when(selected, |this| {
                 // Where the selected one is, for the tests to click.
                 this.child(

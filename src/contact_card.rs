@@ -18,6 +18,7 @@ use gpui::{
 };
 
 use crate::LogErr;
+use crate::confirm::{self, About};
 use crate::keys::{ApproveSender, Block, EditContact};
 use crate::languages;
 use crate::layout;
@@ -590,9 +591,11 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .pb(px(BELOW))
         .child(
             sheet
+                .relative()
                 .shadow(theme::card_shadow(theme))
                 .child(controls)
-                .children(signatures),
+                .children(signatures)
+                .child(confirm::mark(About::Contact(contact.id))),
         )
         .into_any_element()
 }

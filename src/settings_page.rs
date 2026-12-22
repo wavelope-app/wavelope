@@ -484,6 +484,9 @@ impl SettingsPage {
             ui::key_button("connect", "Connect", "↩", ButtonKind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect(cx)))
                 .child(logged("connect button"))
+                .child(crate::confirm::mark(crate::confirm::About::Button(
+                    "connect",
+                )))
         });
         div()
             .flex()

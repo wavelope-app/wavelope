@@ -1,5 +1,6 @@
 //! Spam's "Permanently delete all spam", under its mail, clicked: with everything in Spam come
-//! there in the last 30 seconds (the sample, just made), it shakes its head and asks nothing.
+//! there in the last 30 seconds (the sample, just made), it asks nothing: a bubble over it says
+//! why, OK alone.
 //! A minute on, a message comes in to Spam as the sync brings one in; the button asks first
 //! (Escape, then Return), and deletes the rest for good, the new one staying, and the thread the
 //! lookalike's invoice was held out of too.
@@ -15,7 +16,7 @@ pub fn run(ui: &mut Ui) -> Checked {
                    where t.mailbox = 'junk'";
 
     ui.step(
-        "Permanently delete all spam is under Spam's mail; with all of it come there in the last 30 seconds, it shakes its head",
+        "Permanently delete all spam is under Spam's mail; with all of it come there in the last 30 seconds, a bubble over it says why nothing goes",
     );
     ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
     let loaded = ui.log_has("loaded 4 emails in junk");
@@ -45,10 +46,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("nothing to delete yet", nothing)?;
     let asked = ui.log_since("asked about emptying spam");
     ui.check("it doesn't ask", !asked)?;
-    ui.wait(ms(100));
-    let shook = ui.log_since("shook the delete all button");
-    ui.check("the button shakes its head", shook)?;
-    ui.wait(ms(500));
+    ui.wait(ms(400));
+    let pointed = ui.log_since("question points at the empty-spam button");
+    ui.check("it says why, beside the button", pointed)?;
+    let bubble = ui.at("question");
+    ui.check(
+        &format!("in a bubble over the button, {bubble:?}, the button at {position:?}"),
+        bubble.is_some_and(|(x, y)| y < position.1 - 40 && (x - position.0).abs() < 10),
+    )?;
+    ui.shot("nothing-to-delete-yet");
+    ui.key_logs("escape", "Escape: OK", "closed nothing to delete yet")?;
     let count = ui.sql(in_spam);
     ui.equals("all four still there", count.as_str(), "4")?;
 
@@ -72,6 +79,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let asked = ui.log_since("asked about emptying spam");
     ui.check("it asks first", asked)?;
     ui.wait(ms(400));
+    let pointed = ui.log_since("question points at the empty-spam button");
+    ui.check("in a bubble beside the button", pointed)?;
     ui.shot("empty-spam-question");
     ui.key_logs("escape", "Escape: no", "cancelled emptying spam")?;
     let count = ui.sql(in_spam);

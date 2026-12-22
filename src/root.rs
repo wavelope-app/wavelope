@@ -36,7 +36,7 @@ use crate::wheel::Wheel;
 
 use crate::account::{self, Connecting};
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
-use crate::confirm::{self, Asking, Asks, Words};
+use crate::confirm::{self, About, Asking, Asks, Words};
 use crate::contact_editor::{ContactEditor, ContactEditorEvent};
 use crate::contact_list::{ContactList, ContactListEvent};
 use crate::contacts;
@@ -962,7 +962,8 @@ impl Root {
         };
         let question = Words::replace_mail(&connecting.account, connecting.previous.as_ref(), here);
         let what = format!("replacing the mail with {}'s", connecting.account.username);
-        confirm::ask(self, question, what, window, cx, move |_, _, cx| {
+        let about = vec![About::Button("connect")];
+        confirm::ask(self, question, what, about, window, cx, move |_, _, cx| {
             let connected = account::connect(connecting.clone(), cx);
             // Failing, the page is still this one (the window starts over once it's done).
             cx.spawn(async move |this, cx| {
@@ -1033,7 +1034,8 @@ impl Root {
         }
         let question = Words::empty_trash(count);
         let what = "emptying the trash".to_string();
-        confirm::ask(self, question, what, window, cx, |_, _, cx| {
+        let about = vec![About::Button("empty-trash")];
+        confirm::ask(self, question, what, about, window, cx, |_, _, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
             result.log_err("empty the trash");
         });
@@ -1042,8 +1044,8 @@ impl Root {
     /// Spam's "Permanently delete all spam": it asks first, over the page, saying how many
     /// messages go and how many stay, come there in the last `SPAM_GRACE_SECONDS` (as of the
     /// click: what comes while it asks stays too); yes deletes the rest for good
-    /// (`Store::destroy_spam`). With nothing there from before then, it doesn't ask: the button
-    /// shakes its head.
+    /// (`Store::destroy_spam`). With nothing there from before then, it doesn't ask: it says
+    /// why nothing goes, beside the button.
     fn ask_empty_spam(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let before = chrono::Utc::now() - chrono::Duration::seconds(SPAM_GRACE_SECONDS);
         let count = cx.global::<Store>().spam_to_destroy(before);
@@ -1060,12 +1062,14 @@ impl Root {
                  seconds",
                 count.kept
             );
-            self.list.update(cx, |list, cx| list.shake_delete_all(cx));
+            let words = Words::nothing_to_delete_yet(count.kept);
+            confirm::tell(self, words, vec![About::Button("empty-spam")], window, cx);
             return;
         }
         let question = Words::empty_spam(count);
         let what = "emptying spam".to_string();
-        confirm::ask(self, question, what, window, cx, move |_, _, cx| {
+        let about = vec![About::Button("empty-spam")];
+        confirm::ask(self, question, what, about, window, cx, move |_, _, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_spam(before, cx));
             result.log_err("empty spam");
         });
@@ -1101,13 +1105,23 @@ impl Root {
         let question = Words::merge_contacts(into, contacts.len(), addresses);
         let what = format!("merging {} contacts", contacts.len());
         let ids = ids.to_vec();
-        confirm::ask(self, question, what, window, cx, move |this, _, cx| {
-            let result = mail::mail(cx).update(cx, |mail, cx| mail.merge_contacts(&ids, cx));
-            if let Some(into) = result.log_err("merge contacts") {
-                this.contacts
-                    .update(cx, |contacts, cx| contacts.merged(into, cx));
-            }
-        });
+        // Beside the bar of those marked, or the one they merge into.
+        let about = vec![About::Marks, About::Contact(into.id)];
+        confirm::ask(
+            self,
+            question,
+            what,
+            about,
+            window,
+            cx,
+            move |this, _, cx| {
+                let result = mail::mail(cx).update(cx, |mail, cx| mail.merge_contacts(&ids, cx));
+                if let Some(into) = result.log_err("merge contacts") {
+                    this.contacts
+                        .update(cx, |contacts, cx| contacts.merged(into, cx));
+                }
+            },
+        );
     }
 
     /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
@@ -2597,6 +2611,7 @@ impl Root {
                 .justify_center()
                 .child(
                     div()
+                        .relative()
                         .flex()
                         .items_center()
                         .gap(px(8.))
@@ -2605,6 +2620,7 @@ impl Root {
                         .rounded_full()
                         .bg(theme.surface)
                         .shadow(theme::card_shadow(theme))
+                        .child(confirm::mark(About::Marks))
                         .text_size(ui_px(13.))
                         .line_height(ui_px(20.))
                         .child(ui::selection_dot(theme))

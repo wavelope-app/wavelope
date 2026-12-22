@@ -67,6 +67,7 @@ use crate::LogErr;
 use crate::address::{self, Address};
 use crate::attachments;
 use crate::compose::{self, ComposeEvent, ComposeKind, ComposeView, Place};
+use crate::confirm::{self, About};
 use crate::debug_log;
 use crate::flight::Landing;
 use crate::fold::{self, Corner, Folding};
@@ -1845,6 +1846,7 @@ impl EmailView {
             }),
             picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
             found: self.found_in(index),
+            email: Some(email.id),
         }
     }
 
@@ -3106,6 +3108,7 @@ fn render_delete_thread(id: EmailId, theme: &Theme) -> AnyElement {
         .child(
             ui::danger_button("delete-thread", "Permanently delete this thread", theme)
                 .on_click(|_, window, cx| window.dispatch_action(DeleteThread.boxed_clone(), cx))
+                .child(confirm::mark(About::Button("delete-thread")))
                 // Where it is, for the e2e test to click.
                 .child(
                     canvas(
