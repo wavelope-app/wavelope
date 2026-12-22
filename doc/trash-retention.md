@@ -11,15 +11,15 @@ Findings, 2026-12-22. The operator asked whether Waterway could let Fastmail emp
 
 ## What Waterway does now
 
-- `Mail::purge_trash` (`src/mail.rs:482`) runs as the app starts and then every hour (`PURGE_EVERY`). It calls `Store::destroy_trash(Purge::Before(now − TRASH_DAYS))` (`src/store/changes.rs:247`), and `TRASH_DAYS` is 30 (`src/store.rs:52`).
-- **It goes by thread.** A thread is deleted when it has been in the Trash 30 days, counting from `threads.trashed_at` (`Store::doomed`, `src/store/changes.rs:217`).
+- `Mail::purge_trash` (`src/mail.rs`) runs as the app starts and then every hour (`PURGE_EVERY`). It calls `Store::destroy_trash(Purge::Before(now − TRASH_DAYS))` (`src/store/changes.rs`), and `TRASH_DAYS` is 30 (`src/store.rs`).
+- **It goes by thread.** A thread is deleted when it has been in the Trash 30 days, counting from `threads.trashed_at` (`Store::doomed`, `src/store/changes.rs`).
 - **The date is the same on every Mac.** It travels in the Trash's dates record (`store/records.rs`, [remote-sync.md](remote-sync.md)), so every Mac counts the 30 days from the same day.
 - **Undo keeps the date.** Undoing a move out of the Trash keeps the original `trashed_at`.
 - **The server destroys the mail too.** Each message deleted queues `Change::Destroy`.
 - **It takes mine not yet sent.** Such mail (waiting, or refused) is in the Trash only here and goes with the rest.
-- **The Trash's heading has a fixed note:** "Messages in the Trash are deleted for good after 30 days." (`MailList::render_title`, `src/mail_list.rs:1258`).
-- **Spam is emptied only by hand,** with "Permanently delete all spam" (`Store::destroy_spam`, `src/store/changes.rs:289`), and its heading has no note.
-- **What the server destroys goes here too.** It arrives as `Email/changes` `destroyed` (`Engine::pull`, `src/sync.rs:1289`) and is deleted by `Store::server_destroyed` (`src/store/sync.rs:975`), attachments downloaded with it. Fastmail's own purge already reaches Waterway this way, with nothing more to build.
+- **The Trash's heading has a fixed note:** "Messages in the Trash are deleted for good after 30 days." (`MailList::render_title`, `src/mail_list.rs`).
+- **Spam is emptied only by hand,** with "Permanently delete all spam" (`Store::destroy_spam`, `src/store/changes.rs`), and its heading has no note.
+- **What the server destroys goes here too.** It arrives as `Email/changes` `destroyed` (`Engine::pull`, `src/sync.rs`) and is deleted by `Store::server_destroyed` (`src/store/sync.rs`), attachments downloaded with it. Fastmail's own purge already reaches Waterway this way, with nothing more to build.
 
 ## What Fastmail does
 
@@ -93,8 +93,8 @@ Settings gets "Fastmail empties the Trash after [31] days" (and Spam's), typed i
 
 Should `autoPurge` and `purgeOlderThanDays` ever come back to an API token, the operator's choice (2026-12-22) is that Waterway follows Fastmail, a purge turned off there included:
 
-- **Read them in `Engine::refresh_mailboxes`** (`src/sync.rs:880`), which already runs again whenever `Mailbox/changes` says something changed. Ask for `properties: null`, or name them only when the session has the capability that carries them. An unknown property name is `invalidArguments` ([RFC 8620 §5.1](https://www.rfc-editor.org/rfc/rfc8620#section-5.1)), which would break the request on Stalwart and other servers.
-- **Add them to `jmap::Mailbox`** (`src/jmap.rs:761`), both `#[serde(default)]`.
-- **Keep them on `mailboxes`,** in a new migration, written by `Store::set_server_mailboxes` (`src/store/sync.rs:436`): unknown (the server doesn't say), off, or N days.
+- **Read them in `Engine::refresh_mailboxes`** (`src/sync.rs`), which already runs again whenever `Mailbox/changes` says something changed. Ask for `properties: null`, or name them only when the session has the capability that carries them. An unknown property name is `invalidArguments` ([RFC 8620 §5.1](https://www.rfc-editor.org/rfc/rfc8620#section-5.1)), which would break the request on Stalwart and other servers.
+- **Add them to `jmap::Mailbox`** (`src/jmap.rs`), both `#[serde(default)]`.
+- **Keep them on `mailboxes`,** in a new migration, written by `Store::set_server_mailboxes` (`src/store/sync.rs`): unknown (the server doesn't say), off, or N days.
 - **Purge by what the server says.** While the server empties the Trash, Waterway purges only mail without a `jmap_id` (mine never sent), after the server's days. The rest goes as the server destroys it. With the server's purge off, it purges nothing. With the server silent, it purges as today.
 - **Notes from the same values.** The Trash's and Spam's notes say the server's days ("1 day" when it's one), "until you delete them" when it keeps them, and Spam has none when the server doesn't say.
