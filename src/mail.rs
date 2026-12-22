@@ -250,31 +250,43 @@ pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App
     }
 }
 
-/// What an action asks before it's done: whether a sender's mail goes to News from now on, an
-/// approved sender's message to spam, an approved sender blocked.
+/// What an action asks before it's done: whether a sender's mail goes to News from now on (or
+/// to the inbox again, out of the news), an approved sender's message to spam, an approved sender
+/// blocked, a message's thread to the Trash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     News,
+    OutOfNews,
     Spam,
     Block,
+    Trash,
 }
 
 impl Ask {
     /// The action it asks about.
     pub fn action(self) -> MailAction {
         match self {
-            Ask::News => MailAction::News,
+            Ask::News | Ask::OutOfNews => MailAction::News,
             Ask::Spam => MailAction::Spam,
             Ask::Block => MailAction::Block,
+            Ask::Trash => MailAction::Delete,
         }
+    }
+
+    /// Whether saying yes loses something (mail to Spam, Blocked or the Trash): its answer's red.
+    /// Into the news or out of it, nothing is: the accent's blue.
+    pub fn loses(self) -> bool {
+        matches!(self, Ask::Spam | Ask::Block | Ask::Trash)
     }
 
     /// What's logged as it's asked about `count` messages at once, marked (`perform_all`).
     pub fn what_of_many(self, count: usize) -> String {
         match self {
             Ask::News => format!("moving the senders of {count} emails to news"),
+            Ask::OutOfNews => format!("moving the senders of {count} emails to inbox"),
             Ask::Spam => format!("moving {count} emails to spam"),
             Ask::Block => format!("blocking the senders of {count} emails"),
+            Ask::Trash => format!("moving {count} emails to trash"),
         }
     }
 
@@ -282,24 +294,34 @@ impl Ask {
     pub fn what(self, id: EmailId, sender: &Address) -> String {
         match self {
             Ask::News => format!("moving sender {} to news", sender.email),
+            Ask::OutOfNews => format!("moving sender {} to inbox", sender.email),
             Ask::Spam => format!("moving email {id} to spam"),
             Ask::Block => format!("blocking sender {}", sender.email),
+            Ask::Trash => format!("moving email {id} to trash"),
         }
     }
 }
 
 /// What `action` on message `id` asks first, and about whom: moving the sender's mail to News
-/// (from now on), and moving an approved sender's message to spam or blocking them (they were let
-/// in). `None` if it just does it (or does nothing): a new sender's spam, what's in Spam, News or
-/// Blocked already, your own mail.
+/// (from now on), or out of it (`⇧N` on a news sender's newsletter in News's drawers), moving an
+/// approved sender's message to spam or blocking them (they were let in), and moving a thread to
+/// the Trash, mine too. `None` if it just does it (or does nothing): a new sender's spam, what's
+/// in Spam, News, Blocked or the Trash already, a draft (deleted, not put in the Trash), your own
+/// mail but to the Trash.
 pub fn asks_first(store: &Store, action: MailAction, id: EmailId) -> Option<(Ask, Address)> {
     let email = store.email(id).ok().flatten()?;
+    if action == MailAction::Delete {
+        let trashes = email.role != Role::Draft && email.thread_mailbox != Some(Mailbox::Trash);
+        return trashes.then_some((Ask::Trash, email.from));
+    }
     if email.is_outgoing() {
         return None;
     }
     let sender = store.sender_of(id).ok().flatten()?;
+    let in_news = email.thread_mailbox.is_some_and(Mailbox::is_news);
     let ask = match action {
-        MailAction::News => (!sender.news).then_some(Ask::News),
+        MailAction::News if sender.news => in_news.then_some(Ask::OutOfNews),
+        MailAction::News => Some(Ask::News),
         MailAction::Spam => {
             (email.thread_mailbox != Some(Mailbox::Junk) && sender.approved).then_some(Ask::Spam)
         }
@@ -1047,7 +1069,8 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
 /// `⇧N` on a news sender's newsletter in News's drawers: they're out of the news, from now on,
 /// their threads in the latest news back in Sort through (`Store::set_sender_news`), and this
 /// thread too if it's there (with someone else's mail in it). News's archive and Read later keep
-/// theirs. Nothing asked, as the switch on their card doesn't.
+/// theirs. Asked first, as moving them to News is (`Ask::OutOfNews`); the switch on their card
+/// doesn't ask.
 fn out_of_news(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>> {
     let address = &sender.address;
     let mut revert = vec![sender_revert(sender)];
@@ -1449,7 +1472,7 @@ mod tests {
     }
 
     #[test]
-    fn spam_and_blocking_ask_first_about_an_approved_sender_news_about_anyone() {
+    fn spam_and_blocking_ask_first_about_an_approved_sender_news_and_the_trash_about_anyone() {
         let store = store();
         let approved = contract(&store);
         let new = first(&store, Mailbox::Inbox, |email| {
@@ -1463,12 +1486,25 @@ mod tests {
         assert_eq!(asks(MailAction::Spam, new), None);
         assert_eq!(asks(MailAction::Block, new), None);
         assert_eq!(asks(MailAction::News, new), Some(Ask::News));
+        // The Trash, anyone's, mine too; not a draft (deleted, not put there), nor what's there.
+        assert_eq!(asks(MailAction::Delete, approved), Some(Ask::Trash));
+        assert_eq!(asks(MailAction::Delete, new), Some(Ask::Trash));
+        let sent = first(&store, Mailbox::Sent, |_| true);
+        assert_eq!(asks(MailAction::Delete, sent), Some(Ask::Trash));
+        let draft = first(&store, Mailbox::Drafts, |_| true);
+        assert_eq!(asks(MailAction::Delete, draft), None);
+        let (ask, sender) = asks_first(&store, MailAction::Delete, new).unwrap();
+        assert_eq!(
+            ask.what(new, &sender),
+            format!("moving email {new} to trash")
+        );
+        apply(&store, MailAction::Delete, new).unwrap().unwrap();
+        assert_eq!(asks(MailAction::Delete, new), None);
         // The rest never ask.
         for action in [
             MailAction::Archive,
             MailAction::GetBackTo,
             MailAction::SortThrough,
-            MailAction::Delete,
             MailAction::ApproveSender,
         ] {
             assert_eq!(asks(action, approved), None, "{action:?}");
@@ -1797,8 +1833,14 @@ mod tests {
         let address = store.email(id).unwrap().unwrap().from.email;
         let in_news = |store: &Store| store.sender(&address).unwrap().unwrap().news;
         assert!(in_news(&store));
-        // Nothing asked: out of the news, its thread in the latest news to Sort through.
-        assert!(asks_first(&store, MailAction::News, id).is_none());
+        // Asked, as moving them in is: out of the news, its thread in the latest news to Sort
+        // through.
+        let (ask, sender) = asks_first(&store, MailAction::News, id).unwrap();
+        assert_eq!(ask, Ask::OutOfNews);
+        assert_eq!(
+            ask.what(id, &sender),
+            format!("moving sender {address} to inbox")
+        );
         let out = apply(&store, MailAction::News, id).unwrap().unwrap();
         assert_eq!(out.label, format!("{address} goes to the Inbox now"));
         assert_eq!(out.to, Some(Mailbox::Inbox));
@@ -2445,8 +2487,8 @@ mod tests {
             (Ask::News, "sarah@millerlabs.io")
         );
         apply(&store, MailAction::News, q4).unwrap().unwrap();
-        // In the latest news now: s does nothing; ⇧N doesn't ask, and takes her out.
-        assert!(news(q4).is_none());
+        // In the latest news now: s does nothing; ⇧N asks, and takes her out.
+        assert_eq!(news(q4).map(|(ask, _)| ask), Some(Ask::OutOfNews));
         assert!(
             apply(&store, MailAction::SortThrough, q4)
                 .unwrap()

@@ -15,6 +15,23 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("the build is selected, the newest", selected, Some(build))?;
     ui.key_logs(
         "backspace",
+        "⌫ asks first",
+        &format!("asked about moving email {build} to trash"),
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let pointed = ui.log_since(&format!("question points at the row of email {build}"));
+    ui.check("in a bubble under its row", pointed)?;
+    ui.shot("trash-question");
+    ui.key_logs(
+        "escape",
+        "Escape: no",
+        &format!("cancelled moving email {build} to trash"),
+    )?;
+    let mailbox = ui.mailbox_of(build);
+    ui.equals("still in the inbox", mailbox.as_str(), "inbox")?;
+    ui.key_asked(
+        "backspace",
+        &format!("moving email {build} to trash"),
         "⌫ moves the message to the Trash",
         &format!("moved email {build} to trash"),
     )?;

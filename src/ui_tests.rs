@@ -592,6 +592,14 @@ impl Ui {
         self.check(what, logged)
     }
 
+    /// Presses `keys`, which asks first (`asked about ASKED`), then Return: checked that it asks,
+    /// and that `what` is done then (`line` logged).
+    pub fn key_asked(&mut self, keys: &str, asked: &str, what: &str, line: &str) -> Checked {
+        let question = format!("asked about {asked}");
+        self.key_logs(keys, &format!("{keys} asks first"), &question)?;
+        self.key_logs("enter", &format!("Return: {what}"), line)
+    }
+
     /// Picks a menu bar item, or presses a key that only it has (⌘Z with no binding to take it),
     /// as macOS does: only if it's enabled, which gpui answers by whether anything on the
     /// keyboard's path takes its action (`App::is_action_available`, for the active window: the

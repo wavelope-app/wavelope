@@ -362,8 +362,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
     let selected = ui.selected();
     ui.equals("it's the first in Sent", selected, Some(second))?;
-    ui.key_logs(
+    ui.key_asked(
         "backspace",
+        &format!("moving email {second} to trash"),
         "⌫ puts it in the Trash",
         &format!("moved email {second} to trash"),
     )?;

@@ -157,8 +157,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     let sent = ui.selected().expect("a message selected");
     let home = ui.at("drawer sent").expect("Sent's drawer");
-    ui.key_logs(
+    ui.key_asked(
         "backspace",
+        &format!("moving email {sent} to trash"),
         "⌫ moves it to the Trash",
         &format!("moved email {sent} to trash"),
     )?;
@@ -215,8 +216,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("g");
     ui.wait(ms(300));
     let sent = ui.selected().expect("a message selected");
-    ui.key_logs(
+    ui.key_asked(
         "backspace",
+        &format!("moving email {sent} to trash"),
         "⌫ moves it to the Trash again",
         &format!("moved email {sent} to trash"),
     )?;
@@ -233,8 +235,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         approved.is_some_and(|(_, y)| (y - home.1).abs() < 8),
     )?;
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
-    ui.key_logs(
+    let newsletter = ui.selected().expect("a newsletter selected");
+    ui.key_asked(
         "backspace",
+        &format!("moving email {newsletter} to trash"),
         "⌫ moves a newsletter to the Trash",
         "drawer trash came up",
     )?;

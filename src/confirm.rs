@@ -39,6 +39,7 @@ use crate::layout::log_position;
 use crate::mail::{self, Ask, MailAction};
 use crate::store::{
     Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, Store, SyncAccount,
+    TRASH_DAYS,
 };
 use crate::theme::{self, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -516,6 +517,15 @@ impl Words {
                 ),
                 "Move to Spam",
             ),
+            Ask::OutOfNews => (
+                format!("Move {name} out of News?"),
+                format!(
+                    "Mail from {email} will arrive in the inbox from now on, not in News. What's \
+                     in the latest news from them moves to Sort through now; News's archive and \
+                     Read later keep theirs."
+                ),
+                "Move to Inbox",
+            ),
             Ask::Block => (
                 format!("Block {name}?"),
                 format!(
@@ -524,8 +534,16 @@ impl Words {
                 ),
                 "Block",
             ),
+            Ask::Trash => (
+                "Move to Trash?".to_string(),
+                format!(
+                    "This message's thread moves to the Trash, where it's deleted for good after \
+                     {TRASH_DAYS} days."
+                ),
+                "Move to Trash",
+            ),
         };
-        let loses = ask != Ask::News;
+        let loses = ask.loses();
         Words {
             title,
             detail,
@@ -553,6 +571,14 @@ impl Words {
                     .to_string(),
                 "Move to Spam",
             ),
+            Ask::OutOfNews => (
+                format!("Move the senders of {count} messages out of News?"),
+                "Mail from them will arrive in the inbox from now on, not in News. What's in the \
+                 latest news from them moves to Sort through now; News's archive and Read later \
+                 keep theirs."
+                    .to_string(),
+                "Move to Inbox",
+            ),
             Ask::Block => (
                 format!("Block the senders of {count} messages?"),
                 "You approved some of them. Blocked, all their mail goes to Blocked, now and from \
@@ -560,8 +586,16 @@ impl Words {
                     .to_string(),
                 "Block",
             ),
+            Ask::Trash => (
+                format!("Move {count} messages to Trash?"),
+                format!(
+                    "Their threads move to the Trash, where they're deleted for good after \
+                     {TRASH_DAYS} days."
+                ),
+                "Move to Trash",
+            ),
         };
-        let loses = ask != Ask::News;
+        let loses = ask.loses();
         Words {
             title,
             detail,
@@ -856,5 +890,21 @@ mod tests {
         assert_eq!(news.yes, "Move to News");
         assert_eq!(Words::about(Ask::Spam, &sender).yes, "Move to Spam");
         assert_eq!(Words::about(Ask::Block, &sender).yes, "Block");
+        let out = Words::about(Ask::OutOfNews, &sender);
+        assert_eq!(out.title, format!("Move {} out of News?", sender.short()));
+        assert!(out.detail.contains("jana@example.com"));
+        assert_eq!((out.yes, out.loses), ("Move to Inbox", false));
+    }
+
+    #[test]
+    fn moving_to_the_trash_says_how_long_it_keeps_mail() {
+        let sender = Address::new("Jana Nováková", "jana@example.com");
+        let one = Words::about(Ask::Trash, &sender);
+        assert_eq!(one.title, "Move to Trash?");
+        assert!(one.detail.contains(&format!("after {TRASH_DAYS} days")));
+        assert_eq!((one.yes, one.loses), ("Move to Trash", true));
+        let three = Words::about_many(Ask::Trash, 3);
+        assert_eq!(three.title, "Move 3 messages to Trash?");
+        assert!(three.detail.contains(&format!("after {TRASH_DAYS} days")));
     }
 }
