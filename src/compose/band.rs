@@ -206,25 +206,17 @@ impl ComposeView {
     /// click opens a menu of them.
     fn render_language(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let open = self.band_menu == Some(BandMenu::Language);
-        let hover = theme.hover;
-        let button = div()
-            .id("band language")
-            .flex_none()
-            .h(px(BUTTON))
-            .flex()
-            .items_center()
+        // A button, its menu open: pressed down.
+        let button = ui::pill_button("band language", ButtonKind::Plain, false, theme)
             .gap(px(6.))
-            .pl(px(12.))
-            .pr(px(10.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(theme.border)
-            .bg(if open { theme.hover } else { theme.surface })
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
-            .text_size(ui_px(15.))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(theme.text)
+            .pl(px(11.))
+            .pr(px(12.))
+            .when(open, |this| {
+                this.bg(theme.button_pressed)
+                    .shadow(Vec::new())
+                    .border_1()
+                    .border_color(theme.border)
+            })
             .when(!open, |this| {
                 this.tooltip(ui::tooltip_with_key(
                     "The language: spelling, signature, keyboard",
@@ -427,19 +419,8 @@ impl ComposeView {
     }
 
     fn render_bin(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let (hover, text) = (theme.hover, theme.text);
-        div()
-            .id("band discard")
-            .group("band discard")
-            .relative()
-            .flex_none()
-            .size(px(BUTTON))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover))
+        let text = theme.text;
+        ui::round_button("band discard", false, false, theme)
             .tooltip(ui::tooltip_with_key("Discard (⌘Z brings it back)", "⇧⌘⌫"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.discard(&super::DiscardDraft, window, cx)
@@ -533,22 +514,10 @@ impl ComposeView {
     }
 }
 
-/// A formatting button: square, pressed in (`on`) in the pills' blue tint.
+/// A formatting button: round, as the bin is (`ui::round_button`), pressed in (`on`) in the
+/// pills' blue tint.
 fn format_button(code: &'static str, on: bool, theme: &Theme) -> Stateful<gpui::Div> {
-    let hover = theme.hover;
-    div()
-        .id(SharedString::from(format!("band {code}")))
-        .group(SharedString::from(format!("band {code}")))
-        .relative()
-        .flex_none()
-        .size(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(7.))
-        .cursor_pointer()
-        .when(on, |this| this.bg(theme.pill))
-        .when(!on, |this| this.hover(move |style| style.bg(hover)))
+    ui::round_button(format!("band {code}"), false, on, theme)
 }
 
 fn format_icon(

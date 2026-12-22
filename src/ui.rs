@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Div, EdgesRefinement, ElementId, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, SharedString, Stateful, anchored, deferred, div, prelude::*, px, svg,
+    Anchor, AnyElement, App, Div, ElementId, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
+    SharedString, Stateful, anchored, deferred, div, point, prelude::*, px, svg,
 };
 
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
@@ -243,7 +243,8 @@ pub fn selection_dot(theme: &Theme) -> Div {
         .bg(theme.selection_dot)
 }
 
-/// A button on the page: an icon, a label, and the key that does the same.
+/// A small button with an icon before its label, and the key that does the same after it, if
+/// it has one: Settings' "✓ Add".
 pub fn action_button(
     id: impl Into<SharedString>,
     path: &'static str,
@@ -251,156 +252,151 @@ pub fn action_button(
     key: Option<&'static str>,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let hover = theme.hover;
-    div()
-        .id(gpui::ElementId::Name(id.into()))
-        .flex_none()
-        .h(ui_px(30.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .rounded(px(7.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover))
-        .text_size(ui_px(13.))
-        .text_color(theme.text)
+    let kind = ButtonKind::Plain;
+    pill_button(gpui::ElementId::Name(id.into()), kind, true, theme)
+        .pl(px(10.))
+        .when(key.is_some(), |this| this.pr(px(6.)))
         .child(icon(path, 15., theme.icon))
         .child(label.into())
-        .children(key.map(|key| key_hint(key, theme)))
-        // Keep the keyboard where it is (the message, not the button).
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .children(key.map(|key| button_key(key, kind, true, theme)))
 }
 
-/// A button beside a message's sheet: its key, then its label when there's room (`labels`);
-/// otherwise only the key (give it a tooltip). The keys line up in a column of their own.
-pub fn side_button(
-    id: &'static str,
-    label: &'static str,
-    key: &'static str,
-    labels: bool,
+/// How tall a button is (`references/buttons.html`, Pills, raised), and a small one (Settings',
+/// the editor's Choose…), in the interface's scale.
+pub const BUTTON_HEIGHT: f32 = 34. * UI_SCALE;
+pub const SMALL_BUTTON_HEIGHT: f32 = 30. * UI_SCALE;
+/// How tall a `danger_button` is: as any.
+pub const DANGER_BUTTON_HEIGHT: f32 = BUTTON_HEIGHT;
+
+/// A button that deletes something for good, red words on the paper (the Trash's "Permanently
+/// delete all", and a thread's there, and Spam's "Permanently delete all spam"; each asks first,
+/// its answer `Destructive`).
+pub fn danger_button(id: &'static str, label: &'static str, theme: &Theme) -> Stateful<Div> {
+    pill_button(id, ButtonKind::Danger, false, theme)
+        // Keep the keyboard where it is (the list, not the button).
+        .child(label)
+}
+
+/// What a button does (`references/buttons.html`, the colours reviewed): something ordinary;
+/// what the row is for, or an answer that loses nothing (filled in the accent's blue); something
+/// that loses what's there (red words: Block, the deletes, asked first); or a question's answer
+/// that loses something (filled in red).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    Plain,
+    Primary,
+    Danger,
+    Destructive,
+}
+
+/// A button (`references/buttons.html`, Pills, raised): a pill, round at both ends, as tall as
+/// any (or `small`), nothing on it yet. Plain and Danger are the open tab's paper with its
+/// shadow, Primary and Destructive filled; under the mouse a step lit, pressed down flat. A click
+/// on it keeps the keyboard where it is, and doesn't reach what it's on (a sheet that takes the
+/// cursor to the end of its text).
+pub fn pill_button(
+    id: impl Into<ElementId>,
+    kind: ButtonKind,
+    small: bool,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let button = keyed_button(id, key, theme);
-    if labels {
-        button
-            .w_full()
-            .gap(px(10.))
-            .px(px(5.))
-            .text_size(ui_px(15.))
-            .child(div().flex_1().min_w_0().truncate().child(label))
-    } else {
-        button.w(px(38.)).justify_center()
-    }
-}
-
-/// What a side button is: led by its key, lit under the mouse.
-fn keyed_button(id: &'static str, key: &'static str, theme: &Theme) -> Stateful<Div> {
-    let hover = theme.hover;
+    let (fill, hover, pressed, color) = match kind {
+        ButtonKind::Plain => (
+            theme.button,
+            theme.button_hover,
+            theme.button_pressed,
+            theme.text,
+        ),
+        ButtonKind::Danger => (
+            theme.button,
+            theme.button_hover,
+            theme.button_pressed,
+            theme.danger,
+        ),
+        ButtonKind::Primary => (
+            theme.primary,
+            theme.primary_hover,
+            theme.primary_pressed,
+            theme.primary_text,
+        ),
+        ButtonKind::Destructive => (
+            theme.destructive,
+            theme.destructive_hover,
+            theme.destructive_pressed,
+            theme.destructive_text,
+        ),
+    };
+    // Pressed, it lies flat on what it's on, a hairline around it.
+    let flat = vec![gpui::BoxShadow {
+        color: theme.border,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(0.5),
+        inset: false,
+    }];
+    let (height, side, gap, size) = match small {
+        true => (SMALL_BUTTON_HEIGHT, 14., 8., 14.),
+        false => (BUTTON_HEIGHT, 17., 9., 15.),
+    };
     div()
-        .id(id)
-        .h(ui_px(34.))
+        .id(id.into())
+        .relative()
+        .flex_none()
+        .h(px(height))
         .flex()
         .items_center()
-        .rounded(px(8.))
+        .gap(px(gap))
+        .px(px(side))
+        .rounded_full()
+        .bg(fill)
+        .shadow(theme::pill_shadow(theme))
         .cursor_pointer()
-        .text_color(theme.text)
+        .text_size(ui_px(size))
+        .line_height(ui_px(20.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(color)
         .hover(move |style| style.bg(hover))
-        // Keep the keyboard where it is (the message, not the button).
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .child(
-            div()
-                .flex_none()
-                .w(px(SIDE_KEY_WIDTH))
-                .flex()
-                .justify_center()
-                .child(side_key(key, theme)),
-        )
+        .active(move |style| style.bg(pressed).shadow(flat))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
 }
 
-/// The column the keys of the buttons beside a sheet are in.
-const SIDE_KEY_WIDTH: f32 = 34. * UI_SCALE;
-
-/// A side button's key: a keycap a little bigger than `key_hint`'s, leading the button. A key of
-/// three symbols (⇧⌘⌫) is in smaller type, to fit the column of keys.
-fn side_key(key: &'static str, theme: &Theme) -> impl IntoElement {
-    keycap(key, theme.sheet, theme.border, theme.secondary_text)
-}
-
-fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div {
+/// A button's key, at its right end, as the drawers have it: a keycap ringed in the button's
+/// words' color (Danger's in a lighter red), nothing filled in.
+pub fn button_key(key: &'static str, kind: ButtonKind, small: bool, theme: &Theme) -> Div {
+    let (color, ring) = match kind {
+        ButtonKind::Plain => (theme.secondary_text, theme.border),
+        ButtonKind::Danger => (theme.danger, theme.danger_ring),
+        ButtonKind::Primary => (theme.primary_text, theme.primary_text.opacity(0.45)),
+        ButtonKind::Destructive => (theme.destructive_text, theme.destructive_text.opacity(0.45)),
+    };
     let long = key.chars().filter(|c| !c.is_ascii()).count() > 2;
+    let size = if small { 20. } else { 22. };
     div()
         .flex_none()
-        .min_w(ui_px(22.))
-        .h(ui_px(22.))
+        .min_w(px(size))
+        .h(px(size))
         .px(px(if long { 3. } else { 5. }))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(5.))
+        .rounded(px(6.))
         .border_1()
-        .border_color(border)
-        .bg(background)
-        .text_size(ui_px(if long { 9.5 } else { 12. }))
+        .border_color(ring)
+        .text_size(ui_px(match (long, small) {
+            (true, _) => 9.5,
+            (false, true) => 11.,
+            (false, false) => 12.,
+        }))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color)
         .child(key)
 }
 
-/// How tall a `danger_button` is.
-pub const DANGER_BUTTON_HEIGHT: f32 = 36. * UI_SCALE;
-
-/// A button that deletes something for good: outlined in red, its label red too, nothing filled
-/// in (the Trash's "Permanently delete all", and a thread's there, and Spam's "Permanently delete
-/// all spam"; each asks first).
-pub fn danger_button(id: &'static str, label: &'static str, theme: &Theme) -> Stateful<Div> {
-    let hover = theme.danger.opacity(0.08);
-    div()
-        .id(id)
-        .flex_none()
-        .h(px(DANGER_BUTTON_HEIGHT))
-        .flex()
-        .items_center()
-        .px(px(18.))
-        .rounded(px(8.))
-        // 1.5 px, between gpui's 1 and 2.
-        .map(|mut this| {
-            let width = Some(px(1.5).into());
-            this.style().border_widths = EdgesRefinement {
-                top: width,
-                right: width,
-                bottom: width,
-                left: width,
-            };
-            this
-        })
-        .border_color(theme.danger)
-        .cursor_pointer()
-        .text_size(ui_px(15.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.danger)
-        .hover(move |style| style.bg(hover))
-        // Keep the keyboard where it is (the list, not the button).
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .child(label)
-}
-
-/// What a `key_button` does: something ordinary, something that loses what's there (in red),
-/// or what the row is for (in the accent's blue).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ButtonKind {
-    Plain,
-    Danger,
-    Primary,
-}
-
-/// A button in a row, led by its key on a keycap, as wide as they are: a message being written
-/// has them along the bottom of its sheet, a new sender's band its Approve and Block. A click on
-/// it keeps the keyboard where it is, and doesn't reach what it's on (a sheet that takes the
-/// cursor to the end of its text).
+/// A button with its label, then the key that does the same at its right end: a message being
+/// written has them along the bottom of its sheet, a new sender's band its Approve and Block.
 pub fn key_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -408,91 +404,57 @@ pub fn key_button(
     kind: ButtonKind,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let (background, border, color, hover) = match kind {
-        ButtonKind::Plain => (theme.sheet, theme.border, theme.text, theme.hover),
-        ButtonKind::Danger => (theme.sheet, theme.border, theme.danger, theme.hover),
-        ButtonKind::Primary => (
-            theme.accent,
-            theme.accent,
-            theme.accent_text,
-            theme.accent.opacity(0.88),
-        ),
-    };
-    let cap = match kind {
-        ButtonKind::Primary => keycap(
-            key,
-            theme.accent,
-            theme.accent_text.opacity(0.45),
-            theme.accent_text,
-        ),
-        _ => keycap(key, theme.sheet, theme.border, theme.secondary_text),
-    };
-    div()
-        .id(id.into())
-        .flex_none()
-        .h(ui_px(34.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .pl(px(6.))
-        .pr(px(12.))
-        .rounded(px(9.))
-        .border_1()
-        .border_color(border)
-        .bg(background)
-        .cursor_pointer()
-        .text_size(ui_px(15.))
-        .line_height(ui_px(20.))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(color)
-        .hover(move |style| style.bg(hover))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .child(cap)
+    pill_button(id, kind, false, theme)
+        .pr(px(7.))
         .child(label.into())
+        .child(button_key(key, kind, false, theme))
 }
 
-/// A button with no key of its own, as wide as its label: Settings' answers.
+/// A small button with no key of its own, as wide as its label: Settings' "Copy the rule".
 pub fn text_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     kind: ButtonKind,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let (background, border, color, hover) = match kind {
-        ButtonKind::Plain => (theme.sheet, theme.border, theme.text, theme.hover),
-        ButtonKind::Danger => (theme.sheet, theme.border, theme.danger, theme.hover),
-        ButtonKind::Primary => (
-            theme.accent,
-            theme.accent,
-            theme.accent_text,
-            theme.accent.opacity(0.88),
-        ),
-    };
+    pill_button(id, kind, true, theme).child(label.into())
+}
+
+/// How wide a round button is: as tall as a button, or a small one.
+pub const ROUND_BUTTON: f32 = 34.;
+pub const SMALL_ROUND_BUTTON: f32 = 28.;
+
+/// A round button with an icon alone, nothing around it until the mouse is on it (Quiet): the
+/// formatting of a message being written, its bin, a rule's remove. `on`, it's pressed in, in
+/// the pills' blue tint. The icon's the caller's (`group` lights it under the mouse).
+pub fn round_button(
+    id: impl Into<SharedString>,
+    small: bool,
+    on: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let id = id.into();
+    let (hover, pressed) = (theme.hover, theme.button_pressed);
     div()
-        .id(id.into())
+        .id(gpui::ElementId::Name(id.clone()))
+        .group(id)
+        .relative()
         .flex_none()
-        .h(ui_px(30.))
+        .size(px(if small {
+            SMALL_ROUND_BUTTON
+        } else {
+            ROUND_BUTTON
+        }))
         .flex()
         .items_center()
-        .px(px(12.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(border)
-        .bg(background)
+        .justify_center()
+        .rounded_full()
         .cursor_pointer()
-        .text_size(ui_px(14.))
-        .line_height(ui_px(20.))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(color)
-        .hover(move |style| style.bg(hover))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
+        .when(on, |this| this.bg(theme.pill))
+        .when(!on, |this| {
+            this.hover(move |style| style.bg(hover))
+                .active(move |style| style.bg(pressed))
         })
-        .child(label.into())
 }
 
 /// A key, drawn like a keycap: `A`, `⌘Z`.

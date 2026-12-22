@@ -882,16 +882,11 @@ impl SettingsPage {
                     ),
                 )
                 .child(
-                    div()
-                        .id(SharedString::from(format!("remove-{pattern}")))
-                        .p(px(5.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.hover))
+                    ui::round_button(format!("remove-{pattern}"), true, false, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.remove_rule(for_remove.clone(), cx)
                         }))
-                        .child(icon("icons/x.svg", 14., theme.icon)),
+                        .child(icon("icons/x.svg", 15., theme.icon)),
                 )
         });
         let new_language = self.new_language;
@@ -984,22 +979,11 @@ fn switch(on: bool, theme: &Theme) -> impl IntoElement {
 
 /// Shows a language; a click switches to the next one.
 fn language_button(id: String, language: Language, theme: &Theme) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(SharedString::from(id))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(theme.border)
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.hover))
-        .text_size(ui_px(13.))
+    ui::pill_button(SharedString::from(id), ButtonKind::Plain, true, theme)
+        .gap(px(5.))
+        .pr(px(12.))
         .child(language.label())
-        .child(icon("icons/chevron-down.svg", 12., theme.icon))
+        .child(icon("icons/chevron-down.svg", 13., theme.icon))
 }
 
 /// A section's heading, and what it's for under it.

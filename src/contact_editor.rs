@@ -774,22 +774,10 @@ impl ContactEditor {
             .items_center()
             .gap(px(12.))
             .child(
-                div()
-                    .id("contact language")
-                    .relative()
-                    .flex_none()
-                    .flex()
-                    .items_center()
+                ui::pill_button("contact language", ButtonKind::Plain, false, theme)
                     .gap(px(6.))
-                    .px(px(12.))
-                    .py(px(6.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme.hover))
-                    .text_size(ui_px(15.))
+                    .pl(px(11.))
+                    .pr(px(12.))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.next_language(cx)))
                     .child(icon("icons/languages.svg", 15., theme.icon))
                     .child(language.label())
@@ -955,20 +943,13 @@ fn label(text: &'static str, theme: &Theme) -> impl IntoElement {
 }
 
 fn small_button(id: String, text: &'static str, theme: &Theme) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(SharedString::from(id.clone()))
-        .relative()
-        .flex_none()
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(theme.border)
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.hover))
-        .text_size(ui_px(12.))
-        .child(text)
-        .child(position(id))
+    ui::text_button(
+        SharedString::from(id.clone()),
+        text,
+        ButtonKind::Plain,
+        theme,
+    )
+    .child(position(id))
 }
 
 /// Logs where what it's in is (its middle), for the tests to click.

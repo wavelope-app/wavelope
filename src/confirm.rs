@@ -25,7 +25,7 @@ use crate::store::{
     Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, Store, SyncAccount,
 };
 use crate::theme::{self, theme, ui_px};
-use crate::ui;
+use crate::ui::{self, ButtonKind};
 
 actions!(confirm, [Yes, No]);
 
@@ -50,8 +50,10 @@ pub enum Answer {
 pub struct Question {
     title: SharedString,
     detail: SharedString,
-    /// What the yes button says (the no button says "Cancel").
+    /// What the yes button says (the no button says "Cancel"), and whether saying it loses
+    /// something (`Words::loses`).
     yes: &'static str,
+    loses: bool,
     focus_handle: FocusHandle,
     answered: bool,
     _blur: Subscription,
@@ -60,13 +62,13 @@ pub struct Question {
 impl EventEmitter<Answer> for Question {}
 
 impl Question {
-    fn new(
-        title: String,
-        detail: String,
-        yes: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(words: Words, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Words {
+            title,
+            detail,
+            yes,
+            loses,
+        } = words;
         let focus_handle = cx.focus_handle();
         // The keyboard gone elsewhere (another tab, a new message): no.
         let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
@@ -76,6 +78,7 @@ impl Question {
             title: title.into(),
             detail: detail.into(),
             yes,
+            loses,
             focus_handle,
             answered: false,
             _blur: blur,
@@ -94,8 +97,10 @@ impl Question {
 impl Render for Question {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
-        let button = |id: &'static str, label: &'static str, key: &'static str| {
-            ui::side_button(id, label, key, true, &theme)
+        // Cancel, then the answer: red when it loses something, the accent's blue when not.
+        let kind = match self.loses {
+            true => ButtonKind::Destructive,
+            false => ButtonKind::Primary,
         };
         div()
             .id("question")
@@ -152,16 +157,20 @@ impl Render for Question {
                     .child(
                         div()
                             .mt(px(14.))
-                            .w(px(240.))
                             .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(button("yes", self.yes, "↩").on_click(cx.listener(
-                                |this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx),
-                            )))
-                            .child(button("no", "Cancel", "Esc").on_click(cx.listener(
-                                |this, _: &ClickEvent, _, cx| this.answer(Answer::No, cx),
-                            ))),
+                            .justify_end()
+                            .gap(px(10.))
+                            .child(
+                                ui::key_button("no", "Cancel", "Esc", ButtonKind::Plain, &theme)
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.answer(Answer::No, cx)
+                                    })),
+                            )
+                            .child(ui::key_button("yes", self.yes, "↩", kind, &theme).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.answer(Answer::Yes, cx)
+                                }),
+                            )),
                     ),
             )
     }
@@ -260,12 +269,7 @@ pub fn ask<T: Asks>(
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
     log::info!("asked about {what}");
-    let Words {
-        title,
-        detail,
-        yes: yes_label,
-    } = question;
-    let question = cx.new(|cx| Question::new(title, detail, yes_label, window, cx));
+    let question = cx.new(|cx| Question::new(question, window, cx));
     let focus_handle = question.read(cx).focus_handle.clone();
     window.focus(&focus_handle, cx);
     let subscription = cx.subscribe_in(
@@ -321,11 +325,13 @@ pub fn delete_thread<T: Asks>(
     ask(this, question, what, window, cx, yes);
 }
 
-/// What's asked: the title, what it does, and the yes button.
+/// What's asked: the title, what it does, and the yes button; whether saying yes loses
+/// something (mail to Spam or Blocked, deleted for good, replaced): its button's red.
 pub struct Words {
     title: String,
     detail: String,
     yes: &'static str,
+    loses: bool,
 }
 
 impl Words {
@@ -359,7 +365,13 @@ impl Words {
                 "Block",
             ),
         };
-        Words { title, detail, yes }
+        let loses = ask != Ask::News;
+        Words {
+            title,
+            detail,
+            yes,
+            loses,
+        }
     }
 
     /// About `count` messages marked at once (`MailList::targets`), some of which ask (an
@@ -388,7 +400,13 @@ impl Words {
                 "Block",
             ),
         };
-        Words { title, detail, yes }
+        let loses = ask != Ask::News;
+        Words {
+            title,
+            detail,
+            yes,
+            loses,
+        }
     }
 
     /// Whether to block `contact` (`e` on the index or their page): all their mail goes to
@@ -403,6 +421,7 @@ impl Words {
                  from the web."
             ),
             yes: "Block",
+            loses: true,
         }
     }
 
@@ -414,6 +433,7 @@ impl Words {
                      from the web."
                 .to_string(),
             yes: "Block",
+            loses: true,
         }
     }
 
@@ -452,6 +472,7 @@ impl Words {
             title: "Replace the mail on this Mac?".to_string(),
             detail,
             yes: "Replace",
+            loses: true,
         }
     }
 
@@ -468,6 +489,7 @@ impl Words {
                 "This permanently deletes {messages} in the Trash. It can't be undone."
             ),
             yes: "Delete all",
+            loses: true,
         }
     }
 
@@ -493,6 +515,7 @@ impl Words {
                 "This permanently deletes {messages} in Spam.{kept} It can't be undone."
             ),
             yes: "Delete all",
+            loses: true,
         }
     }
 
@@ -507,6 +530,7 @@ impl Words {
             title: "Permanently delete this thread?".into(),
             detail: format!("This permanently deletes {messages}. It can't be undone."),
             yes: "Delete thread",
+            loses: true,
         }
     }
 
@@ -530,6 +554,7 @@ impl Words {
                  can't be undone."
             ),
             yes: "Merge",
+            loses: false,
         }
     }
 }
