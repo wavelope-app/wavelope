@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, Bounds, Context, Hsla, PathBuilder, Pixels, Task, canvas, div, point, prelude::*,
-    px,
+    AnyElement, App, Bounds, Context, Hsla, PathBuilder, Pixels, Task, canvas, div, point,
+    prelude::*, px,
 };
 
 use crate::layout::log_position;
@@ -94,6 +94,12 @@ impl EmailView {
         cx.notify();
     }
 
+    /// Whether an image still to come moves the bottom of the sheet at `index` down the page: one
+    /// in its message, or in one above it.
+    fn grows_above_end(&self, index: usize, cx: &App) -> bool {
+        (self.messages.iter().take(index + 1)).any(|message| message.texts.grow(cx))
+    }
+
     pub(super) fn finish_reading(&mut self, id: EmailId, cx: &mut Context<Self>) {
         if !self
             .reading
@@ -120,8 +126,10 @@ impl EmailView {
     /// paper and half over the page (`references/read-countdown.html`, Tint): a pill, "Marking as
     /// read", filling up in green from its left. It's counted down from when the pill is on the
     /// page, all of it, above the drawers if they're there (`watch`: the column is where it'll
-    /// stay, not on its way somewhere or laid out hidden); until then it's there, unseen, to be
-    /// measured. It shows as it starts; read, it fades (the folded corners unfold).
+    /// stay, not on its way somewhere or laid out hidden) and stays there: no image in it, or in
+    /// a message above it, is still to come and push it down (`Texts::grow`). Until then it's
+    /// there, unseen, to be measured. It shows as it starts; read, it fades (the folded corners
+    /// unfold).
     pub(super) fn render_countdown(
         &self,
         index: usize,
@@ -197,6 +205,10 @@ impl EmailView {
                         if waiting
                             && bounds.top() >= page.top()
                             && bounds.bottom() <= page.bottom() - covered
+                            // Asked now, the texts drawn in this frame, not as it was rendered.
+                            && this
+                                .read_with(cx, |this, cx| !this.grows_above_end(index, cx))
+                                .unwrap_or(false)
                         {
                             cx.defer(move |cx| {
                                 this.update(cx, |this, cx| this.end_shown(id, cx)).ok();

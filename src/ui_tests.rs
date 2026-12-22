@@ -43,6 +43,7 @@ mod later;
 mod link_editor;
 mod link_menu;
 mod lists;
+mod long_picture;
 mod marks;
 mod me;
 mod memo;
@@ -96,6 +97,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("forward", forward::run),
     ("attachments", attachments::run),
     ("image-menu", image_menu::run),
+    ("long-picture", long_picture::run),
     ("link-menu", link_menu::run),
     ("link-editor", link_editor::run),
     ("drawers", drawers::run),
@@ -577,6 +579,21 @@ impl Ui {
             self.cx.simulate_keystrokes(self.window, key);
             self.settle();
         }
+    }
+
+    /// Presses `key` and draws `frames` frames with nothing in the background done meanwhile, as
+    /// over a slow network: an image it shows is still loading in them. Then lets it be done.
+    pub fn key_before_loading(&mut self, key: &'static str, frames: u32) {
+        let key = gpui::Keystroke::parse(key).expect("a key");
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .expect("press a key");
+        for _ in 0..frames {
+            self.frame();
+        }
+        self.settle();
     }
 
     /// Presses `keys`, then checks that the log says `line` since.

@@ -283,6 +283,21 @@ impl TextField {
             .collect()
     }
 
+    /// Whether an image of its text is still loading that takes room only once it's there: its
+    /// HTML doesn't say how big it is (`size_of`), so the text grows as it comes.
+    pub fn grows(&self) -> bool {
+        !self.pictures.is_empty()
+            && (self.shown_images().iter()).any(|(_, _, shown)| {
+                matches!(
+                    shown,
+                    Shown::Drawn {
+                        image: None,
+                        size: None
+                    }
+                )
+            })
+    }
+
     /// The source of the image drawn at `offset` in read-only text (loaded, not a chip): what a
     /// double-click there opens.
     pub(super) fn drawn_picture_at(&self, offset: usize) -> Option<String> {

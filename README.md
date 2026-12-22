@@ -35,7 +35,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 ### Reading
 
 - A thread shows every message in full, oldest first, each on its own sheet under the thread's subject. The gold dot marks the current message, which the keys act on. Moving the mouse over a sheet makes it current.
-- A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
+- A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
 - **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Waterway mark them, in English, Slovak and Czech) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.

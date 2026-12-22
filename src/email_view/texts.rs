@@ -22,6 +22,9 @@ use crate::text_field::{TextField, TextFieldEvent};
 
 use super::image_menu;
 
+/// The inline images on their way from the server: whose they are, and their source.
+type Coming = Rc<RefCell<HashSet<(EmailId, String)>>>;
+
 pub(super) struct Texts {
     /// The sender's address, in the band over a new or blocked sender's mail.
     pub(super) address: Entity<TextField>,
@@ -40,6 +43,9 @@ pub(super) struct Texts {
     /// The content ids of its inline images that couldn't be downloaded or decoded: listed under
     /// it, their chips in the text.
     pub(super) failed: Rc<RefCell<HashSet<String>>>,
+    /// Its inline images on their way from the server (`downloads::fetch`), by the message and
+    /// their source: chips until they come.
+    coming: Coming,
     /// What went wrong opening or saving one of its images, from its menu: under its text.
     pub(super) image_notice: image_menu::Notice,
     /// The messages forwarded in it, each on its part of the sheet, folded under the one before.
@@ -129,6 +135,7 @@ impl Texts {
             small_squares: 0,
             inline: HashMap::new(),
             failed,
+            coming: Coming::default(),
             image_notice,
             forwards: Vec::new(),
             only_forwards: false,
@@ -164,6 +171,7 @@ impl Texts {
     pub(super) fn show(&mut self, email: &Email, quote: bool, cx: &mut App) -> bool {
         if self.email_id.get() != email.id {
             self.failed.borrow_mut().clear();
+            self.coming.borrow_mut().clear();
         }
         self.email_id.set(email.id);
         // A link: a click on it (not a drag) shows its contact's page.
@@ -243,7 +251,10 @@ impl Texts {
             (line, quote_button::gap(next))
         });
         let drawn = match self.images_load {
-            true => pictures(&body, email, self.body.downgrade(), &self.failed, cx),
+            true => {
+                let field = self.body.downgrade();
+                pictures(&body, email, field, &self.failed, &self.coming, cx)
+            }
             false => HashMap::new(),
         };
         let small_squares = self.small_squares;
@@ -275,7 +286,10 @@ impl Texts {
                 .unwrap_or_default();
             let faint = signature(&body, &names);
             let drawn = match self.images_load {
-                true => pictures(&body, email, text.body.downgrade(), &self.failed, cx),
+                true => {
+                    let field = text.body.downgrade();
+                    pictures(&body, email, field, &self.failed, &self.coming, cx)
+                }
                 false => HashMap::new(),
             };
             text.body.update(cx, |field, cx| {
@@ -291,6 +305,18 @@ impl Texts {
         }
         self.read_forward_memos(email, cx);
         has_quote
+    }
+
+    /// Whether its part of the page isn't as long as it'll be: an image in its text, or in what
+    /// it forwards, is still to come, and takes room once it's there (`TextField::grows`). As
+    /// its fields were drawn last.
+    pub(super) fn grow(&self, cx: &App) -> bool {
+        // All of it forwarded, its own text isn't drawn.
+        let own = (!self.only_forwards).then_some(&self.body);
+        !self.coming.borrow().is_empty()
+            || (own.into_iter())
+                .chain(self.forwards.iter().map(|text| &text.body))
+                .any(|field| field.read(cx).grows())
     }
 }
 
@@ -321,12 +347,13 @@ pub(super) fn still_load(id: EmailId, cx: &App) -> bool {
 /// an inline one (`cid:`) from its attachment's file, or one written into the HTML (`data:`)
 /// from itself, decoded as it loads. One with nothing to load stays a chip. An inline one not
 /// downloaded yet comes from the server in the background (`downloads::fetch`), and is drawn in
-/// `body` once it has; one that can't be is `failed` (by content id), a chip.
+/// `body` once it has, `coming` till then; one that can't be is `failed` (by content id), a chip.
 pub(super) fn pictures(
     rich: &Rich,
     email: &Email,
     body: gpui::WeakEntity<TextField>,
     failed: &Rc<RefCell<HashSet<String>>>,
+    coming: &Coming,
     cx: &mut App,
 ) -> HashMap<String, ImageRequest> {
     let mut pictures = HashMap::new();
@@ -366,7 +393,10 @@ pub(super) fn pictures(
                     let (slot, during) = (now.clone(), asking.clone());
                     let (failed, content_id) = (failed.clone(), content_id.to_string());
                     let email_id = email.id;
+                    let (coming, this) = (coming.clone(), (email_id, source.clone()));
+                    coming.borrow_mut().insert(this.clone());
                     crate::downloads::fetch(&attachment, cx, move |result, cx| {
+                        coming.borrow_mut().remove(&this);
                         let Some(path) = (result.as_ref())
                             .log_err(format_args!("download the inline image {source}"))
                         else {
