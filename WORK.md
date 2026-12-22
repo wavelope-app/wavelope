@@ -6,6 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
+- [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui, making the core a crate of its own, and trying the editor on an iPhone in Rune next. The decision is the operator's.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
@@ -73,6 +74,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-22 — The editor and the animations in Rune, compared with gpui
+
+- [x] **The message editor in Rune** (`rune-poc/`): recipients as pills, rich text with its keys and toolbar, links, English and Slovak spellchecking, `⌘S`, diacritics as you type, the reply's quote, files, drafts, discarding and sending. On sample mail, in memory.
+- [x] **The animations in Rune:** unread corners folding and unfolding, a message flying into its drawer as an envelope and back on undo, the next one sliding up, Reduce Motion.
+- [x] **The comparison** ([doc/rune-vs-gpui.md](doc/rune-vs-gpui.md)), with what the proof of concept leaves out: the keyboard following the language, a pill's × and card, inline pictures, forwards, uploads, file rows by keyboard.
+- Found: gpui has an iOS backend too (`gpui_ios`). Its example, built at the revision `Cargo.lock` has, ran in the simulator.
+- Decision: `rune-poc/` is a workspace of its own, so the app's builds and checks don't include it. It pins a newer Rune than `ios/` does.
+- [x] Checks: 52 tests in `rune-poc/`, 609 Rust tests in the app, whose code didn't change, so nothing off screen or in the VM was run. The proof of concept was seen in pictures taken with no window; nobody has used it by hand yet, and the editor hasn't run on an iPhone or in the simulator.
 
 ### 2026-12-22 — What the review left to the operator, decided and built
 
