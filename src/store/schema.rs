@@ -794,6 +794,33 @@ pub(super) const MIGRATIONS: &[&str] = &[
      BEGIN
          UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
      END;",
+    // 30: when a thread last came where it is, or a message came into it (Phase 7.10): made,
+    // moved to another mailbox, a message added or joining it, on this Mac's clock. Spam's
+    // "Permanently delete all spam" leaves what came there in the last 30 seconds
+    // (`store::SPAM_GRACE_SECONDS`), which nobody may have seen yet. None: before this was kept.
+    "ALTER TABLE threads ADD COLUMN arrived_at TEXT;
+     CREATE TRIGGER threads_arrived AFTER INSERT ON threads
+     BEGIN
+         UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = NEW.id;
+     END;
+     CREATE TRIGGER threads_arrived_moved AFTER UPDATE OF mailbox ON threads
+     WHEN NEW.mailbox IS NOT OLD.mailbox
+     BEGIN
+         UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = NEW.id;
+     END;
+     CREATE TRIGGER threads_arrived_email AFTER INSERT ON emails
+     BEGIN
+         UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = NEW.thread_id;
+     END;
+     CREATE TRIGGER threads_arrived_joined AFTER UPDATE OF thread_id ON emails
+     WHEN NEW.thread_id IS NOT OLD.thread_id
+     BEGIN
+         UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = NEW.thread_id;
+     END;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

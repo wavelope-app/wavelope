@@ -53,7 +53,10 @@ use crate::mail_list::{self, COLUMN_WIDTH, ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
 use crate::settings_page::{SettingsEvent, SettingsPage};
-use crate::store::{Contact, ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, Store};
+use crate::store::{
+    Contact, ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS,
+    SpamCount, Store,
+};
 use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
@@ -463,6 +466,7 @@ impl Root {
                 MailListEvent::Open(id) => this.open_email(*id, window, cx),
                 MailListEvent::OpenInWindow(id) => this.open_in_window(*id, cx),
                 MailListEvent::EmptyTrash => this.ask_empty_trash(window, cx),
+                MailListEvent::EmptySpam => this.ask_empty_spam(window, cx),
             }),
             cx.subscribe_in(
                 &contacts,
@@ -1032,6 +1036,38 @@ impl Root {
         confirm::ask(self, question, what, window, cx, |_, _, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
             result.log_err("empty the trash");
+        });
+    }
+
+    /// Spam's "Permanently delete all spam": it asks first, over the page, saying how many
+    /// messages go and how many stay, come there in the last `SPAM_GRACE_SECONDS` (as of the
+    /// click: what comes while it asks stays too); yes deletes the rest for good
+    /// (`Store::destroy_spam`). With nothing there from before then, it doesn't ask: the button
+    /// shakes its head.
+    fn ask_empty_spam(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = chrono::Utc::now() - chrono::Duration::seconds(SPAM_GRACE_SECONDS);
+        let count = cx.global::<Store>().spam_to_destroy(before);
+        let Some(count) = count.log_err("count the spam") else {
+            return;
+        };
+        // Emptied already (the list not read again yet): nothing to say.
+        if count == SpamCount::default() {
+            return;
+        }
+        if count.doomed == 0 {
+            log::info!(
+                "nothing in spam to delete yet: {} emails came in the last {SPAM_GRACE_SECONDS} \
+                 seconds",
+                count.kept
+            );
+            self.list.update(cx, |list, cx| list.shake_delete_all(cx));
+            return;
+        }
+        let question = Words::empty_spam(count);
+        let what = "emptying spam".to_string();
+        confirm::ask(self, question, what, window, cx, move |_, _, cx| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_spam(before, cx));
+            result.log_err("empty spam");
         });
     }
 

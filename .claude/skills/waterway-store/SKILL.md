@@ -28,6 +28,7 @@ Start with README.md under Storage. Trace a mail action from `src/mail.rs` throu
 
 - A draft has its own thread. A reply points to its parent via `in_reply_to` and joins the parent's thread on send. Preserve Message-ID and References for sync.
 - `delete_draft` bypasses Trash. Undo via `restore_draft` reuses the ID and withdraws a queued destroy when possible. For other mail, keep `trashed_from` and `trashed_at`. Only `destroy_trash` purges it, mine not sent yet too: a queued send is held while its thread is in the Trash (`HELD` in `store/sync.rs`, kept in step by `due_changes`, `next_retry` and the counts) and due again once it leaves. Drop undo entries for purged messages. Permanent deletion replaces pending changes with `destroy=<jmap id>` only for server mail.
+- `destroy_spam(before)` empties Spam of the mail that came in, in threads whose `arrived_at` is before the cutoff (`SPAM_GRACE_SECONDS` before the click), and leaves mine in Sent, the thread in no drawer. Triggers from migration 30 set `threads.arrived_at` as a thread is made or moved, or a message is added to it or joins it: nothing in Rust writes it.
 
 ## Records on the server
 

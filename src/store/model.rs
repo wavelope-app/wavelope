@@ -544,6 +544,14 @@ pub enum Purge {
     Thread(ThreadId),
 }
 
+/// What emptying Spam would do (`Store::spam_to_destroy`): how many messages that came in go for
+/// good, and how many stay, in threads that came there, or had a message come in, since then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpamCount {
+    pub doomed: usize,
+    pub kept: usize,
+}
+
 /// A message being written. The signature isn't part of the body: it's added when it's sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {

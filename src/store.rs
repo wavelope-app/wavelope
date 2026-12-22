@@ -51,6 +51,10 @@ use schema::{MIGRATIONS, SCHEMA, migrate};
 /// How long the Trash keeps a message before it's deleted for good (`Store::destroy_trash`).
 pub const TRASH_DAYS: i64 = 30;
 
+/// What came into Spam this recently (`threads.arrived_at`) stays as Spam is emptied
+/// (`Store::destroy_spam`): mail nobody may have seen yet, come in just before or after.
+pub const SPAM_GRACE_SECONDS: i64 = 30;
+
 /// How much of the body a list row loads for its preview.
 const PREVIEW_CHARS: usize = 300;
 /// How much of the body to read for a preview: quotes are left out, so it can take more.

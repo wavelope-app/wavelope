@@ -354,7 +354,8 @@ fn keycap(key: &'static str, background: Hsla, border: Hsla, color: Hsla) -> Div
 pub const DANGER_BUTTON_HEIGHT: f32 = 36. * UI_SCALE;
 
 /// A button that deletes something for good: outlined in red, its label red too, nothing filled
-/// in (the Trash's "Permanently delete all", and a thread's there; each asks first).
+/// in (the Trash's "Permanently delete all", and a thread's there, and Spam's "Permanently delete
+/// all spam"; each asks first).
 pub fn danger_button(id: &'static str, label: &'static str, theme: &Theme) -> Stateful<Div> {
     let hover = theme.danger.opacity(0.08);
     div()

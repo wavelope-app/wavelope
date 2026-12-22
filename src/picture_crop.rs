@@ -1,21 +1,23 @@
 //! Cropping a picture chosen for a contact, over the editor: the picture under a circle, the rest
 //! of it dimmed around it. Dragging it moves it, as do the arrow keys; the slider under it zooms
-//! (as do the scroll wheel, about the mouse, and `=` and `-`). Done (Return) keeps what's in the
-//! circle (`contact_picture::cropped`), Cancel (Escape, or a click beside it) keeps nothing.
+//! (as do the scroll wheel, about the mouse, and `=` and `-`). Zoomed out past the picture, its
+//! background is around it (`contact_picture::background`: its color, or a checkerboard where
+//! it's see-through), as it's kept. Done (Return) keeps what's in the circle
+//! (`contact_picture::cropped`), Cancel (Escape, or a click beside it) keeps nothing.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ClickEvent, Context, DispatchPhase, EventEmitter, FocusHandle, Focusable,
+    App, Bounds, ClickEvent, Context, DispatchPhase, EventEmitter, FocusHandle, Focusable, Hsla,
     KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PathBuilder,
-    Pixels, Point, RenderImage, ScrollEvent, Window, actions, black, canvas, div, img, point,
-    prelude::*, px, white,
+    Pixels, Point, RenderImage, ScrollEvent, Window, actions, black, bounds, canvas, div, fill,
+    img, point, prelude::*, px, size, white,
 };
 use image::RgbaImage;
 
-use crate::contact_picture::{self, Crop, MAX_ZOOM};
+use crate::contact_picture::{self, Crop, MAX_ZOOM, MIN_ZOOM};
 use crate::debug_log;
 use crate::layout;
 use crate::theme::{self, theme, ui_px};
@@ -60,6 +62,13 @@ const KNOB: f32 = 16.;
 const MOVE_STEP: f32 = 10.;
 /// How much `=` and `-` zoom.
 const ZOOM_STEP: f32 = 1.25;
+/// A square of the checkerboard behind what's see-through, across.
+const CHECKER: f32 = 10.;
+/// The picture is drawn with this many pixels around it of its background's color, see-through:
+/// the GPU blends its edge with what's past it in its texture, and a see-through black there
+/// would draw a dark line along it over its background (`paint_background`); this fades it into
+/// its background's color instead.
+const SHOWN_AROUND: u32 = 4;
 const PADDING: f32 = 28.;
 
 /// What the mouse is dragging, from its button going down to its going up.
@@ -76,6 +85,11 @@ enum Dragging {
 pub struct PictureCrop {
     image: Arc<RgbaImage>,
     shown: Arc<RenderImage>,
+    /// What's around the picture past its edges (`contact_picture::background`), as the window
+    /// draws the picture's own colors.
+    background: Hsla,
+    /// Some of the picture, or its background, is see-through: a checkerboard behind it.
+    see_through: bool,
     crop: Crop,
     dragging: Option<Dragging>,
     /// Where the slider was drawn last, for the mouse on it.
@@ -95,8 +109,27 @@ impl PictureCrop {
     pub fn new(image: RgbaImage, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (width, height) = image.dimensions();
         debug_log(format_args!("cropping a picture: {width}×{height}"));
+        let around = contact_picture::background(&image);
+        let [r, g, b, a] = around.0;
+        debug_log(format_args!(
+            "its background: #{r:02x}{g:02x}{b:02x}{a:02x}"
+        ));
+        let see_through = a < 255 || image.pixels().any(|pixel| pixel.0[3] < 255);
+        let background = gpui::Rgba {
+            r: f32::from(r) / 255.,
+            g: f32::from(g) / 255.,
+            b: f32::from(b) / 255.,
+            a: f32::from(a) / 255.,
+        }
+        .into();
         // gpui draws BGRA.
-        let mut bgra = image.clone();
+        let mut bgra = RgbaImage::from_pixel(
+            width + 2 * SHOWN_AROUND,
+            height + 2 * SHOWN_AROUND,
+            image::Rgba([r, g, b, 0]),
+        );
+        let at = i64::from(SHOWN_AROUND);
+        image::imageops::replace(&mut bgra, &image, at, at);
         for pixel in bgra.pixels_mut() {
             pixel.0.swap(0, 2);
         }
@@ -107,6 +140,8 @@ impl PictureCrop {
             crop: Crop::middle((width, height)),
             image: Arc::new(image),
             shown,
+            background,
+            see_through,
             dragging: None,
             track: Rc::default(),
             view: Rc::default(),
@@ -162,7 +197,7 @@ impl PictureCrop {
             return;
         };
         let along = ((x - track.left()).as_f32() / track.size.width.as_f32()).clamp(0., 1.);
-        self.zoom_to(1. + along * (MAX_ZOOM - 1.), None, cx);
+        self.zoom_to(zoom_at(along), None, cx);
     }
 
     fn mouse_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -216,7 +251,8 @@ impl PictureCrop {
         cx.emit(PictureCropEvent::Cancelled);
     }
 
-    /// The picture, under the circle; dragged, it moves; the scroll wheel zooms about the mouse.
+    /// The picture, under the circle, its background around it; dragged, it moves; the scroll
+    /// wheel zooms about the mouse.
     fn render_view(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (width, height) = self.size();
         let scale = self.scale();
@@ -224,21 +260,45 @@ impl PictureCrop {
         let half = VIEW / 2.;
         let this = cx.entity().downgrade();
         let view = self.view.clone();
+        // Where the picture is in the view, its background's pixels around it with it.
+        let around = SHOWN_AROUND as f32;
+        let picture = bounds(
+            point(
+                px(half - (x + around) * scale),
+                px(half - (y + around) * scale),
+            ),
+            size(
+                px((width as f32 + 2. * around) * scale),
+                px((height as f32 + 2. * around) * scale),
+            ),
+        );
+        let (background, see_through) = (self.background, self.see_through);
         div()
             .id("crop view")
             .relative()
             .flex_none()
             .size(px(VIEW))
             .overflow_hidden()
-            .bg(black())
             .cursor_grab()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |view, _, window, _| {
+                        paint_background(view, picture, background, see_through, window)
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .child(
                 img(self.shown.clone())
                     .absolute()
-                    .left(px(half - x * scale))
-                    .top(px(half - y * scale))
-                    .w(px(width as f32 * scale))
-                    .h(px(height as f32 * scale))
+                    .left(picture.origin.x)
+                    .top(picture.origin.y)
+                    .w(picture.size.width)
+                    .h(picture.size.height)
                     .object_fit(ObjectFit::Fill),
             )
             .child(
@@ -292,7 +352,7 @@ impl PictureCrop {
     /// The slider (zoomed out on its left, in on its right), with − and + at its ends.
     fn render_slider(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = theme(cx).clone();
-        let along = (self.crop.zoom - 1.) / (MAX_ZOOM - 1.);
+        let along = along_at(self.crop.zoom);
         let track = self.track.clone();
         let step = |id: &'static str, label: &'static str, by: f32| {
             div()
@@ -380,6 +440,64 @@ impl PictureCrop {
                     ),
             )
             .child(step("zoom in", "+", ZOOM_STEP))
+    }
+}
+
+/// How far along the slider zoom `zoom` is (0 to 1), and the zoom that far along: evenly by how
+/// many times it's zoomed, so twice is as far as half.
+fn along_at(zoom: f32) -> f32 {
+    ((zoom / MIN_ZOOM).ln() / (MAX_ZOOM / MIN_ZOOM).ln()).clamp(0., 1.)
+}
+
+fn zoom_at(along: f32) -> f32 {
+    MIN_ZOOM * (MAX_ZOOM / MIN_ZOOM).powf(along)
+}
+
+/// What's behind the picture in the view (`view`, the picture at `picture` in it, with
+/// `SHOWN_AROUND` of its background): its `background` all over it, or with any of it
+/// see-through, a checkerboard, and its background around the picture, a pixel under its edges,
+/// so nothing shows between them.
+fn paint_background(
+    view: Bounds<Pixels>,
+    picture: Bounds<Pixels>,
+    background: Hsla,
+    see_through: bool,
+    window: &mut Window,
+) {
+    if !see_through {
+        window.paint_quad(fill(view, background));
+        return;
+    }
+    window.paint_quad(fill(view, white()));
+    let squares = (VIEW / CHECKER).ceil() as usize;
+    for row in 0..squares {
+        for column in (row % 2..squares).step_by(2) {
+            let at = point(px(column as f32 * CHECKER), px(row as f32 * CHECKER));
+            let square = bounds(view.origin + at, size(px(CHECKER), px(CHECKER)));
+            window.paint_quad(fill(square, gpui::hsla(0., 0., 0.85, 1.)));
+        }
+    }
+    if background.a == 0. {
+        return;
+    }
+    // Above, under, left and right of the picture.
+    let picture = bounds(view.origin + picture.origin, picture.size);
+    let under = px(1.);
+    let (top, bottom) = (picture.top() + under, picture.bottom() - under);
+    let (left, right) = (picture.left() + under, picture.right() - under);
+    let bands = [
+        (view.left(), view.top(), view.right(), top),
+        (view.left(), bottom, view.right(), view.bottom()),
+        (view.left(), top, left, bottom),
+        (right, top, view.right(), bottom),
+    ];
+    for (x0, y0, x1, y1) in bands {
+        let (y0, y1) = (y0.max(view.top()), y1.min(view.bottom()));
+        let (x0, x1) = (x0.max(view.left()), x1.min(view.right()));
+        if x1 > x0 && y1 > y0 {
+            let band = bounds(point(x0, y0), size(x1 - x0, y1 - y0));
+            window.paint_quad(fill(band, background));
+        }
     }
 }
 

@@ -126,8 +126,8 @@ const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
 const TRASH_NOTE_LINE_HEIGHT: f32 = 20. * UI_SCALE;
 const TRASH_NOTE_ABOVE: f32 = 18.;
 const TRASH_NOTE_BOTTOM: f32 = 22.;
-/// The room between the Trash's last row and its "Permanently delete all" (`Row::DeleteAll`),
-/// more than between rows: it's for all of them.
+/// The room between the Trash's (or Spam's) last row and its "Permanently delete all"
+/// (`Row::DeleteAll`), more than between rows: it's for all of them.
 const DELETE_ALL_ABOVE: f32 = 28.;
 /// A message's subject and the start of its text, in the interface's scale.
 const SUBJECT_SIZE: f32 = 19. * UI_SCALE;
@@ -161,6 +161,9 @@ pub enum MailListEvent {
     OpenInWindow(EmailId),
     /// The Trash's "Permanently delete all": everything in it deleted for good, once asked.
     EmptyTrash,
+    /// Spam's "Permanently delete all spam": what's in it deleted for good, once asked, but for
+    /// what came there in the last 30 seconds (`Store::destroy_spam`).
+    EmptySpam,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +186,8 @@ enum Row {
     /// The end of what's loaded, with more to come: showing it loads the next page.
     More,
     /// The Trash's last row, under its mail, in the middle: "Permanently delete all", outlined in
-    /// red (`MailListEvent::EmptyTrash`: it asks first).
+    /// red (`MailListEvent::EmptyTrash`: it asks first); Spam's, "Permanently delete all spam"
+    /// (`MailListEvent::EmptySpam`).
     DeleteAll,
     /// A message's row leaving the list (`MailList::leaving`), by its place there.
     Leaving(usize),
@@ -312,6 +316,9 @@ pub struct MailList {
     /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot on an
     /// email`).
     logged_dot: Option<EmailId>,
+    /// When "Permanently delete all" (Spam's) began to shake its head, with nothing it may delete
+    /// yet (`shake_delete_all`), and whether it's been drawn shaking (and logged).
+    delete_all_shaken: Option<(Instant, bool)>,
 }
 
 impl EventEmitter<MailListEvent> for MailList {}
@@ -343,6 +350,7 @@ impl MailList {
             marked_rows: HashSet::new(),
             logged_marks: Vec::new(),
             logged_dot: None,
+            delete_all_shaken: None,
         };
         this.reload(cx);
         this
@@ -1203,7 +1211,7 @@ impl MailList {
                 }
                 render_more(cx)
             }
-            Row::DeleteAll => self.render_delete_all(cx),
+            Row::DeleteAll => self.render_delete_all(window, cx),
             // Drawn as it moves, above.
             Row::Leaving(_) => div().into_any_element(),
         };
@@ -1269,32 +1277,81 @@ impl MailList {
             .into_any_element()
     }
 
-    /// The Trash's "Permanently delete all", under its mail, in the middle.
-    fn render_delete_all(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The Trash's "Permanently delete all", or Spam's "Permanently delete all spam", under its
+    /// mail, in the middle; shaking its head as `shake_delete_all` has it.
+    fn render_delete_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let spam = self.mode == ListMode::Mailbox(Mailbox::Junk);
+        let (id, label, place) = if spam {
+            (
+                "empty-spam",
+                "Permanently delete all spam",
+                "empty spam button",
+            )
+        } else {
+            (
+                "empty-trash",
+                "Permanently delete all",
+                "empty trash button",
+            )
+        };
+        let offset = self.delete_all_offset(window, cx);
         let theme = theme(cx);
+        let button = ui::danger_button(id, label, theme)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(if spam {
+                    MailListEvent::EmptySpam
+                } else {
+                    MailListEvent::EmptyTrash
+                })
+            }))
+            // Where it is, for the e2e test to click.
+            .child(
+                canvas(
+                    move |bounds, _, _| layout::log_position(place.into(), bounds.center()),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                // From its top left: the button's padding would push it over.
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
         div()
             .pt(px(DELETE_ALL_ABOVE))
             .flex()
             .justify_center()
-            .child(
-                ui::danger_button("empty-trash", "Permanently delete all", theme)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(MailListEvent::EmptyTrash)))
-                    // Where it is, for the e2e test to click.
-                    .child(
-                        canvas(
-                            |bounds, _, _| {
-                                layout::log_position("empty trash button".into(), bounds.center())
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        // From its top left: the button's padding would push it over.
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    ),
-            )
+            .child(div().relative().left(px(offset)).child(button))
             .into_any_element()
+    }
+
+    /// "Permanently delete all" shakes its head (Spam's, with nothing in it that came there more
+    /// than 30 seconds ago: `Root::ask_empty_spam`), as a message does at a move it refuses
+    /// (`shake.rs`). Not with Reduce Motion.
+    pub fn shake_delete_all(&mut self, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            return;
+        }
+        self.delete_all_shaken = Some((crate::now(cx), false));
+        cx.notify();
+    }
+
+    /// How far to the side "Permanently delete all" is as it shakes (none, not shaking), asking
+    /// for another frame meanwhile. Logs `shook the delete all button` as it's first drawn so.
+    fn delete_all_offset(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
+        let Some((started, drawn)) = &mut self.delete_all_shaken else {
+            return 0.;
+        };
+        let elapsed = crate::now(cx).saturating_duration_since(*started);
+        if elapsed >= shake::DURATION {
+            self.delete_all_shaken = None;
+            return 0.;
+        }
+        if !*drawn {
+            *drawn = true;
+            crate::debug_log(format_args!("shook the delete all button"));
+        }
+        window.request_animation_frame();
+        shake::at(elapsed)
     }
 
     /// A message's sheet, at the top of its row; selected, with the gold dot beside its first
@@ -2276,7 +2333,7 @@ fn mailbox_rows(
         rows.push(Row::More);
     }
     // All of it, loaded or not.
-    if mailbox == Mailbox::Trash {
+    if matches!(mailbox, Mailbox::Trash | Mailbox::Junk) {
         rows.push(Row::DeleteAll);
     }
     rows
@@ -2599,29 +2656,35 @@ mod tests {
     }
 
     #[test]
-    fn the_trash_ends_with_permanently_delete_all_after_all_of_it() {
+    fn the_trash_and_spam_end_with_permanently_delete_all_after_all_of_it() {
         let store = Store::open_in_memory().unwrap();
         sample::seed(&store).unwrap();
-        let trash = load(&store, &ListMode::Mailbox(Mailbox::Trash), None, PAGE);
-        assert!(!trash.is_empty());
-        let rows = mailbox_rows(Mailbox::Trash, &trash, false, Local::now());
-        assert_eq!(rows.last(), Some(&Row::DeleteAll));
-        assert_eq!(rows.iter().filter(|row| **row == Row::DeleteAll).count(), 1);
-        // With more to load, under "Loading more…": it's for all of it.
-        let rows = mailbox_rows(Mailbox::Trash, &trash, true, Local::now());
-        assert!(matches!(
-            rows[rows.len() - 2..],
-            [Row::More, Row::DeleteAll]
-        ));
-        assert!(
-            (row_height(&rows, rows.len() - 1) - (DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT))
-                .abs()
-                < 0.01
-        );
-        // Empty, there's nothing to delete; nor anywhere else.
-        let rows = mailbox_rows(Mailbox::Trash, &[], false, Local::now());
-        assert!(!rows.contains(&Row::DeleteAll));
-        for mailbox in Mailbox::ALL.into_iter().filter(|m| *m != Mailbox::Trash) {
+        for mailbox in [Mailbox::Trash, Mailbox::Junk] {
+            let emails = load(&store, &ListMode::Mailbox(mailbox), None, PAGE);
+            assert!(!emails.is_empty());
+            let rows = mailbox_rows(mailbox, &emails, false, Local::now());
+            assert_eq!(rows.last(), Some(&Row::DeleteAll));
+            assert_eq!(rows.iter().filter(|row| **row == Row::DeleteAll).count(), 1);
+            // With more to load, under "Loading more…": it's for all of it.
+            let rows = mailbox_rows(mailbox, &emails, true, Local::now());
+            assert!(matches!(
+                rows[rows.len() - 2..],
+                [Row::More, Row::DeleteAll]
+            ));
+            assert!(
+                (row_height(&rows, rows.len() - 1) - (DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT))
+                    .abs()
+                    < 0.01
+            );
+            // Empty, there's nothing to delete.
+            let rows = mailbox_rows(mailbox, &[], false, Local::now());
+            assert!(!rows.contains(&Row::DeleteAll));
+        }
+        // Nor anywhere else.
+        let others = Mailbox::ALL
+            .into_iter()
+            .filter(|m| !matches!(m, Mailbox::Trash | Mailbox::Junk));
+        for mailbox in others {
             let emails = load(&store, &ListMode::Mailbox(mailbox), None, PAGE);
             let rows = mailbox_rows(mailbox, &emails, false, Local::now());
             assert!(!rows.contains(&Row::DeleteAll), "{mailbox:?}");

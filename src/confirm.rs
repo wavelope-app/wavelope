@@ -2,8 +2,10 @@
 //! News files their mail there from now on (`⇧N`); moving an approved sender's message to spam
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
 //! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
-//! delete this thread" all of it; merging contacts (`m` on the index) makes them one for good;
-//! blocking a contact (`e` on the index or their page) sends all their mail to Blocked.
+//! delete this thread" all of it, as emptying Spam does what's in it ("Permanently delete all
+//! spam"), but for what came in the last 30 seconds; merging contacts (`m` on the index) makes
+//! them one for good; blocking a contact (`e` on the index or their page) sends all their mail to
+//! Blocked.
 //! Over the page, a sheet with the question and its two answers, each led by its key: Return does
 //! it, Escape doesn't (nor does a click beside the sheet, or the keyboard going elsewhere: another
 //! tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context, where the mail
@@ -19,7 +21,9 @@ use anyhow::Context as _;
 use crate::LogErr;
 use crate::address::Address;
 use crate::mail::{self, Ask, MailAction};
-use crate::store::{Contact, EmailId, MailHere, Purge, Store, SyncAccount};
+use crate::store::{
+    Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, Store, SyncAccount,
+};
 use crate::theme::{self, theme, ui_px};
 use crate::ui;
 
@@ -467,6 +471,31 @@ impl Words {
         }
     }
 
+    /// Whether to empty Spam ("Permanently delete all spam", under its mail): `count.doomed`
+    /// messages deleted for good, and `count.kept`, come in the last `SPAM_GRACE_SECONDS`,
+    /// staying.
+    pub fn empty_spam(count: SpamCount) -> Self {
+        let messages = match (count.doomed, count.kept) {
+            (1, 0) => "the message".to_string(),
+            (doomed, 0) => format!("all {doomed} messages"),
+            (1, _) => "1 message".to_string(),
+            (doomed, _) => format!("{doomed} messages"),
+        };
+        let seconds = SPAM_GRACE_SECONDS;
+        let kept = match count.kept {
+            0 => String::new(),
+            1 => format!(" The one that came in the last {seconds} seconds stays."),
+            kept => format!(" The {kept} that came in the last {seconds} seconds stay."),
+        };
+        Words {
+            title: "Permanently delete all spam?".into(),
+            detail: format!(
+                "This permanently deletes {messages} in Spam.{kept} It can't be undone."
+            ),
+            yes: "Delete all",
+        }
+    }
+
     /// Whether to delete a thread in the Trash for good ("Permanently delete this thread"),
     /// `count` messages.
     pub fn delete_thread(count: usize) -> Self {
@@ -526,6 +555,29 @@ mod tests {
         assert_eq!(
             detail(3),
             "This permanently deletes all 3 messages in the Trash. It can't be undone."
+        );
+    }
+
+    #[test]
+    fn emptying_spam_says_how_many_go_and_how_many_that_just_came_in_stay() {
+        let detail = |doomed, kept| Words::empty_spam(SpamCount { doomed, kept }).detail;
+        assert_eq!(
+            detail(1, 0),
+            "This permanently deletes the message in Spam. It can't be undone."
+        );
+        assert_eq!(
+            detail(4, 0),
+            "This permanently deletes all 4 messages in Spam. It can't be undone."
+        );
+        assert_eq!(
+            detail(1, 1),
+            "This permanently deletes 1 message in Spam. The one that came in the last 30 \
+             seconds stays. It can't be undone."
+        );
+        assert_eq!(
+            detail(4, 2),
+            "This permanently deletes 4 messages in Spam. The 2 that came in the last 30 \
+             seconds stay. It can't be undone."
         );
     }
 

@@ -30,6 +30,7 @@ mod dock;
 mod drawers;
 mod edit_contact;
 mod empty;
+mod empty_spam;
 mod find;
 mod first_launch;
 mod forward;
@@ -99,6 +100,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("link-editor", link_editor::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
+    ("empty-spam", empty_spam::run),
     ("thread", thread::run),
     ("find", find::run),
     ("history", history::run),

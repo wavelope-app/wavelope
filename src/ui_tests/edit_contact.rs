@@ -5,7 +5,8 @@
 //! refused (an address is one contact's: merging is `merge`'s); her language, on her card and
 //! picked in the editor; her picture, an image dropped on it (choosing one is macOS's panel,
 //! which nothing reaches off screen), and taken off; a contact added by hand (New contact, at the
-//! top right of the index, or `n`).
+//! top right of the index, or `n`), and a logo as her picture, zoomed out past its edges, white
+//! or see-through around it as its edges are.
 
 use std::time::Duration;
 
@@ -470,5 +471,77 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("new-contact-page");
     ui.key_logs("escape", "Escape: the index", "showed contacts")?;
     let listed = ui.at(&format!("contact {zuzana} in the list")).is_some();
-    ui.check("listed, under Z, selected", listed)
+    ui.check("listed, under Z, selected", listed)?;
+
+    ui.step(
+        "A logo with no room around it, zoomed out past its edges: its background around it, \
+         white as its edges are, as it's kept; see-through, it stays so",
+    );
+    let (black, white, clear) = ([20, 20, 20, 255], [255; 4], [0; 4]);
+    for (name, background, said) in [
+        ("logo.png", white, "#ffffffff"),
+        ("clear-logo.png", clear, "#00000000"),
+    ] {
+        // Black from its top to its bottom, in its middle: touching its edges.
+        let path = ui.file(name);
+        image::RgbaImage::from_fn(300, 100, |x, _| {
+            image::Rgba(if (100..200).contains(&x) {
+                black
+            } else {
+                background
+            })
+        })
+        .save(&path)
+        .expect("write the logo");
+        ui.key_logs("i", "i edits her", &format!("editing contact {zuzana}"))?;
+        let at = ui.at("contact picture").expect("her picture");
+        ui.log_mark();
+        ui.drop_file(at, &path);
+        let cropping = ui.log_since("cropping a picture: 300×100");
+        ui.check(&format!("{name} dropped on it, under its circle"), cropping)?;
+        let found = ui.log_since(&format!("its background: {said}"));
+        ui.check(&format!("its background: {said}"), found)?;
+        // The slider near its left end, then - as far as it goes: twice its height across.
+        let slider = ui.at("zoom slider").expect("the zoom slider");
+        ui.click((slider.0 - 95, slider.1));
+        ui.key_logs("-", "- zooms out", "key -: picture_crop::ZoomOut")?;
+        ui.wait(Duration::from_millis(300));
+        ui.shot(&format!("crop-{}", name.trim_end_matches(".png")));
+        let done = ui.at("crop done button").expect("Done");
+        ui.log_mark();
+        ui.click(done);
+        let cropped = ui.log_since("cropped the picture at zoom 0.50: 200×200 at 50,-50");
+        ui.check(
+            "Done: zoomed out all the way, past its top and bottom",
+            cropped,
+        )?;
+        ui.key_logs(
+            "enter",
+            "Return saves her",
+            &format!("saved contact {zuzana}"),
+        )?;
+        let picture: Vec<u8> = rusqlite::Connection::open(&ui.db)
+            .unwrap()
+            .query_row(
+                "select picture from contacts where id = ?1",
+                [&zuzana],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        let pixels = image::load_from_memory(&picture)
+            .map(|image| image.to_rgba8())
+            .ok();
+        let at = |x, y| pixels.as_ref().map(|pixels| pixels.get_pixel(x, y).0);
+        ui.check(
+            "kept: the logo in the middle, its background past its top, beside it and in the \
+             corners",
+            at(100, 100) == Some(black)
+                && at(100, 10) == Some(background)
+                && at(10, 100) == Some(background)
+                && at(3, 3) == Some(background),
+        )?;
+    }
+    ui.wait(Duration::from_millis(300));
+    ui.shot("logo-kept");
+    Ok(())
 }

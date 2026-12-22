@@ -390,6 +390,41 @@ scenario_spam() {
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"
   check "one window again" wait_for 3 windows_are 1
+
+  # Tested off screen too (src/ui_tests/empty_spam.rs). Here, the real click and this Mac's clock:
+  # the app's against the database's. The sample's spam made to have come just now, or a minute
+  # ago, behind the app's back (no checkpoint, which is the app's archive's to make).
+  step "Permanently delete all spam: what came in the last 30 seconds stays"
+  local now="strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+  sql "PRAGMA wal_autocheckpoint = 0; UPDATE threads SET arrived_at = $now WHERE mailbox = 'junk'" \
+    >/dev/null
+  key $KEY_G shift
+  check "Permanently delete all spam under its mail" wait_for 3 log_has "empty spam button at "
+  sleep 0.3
+  position=$(grep -o "empty spam button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "all four just came: it shakes its head" wait_for 3 log_since "shook the delete all button"
+  check "nothing deleted" wait_for 3 log_since "nothing in spam to delete yet: 4 emails"
+  local newest
+  newest=$(sql "SELECT e.id FROM emails e JOIN threads t ON t.id = e.thread_id
+                WHERE t.mailbox = 'junk' ORDER BY e.received_at DESC LIMIT 1")
+  sql "PRAGMA wal_autocheckpoint = 0;
+       UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 seconds')
+       WHERE mailbox = 'junk' AND id <> (SELECT thread_id FROM emails WHERE id = $newest)" \
+    >/dev/null
+  sleep 0.5
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "three a minute old: it asks first" wait_for 3 log_since "asked about emptying spam"
+  sleep 0.4
+  shot 04d-empty-spam-question
+  log_mark
+  key $KEY_RETURN
+  check "Return deletes the three for good" wait_for 3 log_since "emptied spam: 3 emails"
+  check "the newest stays in Spam" equals "$(mailbox_of "$newest")" junk
+  sleep 0.5
+  shot 04e-spam-emptied
 }
 
 scenario_drawers() {
