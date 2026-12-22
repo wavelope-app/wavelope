@@ -84,6 +84,8 @@ const HANDLE_GAP: f32 = 3.;
 /// An address's field, and what it says as it changes.
 struct AddressField {
     field: Entity<TextField>,
+    /// Whose it is, if it's someone else's (`ContactEditor::someone_elses`), as it was typed.
+    hint: Option<SharedString>,
     _changed: Subscription,
 }
 
@@ -246,9 +248,14 @@ impl ContactEditor {
             field.set_text(&text, text.len(), cx);
             field
         });
+        let hint = self.someone_elses(&text, cx);
         let _changed = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
             if let TextFieldEvent::Changed = event {
                 this.error = None;
+                if let Some(index) = this.index_of(field.entity_id()) {
+                    let text = field.read(cx).text().to_string();
+                    this.addresses[index].hint = this.someone_elses(&text, cx);
+                }
                 // Something typed in the empty one at the end: another comes under it.
                 let last = this.addresses.last().map(|last| &last.field) == Some(field);
                 if last && !field.read(cx).text().trim().is_empty() {
@@ -257,7 +264,11 @@ impl ContactEditor {
                 cx.notify();
             }
         });
-        self.addresses.push(AddressField { field, _changed });
+        self.addresses.push(AddressField {
+            field,
+            hint,
+            _changed,
+        });
     }
 
     /// Every field, in their order, as Tab goes through them.
@@ -636,7 +647,7 @@ impl ContactEditor {
             let dragged = self.dragging == Some(id);
             let hint = match dragged {
                 true => None,
-                false => self.someone_elses(&text, cx),
+                false => address.hint.clone(),
             };
             let handle = (handles && !last && !dragged && !empty)
                 .then(|| self.render_handle(index, id, &text, theme));

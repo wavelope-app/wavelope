@@ -206,18 +206,7 @@ impl Rich {
             if link && all {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         if !all {
             spans.push(Span { range, style });
@@ -243,18 +232,7 @@ impl Rich {
             if url.is_none() {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         if let Some(url) = url {
             spans.push(Span {
@@ -279,18 +257,7 @@ impl Rich {
             if matches!(span.style, Style::Link(_)) {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         self.spans = spans;
         self.normalize();
@@ -413,6 +380,19 @@ impl Rich {
         }
         self.spans = merged;
     }
+}
+
+/// What's left of `span` with `range` taken out of it: what's before it, and what's after.
+fn outside(span: Span, range: &Range<usize>) -> impl Iterator<Item = Span> + use<> {
+    let before = span.range.start..span.range.end.min(range.start);
+    let after = span.range.start.max(range.end)..span.range.end;
+    [before, after]
+        .into_iter()
+        .filter(|left| !left.is_empty())
+        .map(move |range| Span {
+            range,
+            style: span.style.clone(),
+        })
 }
 
 /// A word without the punctuation after it, which isn't its URL's; a `)` goes only with none

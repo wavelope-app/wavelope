@@ -49,7 +49,8 @@ impl Address {
 }
 
 /// Splits a list of addresses at commas and semicolons (not inside quotes or angle brackets).
-/// Each part is `Name <email>`, `"Name, Quoted" <email>` or a bare address. In quotes, `\"` is a quote and `\\` a backslash.
+/// Each part is `Name <email>`, `"Name, Quoted" <email>` or a bare address. In quotes, `\"` is a
+/// quote and `\\` a backslash.
 pub fn parse_list(text: &str) -> Vec<Address> {
     parts(text)
         .into_iter()
