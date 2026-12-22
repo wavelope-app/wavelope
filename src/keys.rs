@@ -305,9 +305,10 @@ pub fn bind_keys(cx: &mut App) {
             HistoryForward,
             Some("MainWindow && !Compose && !Modal"),
         ),
-        // ⌘Z outside a text field undoes the last thing done to a message. In a field the
-        // field's own binding runs, and undoes typing.
+        // ⌘Z outside a text field undoes the last thing done to a message, and ⇧⌘Z does it
+        // again. In a field the field's own bindings run, and undo and redo typing.
         KeyBinding::new("cmd-z", text_field::Undo, any),
+        KeyBinding::new("cmd-shift-z", text_field::Redo, any),
         // Escape outside a text field still closes a menu or goes back a page. Inside a field,
         // the field's own binding runs first and this one only if the field let it through.
         KeyBinding::new("escape", text_field::DismissMenu, any),

@@ -799,6 +799,34 @@ impl Store {
         self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// All an action can change, a line for each thread (where it is), message (its thread, and
+    /// whether it's read) and contact (their flags): for a test to tell whether it's as it was.
+    #[cfg(test)]
+    pub fn filed(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (table, columns) in [
+            (
+                "threads",
+                "id, mailbox, trashed_from, trashed_at, blocked_from, spam_from, held_out_of",
+            ),
+            ("emails", "id, thread_id, role, seen, subject"),
+            ("contacts", "id, approved, news, blocked, spam"),
+        ] {
+            let select = format!("SELECT {columns} FROM {table} ORDER BY id");
+            let mut statement = self.connection.prepare_cached(&select).unwrap();
+            let count = statement.column_count();
+            let rows = statement.query_map([], |row| {
+                let values = (0..count).map(|column| row.get::<_, rusqlite::types::Value>(column));
+                Ok(format!(
+                    "{table}: {:?}",
+                    values.collect::<rusqlite::Result<Vec<_>>>()?
+                ))
+            });
+            lines.extend(rows.unwrap().map(Result::unwrap));
+        }
+        lines
+    }
+
     #[cfg(test)]
     pub fn unseen_count(&self, mailbox: Mailbox) -> Result<usize> {
         static SQL: LazyLock<String> = LazyLock::new(|| {

@@ -111,23 +111,43 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let selected = match self.page {
-            Page::Contacts => self.contacts.read(cx).selected(),
-            _ => None,
-        };
+        let selected = self.selected_contact(cx);
         let result = mail::mail(cx).update(cx, |mail, cx| mail.move_contacts(ids, to, cx));
         let Some((moved, refused)) = result.log_err("move contacts") else {
             return;
         };
         let moved: Vec<ContactId> = moved.iter().map(|moved| moved.contact).collect();
-        let Some(&first) = moved.first() else {
-            return;
-        };
-        let on_index = matches!(self.page, Page::Contacts);
-        if on_index {
+        if !moved.is_empty() && matches!(self.page, Page::Contacts) {
             self.contacts
                 .update(cx, |contacts, cx| contacts.keep_marked(&refused, cx));
         }
+        self.contacts_moved(&moved, to, selected, window, cx);
+    }
+
+    /// The card with the gold dot on the index.
+    pub(super) fn selected_contact(&self, cx: &gpui::App) -> Option<ContactId> {
+        match self.page {
+            Page::Contacts => self.contacts.read(cx).selected(),
+            _ => None,
+        }
+    }
+
+    /// Contacts `moved` went to `to`'s drawer, `selected` the index's card selected till then: if
+    /// they show, their pictures fly there.
+    pub(super) fn contacts_moved(
+        &mut self,
+        moved: &[ContactId],
+        to: ContactStatus,
+        selected: Option<ContactId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on_index = matches!(self.page, Page::Contacts);
+        let on_their_page = matches!(self.page, Page::List)
+            && (self.list.read(cx).contact()).is_some_and(|contact| moved.contains(&contact.id));
+        let Some(&first) = moved.first().filter(|_| on_index || on_their_page) else {
+            return;
+        };
         if cx.reduce_motion() {
             return;
         }
@@ -135,7 +155,7 @@ impl Root {
         let started = crate::now(cx);
         let lifts = if on_index {
             self.contacts.update(cx, |contacts, cx| {
-                contacts.send_off(&moved, lead, started, cx)
+                contacts.send_off(moved, lead, started, cx)
             })
         } else {
             let lift =

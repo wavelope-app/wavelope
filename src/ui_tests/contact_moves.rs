@@ -243,7 +243,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let back = ui.log_since(&format!("flew contact {first} back from new senders"));
     ui.check("one picture flies back", back)?;
     let now = count(ui, "approved");
-    ui.equals("both approved again", now, approved)?;
+    ui.equals("both approved again", now, approved.clone())?;
     for shot in ["one", "splitting", "unfolding"] {
         ui.wait(ms(200));
         ui.shot(&format!("two-back-{shot}"));
@@ -256,6 +256,22 @@ pub fn run(ui: &mut Ui) -> Checked {
         farther,
     )?;
     ui.shot("two-back");
+    ui.log_mark();
+    ui.key("cmd-shift-z");
+    for id in [first, second] {
+        let redone = ui.log_since(&format!("redid moving contact {id} to drawer new senders"));
+        ui.check(&format!("⇧⌘Z: contact {id} moved again"), redone)?;
+    }
+    let flew = ui.log_since(&format!("flew contact {first} to new senders"));
+    ui.check("the selected one's picture flies", flew)?;
+    ui.wait(ms(1400));
+    let gathered = ui.apart(&flying(first), &flying(second));
+    let closer = gathered.first() > gathered.last() && gathered.len() >= 4;
+    ui.check("the other's gathers into it", closer)?;
+    ui.key("cmd-z");
+    let now = count(ui, "approved");
+    ui.equals("⌘Z: both approved again", now, approved)?;
+    ui.wait(ms(1300));
 
     ui.step("A count moves as many from the selected one down: 2s");
     ui.key("g j");

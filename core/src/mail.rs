@@ -89,7 +89,8 @@ impl MailAction {
     }
 }
 
-/// What changed, as it was before: an undo puts it back.
+/// What changed, as it was before: an undo puts it back. Putting it back gives the same of how it
+/// was till then (`revert_all`), for a redo, and so on.
 #[derive(Clone, Debug)]
 enum Revert {
     Thread {
@@ -109,6 +110,8 @@ enum Revert {
     },
     /// A draft deleted for good, back in Drafts.
     Draft(Arc<DeletedDraft>),
+    /// A draft that's back in Drafts, deleted again.
+    DeleteDraft(EmailId),
     /// Messages held out, back in the thread they were held out of.
     Rejoin {
         emails: Vec<EmailId>,
@@ -122,7 +125,7 @@ enum Revert {
     },
 }
 
-/// A done action, for its undo.
+/// A done action, for its undo (or, undone, its redo).
 #[derive(Clone, Debug)]
 pub struct Done {
     /// The message it was done to: where its envelope flies from, and back to after an undo.
@@ -164,24 +167,102 @@ pub enum Undo {
     Contacts(Vec<ContactMove>),
 }
 
-/// What's been done since launch, for ⌘Z: the one way a front end does anything to mail that can be
-/// undone.
+impl Undo {
+    /// It the other way: undone (`back`), or done again. What puts it back again, the same way.
+    fn turn(&self, store: &Store, back: bool) -> Result<Self> {
+        fn each<T>(all: &[T], back: bool, turn: impl Fn(&T) -> Result<T>) -> Result<Vec<T>> {
+            // Undone, the last thing done first; done again, in the order they were.
+            let mut turned = match back {
+                true => all.iter().rev().map(turn).collect::<Result<Vec<_>>>()?,
+                false => all.iter().map(turn).collect::<Result<Vec<_>>>()?,
+            };
+            if back {
+                turned.reverse();
+            }
+            Ok(turned)
+        }
+        store.in_transaction(|store| {
+            Ok(match self {
+                Undo::Mail(group) => Undo::Mail(each(group, back, |done| revert(store, done))?),
+                Undo::Contacts(moves) => Undo::Contacts(each(moves, back, |moved| {
+                    let revert = revert_all(store, &moved.revert)?;
+                    Ok(ContactMove {
+                        revert,
+                        ..moved.clone()
+                    })
+                })?),
+            })
+        })
+    }
+
+    /// Says what was undone, or redone (`word`): each message, or contact.
+    fn log(&self, word: &str) {
+        match self {
+            Undo::Mail(group) => {
+                for done in group {
+                    log::info!(
+                        "{word} {} of email {} in thread {}",
+                        done.label,
+                        done.email_id,
+                        done.thread_id
+                    );
+                }
+            }
+            Undo::Contacts(moves) => {
+                for moved in moves {
+                    log::info!(
+                        "{word} moving contact {} to drawer {}",
+                        moved.contact,
+                        moved.to.code()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// What's been done since launch, for ⌘Z, and undone, for ⇧⌘Z: the one way a front end does
+/// anything to mail that can be undone.
 #[derive(Default)]
 pub struct Actions {
     /// The last one last, each what one key did: to a message, or to every row marked
     /// (`perform_all`), or to contacts (`move_contacts`). ⌘Z undoes them one at a time.
     undo_stack: Vec<Undo>,
+    /// What ⌘Z undid, the last one last, for ⇧⌘Z to do again: until something else is done.
+    redo_stack: Vec<Undo>,
 }
 
 impl Actions {
-    /// Forgets what ⌘Z would undo: the mail it was done to is gone (another account's in its
-    /// place: `account::Connecting::take_over`).
+    /// Forgets what ⌘Z would undo, and ⇧⌘Z redo: the mail it was done to is gone (another
+    /// account's in its place: `account::Connecting::take_over`).
     pub fn forget_undo(&mut self) {
         self.undo_stack.clear();
+        self.redo_stack.clear();
+    }
+
+    /// Something was done that isn't an action to undo (a draft written, a contact edited): what
+    /// was undone before it isn't done again over it.
+    pub fn forget_redo(&mut self) {
+        self.redo_stack.clear();
     }
 
     pub fn can_undo(&self) -> bool {
         !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
+    /// What ⇧⌘Z does again: where it is now, before it goes, is the front end's to look up.
+    pub fn next_redo(&self) -> Option<&Undo> {
+        self.redo_stack.last()
+    }
+
+    /// Something was done: ⌘Z undoes it, and what was undone before it is forgotten.
+    fn did(&mut self, done: Undo) {
+        self.undo_stack.push(done);
+        self.redo_stack.clear();
     }
 
     /// Does `action` to a message. Returns what was done, or `None` if there was nothing to
@@ -195,7 +276,7 @@ impl Actions {
     ) -> Result<Option<Done>> {
         let done = apply(store, action, email_id)?;
         match &done {
-            Some(done) => self.undo_stack.push(Undo::Mail(vec![done.clone()])),
+            Some(done) => self.did(Undo::Mail(vec![done.clone()])),
             None => log::info!("refused {} of email {email_id}", action.code()),
         }
         Ok(done)
@@ -224,7 +305,7 @@ impl Actions {
             log::info!("refused {} of email {id}", action.code());
         }
         if !done.is_empty() {
-            self.undo_stack.push(Undo::Mail(done.clone()));
+            self.did(Undo::Mail(done.clone()));
         }
         Ok((done, refused))
     }
@@ -258,7 +339,7 @@ impl Actions {
             }
         }
         if !moved.is_empty() {
-            self.undo_stack.push(Undo::Contacts(moved.clone()));
+            self.did(Undo::Contacts(moved.clone()));
         }
         Ok((moved, refused))
     }
@@ -266,41 +347,27 @@ impl Actions {
     /// ⌘Z: puts back what the last action changed (to every message, or contact, it was done
     /// to). Returns it.
     pub fn undo(&mut self, store: &Store) -> Result<Option<Undo>> {
-        let Some(undo) = self.undo_stack.pop() else {
+        let Some(last) = self.undo_stack.last() else {
             return Ok(None);
         };
-        let reverted = store.in_transaction(|store| match &undo {
-            Undo::Mail(group) => group.iter().rev().try_for_each(|done| revert(store, done)),
-            Undo::Contacts(moves) => {
-                (moves.iter().rev()).try_for_each(|moved| revert_all(store, &moved.revert))
-            }
-        });
-        if let Err(error) = reverted {
-            self.undo_stack.push(undo);
-            return Err(error);
-        }
-        match &undo {
-            Undo::Mail(group) => {
-                for done in group {
-                    log::info!(
-                        "undid {} of email {} in thread {}",
-                        done.label,
-                        done.email_id,
-                        done.thread_id
-                    );
-                }
-            }
-            Undo::Contacts(moves) => {
-                for moved in moves {
-                    log::info!(
-                        "undid moving contact {} to drawer {}",
-                        moved.contact,
-                        moved.to.code()
-                    );
-                }
-            }
-        }
-        Ok(Some(undo))
+        let undone = last.turn(store, true)?;
+        self.undo_stack.pop();
+        undone.log("undid");
+        self.redo_stack.push(undone.clone());
+        Ok(Some(undone))
+    }
+
+    /// ⇧⌘Z: what ⌘Z undid last is as it was before that, without asking again (a message deleted
+    /// is in the Trash since it was first put there). ⌘Z undoes it again. Returns it.
+    pub fn redo(&mut self, store: &Store) -> Result<Option<Undo>> {
+        let Some(last) = self.redo_stack.last() else {
+            return Ok(None);
+        };
+        let redone = last.turn(store, false)?;
+        self.redo_stack.pop();
+        redone.log("redid");
+        self.undo_stack.push(redone.clone());
+        Ok(Some(redone))
     }
 
     /// Empties the Trash: everything in it deleted for good, once that's been asked. Returns how
@@ -356,19 +423,21 @@ impl Actions {
         Ok(self.forget(&store.destroy_trash(purge)?))
     }
 
-    /// What was done to messages deleted for good, gone from ⌘Z with them: there's nothing to
-    /// put back. Returns how many there were.
+    /// What was done to messages deleted for good, gone from ⌘Z (and ⇧⌘Z) with them: there's
+    /// nothing to put back. Returns how many there were.
     fn forget(&mut self, destroyed: &[EmailId]) -> usize {
         // A missing thread can still be restored by undo (deleted drafts, held-out mail).
         // Only discard actions on the very messages this purge removed.
         let purged: std::collections::HashSet<_> = destroyed.iter().copied().collect();
-        self.undo_stack.retain_mut(|undo| match undo {
-            Undo::Mail(group) => {
-                group.retain(|done| !purged.contains(&done.email_id));
-                !group.is_empty()
-            }
-            Undo::Contacts(_) => true,
-        });
+        for stack in [&mut self.undo_stack, &mut self.redo_stack] {
+            stack.retain_mut(|undo| match undo {
+                Undo::Mail(group) => {
+                    group.retain(|done| !purged.contains(&done.email_id));
+                    !group.is_empty()
+                }
+                Undo::Contacts(_) => true,
+            });
+        }
         destroyed.len()
     }
 }
@@ -1230,54 +1299,108 @@ pub fn move_contact(
     }))
 }
 
-/// Puts back what an action changed, all of it or nothing.
-pub fn revert(store: &Store, done: &Done) -> Result<()> {
-    revert_all(store, &done.revert)
+/// Puts back what an action changed, all of it or nothing. Returns the action to put back in turn.
+pub fn revert(store: &Store, done: &Done) -> Result<Done> {
+    Ok(Done {
+        revert: revert_all(store, &done.revert)?,
+        ..done.clone()
+    })
 }
 
-/// Puts back what changed (`reverts`, as it was before), all of it or nothing.
-fn revert_all(store: &Store, reverts: &[Revert]) -> Result<()> {
+/// Puts back what changed (`reverts`, as it was before), all of it or nothing. Returns what puts
+/// that back in turn: how each was till now, in the order they went.
+fn revert_all(store: &Store, reverts: &[Revert]) -> Result<Vec<Revert>> {
     store.in_transaction(|store| {
+        let mut back = Vec::new();
         // In reverse, so the messages a sender change moved go back after the sender.
         for revert in reverts.iter().rev() {
-            match revert {
-                // Deleted for good since (from the Trash): nothing to put back.
-                Revert::Thread { id, .. } if store.thread_state(*id)?.is_none() => {}
-                Revert::Thread { id, state } => {
-                    store.set_thread_state(*id, *state)?;
-                }
-                Revert::Seen { id, .. } if store.thread_of(*id)?.is_none() => {}
-                Revert::Seen { id, seen } => {
-                    store.set_seen(*id, *seen)?;
-                }
-                Revert::Sender {
-                    contact,
-                    approved,
-                    news,
-                    blocked,
-                    spam,
-                } => {
-                    store.set_sender_flags(*contact, *approved, *news, *blocked)?;
-                    store.set_sender_spam(*contact, *spam)?;
-                }
-                Revert::Draft(gone) => store.restore_draft(gone)?,
-                Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => {}
-                Revert::Rejoin { emails, into } => {
-                    store.move_emails(&still_there(store, emails)?, *into)?;
-                }
-                Revert::HoldOut {
-                    held,
-                    emails,
-                    state,
-                } => {
-                    let emails = still_there(store, emails)?;
-                    if !emails.is_empty() {
-                        store.hold_out(&emails, *state, Some(*held))?;
-                    }
-                }
-            }
+            back.extend(put_one_back(store, revert)?);
         }
-        Ok(())
+        Ok(back)
+    })
+}
+
+/// Puts back one thing that changed. Returns what puts it back in turn; `None` if there was
+/// nothing to put back: deleted for good since (from the Trash), or as it was already.
+fn put_one_back(store: &Store, revert: &Revert) -> Result<Option<Revert>> {
+    Ok(match revert {
+        Revert::Thread { id, state } => {
+            let Some(before) = store.thread_state(*id)? else {
+                return Ok(None);
+            };
+            store.set_thread_state(*id, *state)?;
+            Some(Revert::Thread {
+                id: *id,
+                state: before,
+            })
+        }
+        Revert::Seen { id, .. } if store.thread_of(*id)?.is_none() => None,
+        Revert::Seen { id, seen } => store.set_seen(*id, *seen)?.then_some(Revert::Seen {
+            id: *id,
+            seen: !seen,
+        }),
+        Revert::Sender {
+            contact,
+            approved,
+            news,
+            blocked,
+            spam,
+        } => {
+            let Some(before) = store.contact(*contact)? else {
+                return Ok(None);
+            };
+            store.set_sender_flags(*contact, *approved, *news, *blocked)?;
+            store.set_sender_spam(*contact, *spam)?;
+            Some(Revert::Sender {
+                contact: *contact,
+                approved: before.approved,
+                news: before.news,
+                blocked: before.blocked,
+                spam: before.spam,
+            })
+        }
+        Revert::Draft(gone) => {
+            store.restore_draft(gone)?;
+            Some(Revert::DeleteDraft(gone.id()))
+        }
+        // As it is now, with what's been written in it since. Sent since, it's no draft.
+        Revert::DeleteDraft(id) => (store.delete_draft(*id)?).map(|gone| {
+            log::info!("deleted draft {id} for good");
+            Revert::Draft(Arc::new(gone))
+        }),
+        Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => None,
+        Revert::Rejoin { emails, into } => {
+            let emails = still_there(store, emails)?;
+            let held = match emails.first() {
+                Some(&first) => store.thread_of(first)?.filter(|held| held != into),
+                None => None,
+            };
+            let state = match held {
+                Some(held) => store.thread_state(held)?,
+                None => None,
+            };
+            store.move_emails(&emails, *into)?;
+            held.zip(state).map(|(held, state)| Revert::HoldOut {
+                held,
+                emails,
+                state,
+            })
+        }
+        Revert::HoldOut {
+            held,
+            emails,
+            state,
+        } => {
+            let emails = still_there(store, emails)?;
+            if emails.is_empty() {
+                return Ok(None);
+            }
+            let (out, _) = store.hold_out(&emails, *state, Some(*held))?;
+            Some(Revert::Rejoin {
+                emails: out.emails,
+                into: out.of,
+            })
+        }
     })
 }
 
@@ -2723,6 +2846,197 @@ mod tests {
         // Nor in the trash.
         apply(&store, MailAction::Delete, sent).unwrap().unwrap();
         assert!(apply(&store, MailAction::News, sent).unwrap().is_none());
+    }
+
+    /// Undoes the last thing done and does it again, over and over: `before` it, then as it was
+    /// `after` it, each time.
+    fn back_and_forth(actions: &mut Actions, store: &Store, what: &str, before: &[String]) {
+        let after = store.filed();
+        for round in 0..2 {
+            assert!(actions.undo(store).unwrap().is_some());
+            assert_eq!(store.filed(), before, "{what}, undone, {round}");
+            assert!(actions.redo(store).unwrap().is_some());
+            assert_eq!(store.filed(), after, "{what}, redone, {round}");
+        }
+        actions.undo(store).unwrap();
+    }
+
+    const EVERY_ACTION: [MailAction; 11] = [
+        MailAction::Archive,
+        MailAction::GetBackTo,
+        MailAction::SortThrough,
+        MailAction::ToggleRead,
+        MailAction::ToggleThreadRead,
+        MailAction::Spam,
+        MailAction::ApproveSender,
+        MailAction::News,
+        MailAction::OutOfNews,
+        MailAction::Block,
+        MailAction::Delete,
+    ];
+
+    /// Every message, of every mailbox.
+    fn every_message(store: &Store) -> Vec<EmailId> {
+        (Mailbox::ALL.iter())
+            .flat_map(|&mailbox| store.emails(mailbox, 1000).unwrap())
+            .map(|email| email.id)
+            .collect()
+    }
+
+    /// Each of `actions` done to each message, undone and redone. How many did something.
+    fn each_back_and_forth(which: &[MailAction]) -> usize {
+        let store = store();
+        let mut actions = Actions::default();
+        let start = store.filed();
+        let mut done = 0;
+        for id in every_message(&store) {
+            for &action in which {
+                if actions.perform(&store, action, id).unwrap().is_some() {
+                    done += 1;
+                    let what = format!("{action:?} of email {id}");
+                    back_and_forth(&mut actions, &store, &what, &start);
+                }
+            }
+        }
+        done
+    }
+
+    // In parts, which run at the same time.
+    #[test]
+    fn filing_and_reading_are_undone_and_redone_over_and_over() {
+        let done = each_back_and_forth(&EVERY_ACTION[..5]);
+        assert!(done > 50, "{done}");
+    }
+
+    #[test]
+    fn spam_and_approving_and_news_are_undone_and_redone_over_and_over() {
+        let done = each_back_and_forth(&EVERY_ACTION[5..8]);
+        assert!(done > 20, "{done}");
+    }
+
+    #[test]
+    fn blocking_and_deleting_are_undone_and_redone_over_and_over() {
+        let done = each_back_and_forth(&EVERY_ACTION[8..]);
+        assert!(done > 20, "{done}");
+    }
+
+    #[test]
+    fn every_action_on_all_the_mail_at_once_is_undone_and_redone() {
+        let store = store();
+        let mut actions = Actions::default();
+        let ids = every_message(&store);
+        let start = store.filed();
+        for action in EVERY_ACTION {
+            if !(actions.perform_all(&store, action, &ids).unwrap().0).is_empty() {
+                back_and_forth(&mut actions, &store, &format!("{action:?} of all"), &start);
+            }
+        }
+    }
+
+    #[test]
+    fn contacts_moved_are_moved_back_and_again_over_and_over() {
+        let store = store();
+        let mut actions = Actions::default();
+        let start = store.filed();
+        for contact in store.contacts().unwrap() {
+            for to in ContactStatus::DRAWERS {
+                let moved = actions.move_contacts(&store, &[contact.id], to).unwrap().0;
+                if !moved.is_empty() {
+                    let what = format!("contact {} to {to:?}", contact.id);
+                    back_and_forth(&mut actions, &store, &what, &start);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn redo_goes_through_what_was_undone_until_something_else_is_done() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = contract(&store);
+        assert!(!actions.can_redo() && actions.redo(&store).unwrap().is_none());
+        let mut steps = vec![store.filed()];
+        for action in [
+            MailAction::Block,
+            MailAction::ApproveSender,
+            MailAction::Spam,
+            MailAction::Delete,
+            MailAction::SortThrough,
+        ] {
+            let done = actions.perform(&store, action, id).unwrap();
+            assert!(done.is_some(), "{action:?}");
+            assert!(!actions.can_redo());
+            steps.push(store.filed());
+        }
+        for _ in 0..2 {
+            for step in steps.iter().rev().skip(1) {
+                actions.undo(&store).unwrap().unwrap();
+                assert_eq!(&store.filed(), step);
+            }
+            assert!(!actions.can_undo());
+            for step in &steps[1..] {
+                actions.redo(&store).unwrap().unwrap();
+                assert_eq!(&store.filed(), step);
+            }
+            assert!(!actions.can_redo());
+        }
+        // Something else done, there's nothing to redo; refused, there still is.
+        actions.undo(&store).unwrap();
+        actions
+            .perform(&store, MailAction::Delete, id)
+            .unwrap()
+            .ok_or(())
+            .unwrap_err();
+        assert!(actions.can_redo());
+        actions.perform(&store, MailAction::ToggleRead, id).unwrap();
+        assert!(!actions.can_redo());
+        // Nor once it's forgotten.
+        actions.undo(&store).unwrap();
+        actions.forget_redo();
+        assert!(!actions.can_redo() && actions.can_undo());
+    }
+
+    #[test]
+    fn a_draft_deleted_again_keeps_whats_written_since_and_one_sent_stays() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = first(&store, Mailbox::Drafts, |_| true);
+        actions.perform(&store, MailAction::Delete, id).unwrap();
+        actions.undo(&store).unwrap();
+        let draft = store.email(id).unwrap().unwrap();
+        let written = crate::store::Draft {
+            to: "nobody@example.com".into(),
+            subject: "Written since".into(),
+            language: draft.language.unwrap(),
+            cc: String::new(),
+            bcc: String::new(),
+            body: "Hello.".into(),
+            rich: None,
+            in_reply_to: draft.in_reply_to,
+        };
+        store.save_draft(Some(id), &written, Utc::now()).unwrap();
+        actions.redo(&store).unwrap();
+        assert_eq!(store.email(id).unwrap(), None);
+        actions.undo(&store).unwrap();
+        let back = store.email(id).unwrap().unwrap();
+        assert_eq!(back.subject, "Written since");
+        store.send_draft(id, "", Utc::now()).unwrap();
+        actions.redo(&store).unwrap();
+        assert_eq!(place(&store, id), Mailbox::Sent);
+    }
+
+    #[test]
+    fn whats_deleted_for_good_is_gone_from_redo_too() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = first(&store, Mailbox::Trash, |_| true);
+        actions
+            .perform(&store, MailAction::SortThrough, id)
+            .unwrap();
+        actions.undo(&store).unwrap();
+        assert!(actions.can_redo());
+        actions.empty_trash(&store).unwrap();
+        assert!(!actions.can_redo());
     }
 
     #[test]

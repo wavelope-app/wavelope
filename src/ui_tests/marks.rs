@@ -4,13 +4,14 @@
 //! again keeps them for another stretch, `⇧V` unmarks the row
 //! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every
 //! row marked, and ⌘Z undoes all of it at once, their envelopes gathering into the one that flies
-//! and splitting from it as it comes back; a question asked once for all of them (Escape
+//! and splitting from it as it comes back, and ⇧⌘Z does it again; a question asked once for all of them (Escape
 //! keeping them marked), two of one sender's going the same way; refused for all, they stay
 //! marked. In the Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
 
 use std::time::Duration;
 
 use super::{Checked, Ui};
+use crate::text_field;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -301,6 +302,38 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     let back: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
     ui.equals("each row where it was", back, homes.clone())?;
+
+    ui.step("⇧⌘Z deletes them again, unasked, as they went; ⌘Z brings them back; over and over");
+    for round in 1..=3 {
+        let redo = ui.enabled(&text_field::Redo);
+        ui.check("Edit → Redo is enabled", redo)?;
+        ui.log_mark();
+        ui.key("cmd-shift-z");
+        for &id in &picked {
+            let redone = ui.log_since(&format!("redid Moved to Trash of email {id}"));
+            ui.check(&format!("⇧⌘Z deletes email {id} again, {round}"), redone)?;
+            let mailbox = ui.mailbox_of(id);
+            ui.equals("in the Trash", mailbox.as_str(), "trash")?;
+        }
+        let asked = ui.log_since("asked about");
+        ui.check("without asking", !asked)?;
+        ui.wait(ms(400));
+        if round == 1 {
+            ui.shot("redeleting-gathering");
+        }
+        ui.wait(ms(1000));
+        for n in [2, 3] {
+            let gathered = apart(ui, n);
+            let closer = gathered.first() > gathered.last() && gathered.len() >= 4;
+            ui.check(&format!("envelope {n} gathers into the one flying"), closer)?;
+        }
+        let redo = ui.enabled(&text_field::Redo);
+        ui.check("nothing more to redo", !redo)?;
+        ui.key("cmd-z");
+        ui.wait(ms(1500));
+        let back: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
+        ui.equals("⌘Z: each row where it was", back, homes.clone())?;
+    }
 
     ui.step("⌘Z while they're still folding: each row is there once, where it was");
     ui.key("g v j v j j v v backspace enter");

@@ -331,6 +331,20 @@ struct MovedOn {
     list: ListMode,
 }
 
+/// What shows a message as something's about to be done to it (`Root::act_on`, `Root::redo`): what
+/// it takes to fly it off from there, and to go on from its page.
+struct Before {
+    /// Its row in the list (its thread's, which may show another of its messages), or itself.
+    row: EmailId,
+    /// Where it is, in the window.
+    from: Option<Bounds<Pixels>>,
+    /// The thread open, if it's the page's.
+    open: Option<Vec<EmailId>>,
+    /// The list as it is, and the row selected in it.
+    listed: Vec<EmailId>,
+    at: Option<EmailId>,
+}
+
 /// The page went on from a message sorted (`go_on`), at `at`: the page gone on to slides up into
 /// its place (`flight::rising`), as the page left fades out over it (`flight::fading`).
 struct WentOn {
@@ -1038,6 +1052,75 @@ impl Root {
         }
     }
 
+    /// ⇧⌘Z (outside a text field): does what ⌘Z undid last again, unasked, and shows it as it
+    /// showed the first time: the envelopes (or a contact's picture) fly off, and the page goes on
+    /// from a message sorted on it.
+    fn redo(&mut self, _: &text_field::Redo, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        // Where it is now, before it goes.
+        let Some(next) = mail::mail(cx).read(cx).next_redo().cloned() else {
+            return;
+        };
+        let on_list = matches!(self.page, Page::List);
+        let redo = |cx: &mut Context<Self>| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.redo(cx));
+            result.log_err("redo").flatten()
+        };
+        match next {
+            mail::Undo::Contacts(moves) => {
+                let selected = self.selected_contact(cx);
+                if redo(cx).is_some()
+                    && let Some(to) = moves.first().map(|moved| moved.to)
+                {
+                    let moved: Vec<_> = moves.iter().map(|moved| moved.contact).collect();
+                    self.contacts_moved(&moved, to, selected, window, cx);
+                }
+            }
+            mail::Undo::Mail(group) if group.len() == 1 => {
+                let id = group[0].email_id;
+                let before = self.before(id, cx);
+                let shows = on_list || before.open.is_some();
+                if redo(cx).is_none() {
+                    return;
+                }
+                // Its row isn't on screen: its paper fades in as it folds. (Not one still in the
+                // air from before, if nothing flies now.)
+                let nowhere = on_list && before.from.is_none() && group[0].to.is_some();
+                if shows {
+                    self.acted(&group[0], before, window, cx);
+                }
+                if let Some(flight) = self.flight.as_mut().filter(|_| nowhere) {
+                    flight.nowhere = true;
+                }
+                // Nowhere to fly: selected where it is, as undone.
+                if on_list && !group[0].moved() {
+                    self.list.update(cx, |list, cx| {
+                        list.reload(cx);
+                        list.select(id, cx);
+                    });
+                }
+            }
+            mail::Undo::Mail(group) => {
+                let ids: Vec<EmailId> = group.iter().map(|done| done.email_id).collect();
+                let from = match on_list {
+                    true => self.rows_of(&ids, cx),
+                    false => HashMap::new(),
+                };
+                if redo(cx).is_none() {
+                    return;
+                }
+                self.acted_on_rows(&group, from, window, cx);
+                if on_list && !group.iter().any(|done| done.moved()) {
+                    self.list.update(cx, |list, cx| {
+                        if let Some(first) = list.first_of(&ids, cx) {
+                            list.select(first, cx);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     fn copy_sender_address(
         &mut self,
         _: &CopySenderAddress,
@@ -1483,46 +1566,81 @@ impl Asks for Root {
         cx: &mut Context<Self>,
     ) {
         // Where it is now, before it goes: where it flies from.
-        let from = self.bounds_of(id, cx);
-        let on_list = matches!(self.page, Page::List);
-        // Sorted from its page, the page goes on from where it was in the list.
-        let open = match &self.page {
-            Page::Email(view) => Some(view.read(cx).thread_ids()),
-            _ => None,
-        };
-        let (listed, at) = {
-            let list = self.list.read(cx);
-            (list.ids(), list.selected())
-        };
+        let before = self.before(id, cx);
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
-        let Some(Some(done)) = result.log_err(format_args!("change message {id}")) else {
-            return;
-        };
-        // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
-        // A row that's left the list shrinks into it there, the rows under it rising into its
-        // room.
-        if let Some(to) = done.to
-            && let Some(started) = self.fly(done.email_id, from, to, window, cx)
-            && on_list
-            && from.is_some()
-        {
-            let spam = to == Mailbox::Junk;
-            let lifts = self
-                .list
-                .update(cx, |list, cx| list.send_off(&[id], started, spam, cx));
-            self.lift_off(lifts);
-        }
-        // Held out of its thread, it's gone from the page, the thread still on it.
-        if done.moved()
-            && !done.held_out
-            && let Some(thread) = open
-        {
-            self.go_on(done.email_id, &thread, &listed, at, window, cx);
+        if let Some(Some(done)) = result.log_err(format_args!("change message {id}")) {
+            self.acted(&done, before, window, cx);
         }
     }
 }
 
 impl Root {
+    /// What shows message `id` now.
+    fn before(&self, id: EmailId, cx: &App) -> Before {
+        let list = self.list.read(cx);
+        let (row, from, open) = match &self.page {
+            Page::Email(view) if view.read(cx).shows(id) => {
+                let view = view.read(cx);
+                (id, view.visible_sheet_bounds(), Some(view.thread_ids()))
+            }
+            _ => {
+                let row = list.row_for(id, cx).unwrap_or(id);
+                (row, list.row_bounds(row), None)
+            }
+        };
+        Before {
+            row,
+            from,
+            open,
+            listed: list.ids(),
+            at: list.selected(),
+        }
+    }
+
+    /// Something was `done` to a message that showed as `before` says: flies it where it went, and
+    /// goes on from its page.
+    fn acted(
+        &mut self,
+        done: &mail::Done,
+        before: Before,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
+        // A row that's left the list shrinks into it there, the rows under it rising into its
+        // room.
+        if let Some(to) = done.to
+            && let Some(started) = self.fly(done.email_id, before.from, to, window, cx)
+            && matches!(self.page, Page::List)
+            && before.from.is_some()
+        {
+            let spam = to == Mailbox::Junk;
+            let lifts = self.list.update(cx, |list, cx| {
+                list.send_off(&[before.row], started, spam, cx)
+            });
+            self.lift_off(lifts);
+        }
+        // Held out of its thread, it's gone from the page, the thread still on it.
+        if done.moved()
+            && !done.held_out
+            && let Some(thread) = before.open
+        {
+            let (listed, at) = (&before.listed, before.at);
+            self.go_on(done.email_id, &thread, listed, at, window, cx);
+        }
+    }
+
+    /// The rows in the list of messages `ids`, and where each is: those on screen.
+    fn rows_of(&self, ids: &[EmailId], cx: &App) -> HashMap<EmailId, (EmailId, Bounds<Pixels>)> {
+        let list = self.list.read(cx);
+        (ids.iter())
+            .filter_map(|&id| {
+                let row = list.row_for(id, cx)?;
+                Some((id, (row, list.row_bounds(row)?)))
+            })
+            .collect()
+    }
+
     /// Does `action` to each of the rows `ids` (marked, or a count's): their rows go together,
     /// and one envelope flies, from the cursor's row (or the first that went), the others'
     /// gathering into it. Those it was done to are unmarked; refused, they stay marked, and if it
@@ -1535,10 +1653,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         // Where they are now, before they go: where the envelope flies from.
-        let from: HashMap<EmailId, Bounds<Pixels>> = (ids.iter())
-            .filter_map(|&id| Some((id, self.bounds_of(id, cx)?)))
-            .collect();
-        let cursor = self.list.read(cx).selected();
+        let from = self.rows_of(ids, cx);
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform_all(action, ids, cx));
         let Some((done, refused)) = result.log_err(format_args!("change {} messages", ids.len()))
         else {
@@ -1549,25 +1664,35 @@ impl Root {
         }
         self.list
             .update(cx, |list, cx| list.keep_marked(&refused, cx));
+        self.acted_on_rows(&done, from, window, cx);
+    }
+
+    /// Something was `done` to several messages, whose rows were where `from` says (`rows_of`):
+    /// those that left the list fold into envelopes, which gather into one that flies.
+    fn acted_on_rows(
+        &mut self,
+        done: &[mail::Done],
+        from: HashMap<EmailId, (EmailId, Bounds<Pixels>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cursor = self.list.read(cx).selected();
+        let row_of = |id: EmailId| from.get(&id).map(|&(row, _)| row);
         let lead = (done.iter().filter(|done| done.to.is_some())).min_by_key(|done| {
-            (
-                Some(done.email_id) != cursor,
-                !from.contains_key(&done.email_id),
-            )
+            let row = row_of(done.email_id);
+            (row.or(Some(done.email_id)) != cursor, row.is_none())
         });
         if let Some(lead) = lead
             && let Some(to) = lead.to
-            && let Some(&bounds) = from.get(&lead.email_id)
+            && let Some(&(row, bounds)) = from.get(&lead.email_id)
             && let Some(started) = self.fly(lead.email_id, Some(bounds), to, window, cx)
         {
             let spam = to == Mailbox::Junk;
             // The lead first, once: its envelope's the one the flight takes.
-            let lead = lead.email_id;
-            let others = (done.iter().map(|done| done.email_id)).filter(|&id| id != lead);
-            let moved = std::iter::once(lead)
-                .chain(others)
-                .filter(|&id| from.contains_key(&id))
-                .collect::<Vec<_>>();
+            let others = (done.iter())
+                .filter_map(|done| row_of(done.email_id))
+                .filter(|&other| other != row);
+            let moved: Vec<EmailId> = std::iter::once(row).chain(others).collect();
             let lifts = self
                 .list
                 .update(cx, |list, cx| list.send_off(&moved, started, spam, cx));
@@ -1748,7 +1873,10 @@ impl Render for Root {
             Page::EditContact { view, .. } => view.clone().into_any_element(),
             Page::Compose { view, .. } => view.clone().into_any_element(),
         };
-        let can_undo = mail::mail(cx).read(cx).can_undo();
+        let (can_undo, can_redo) = {
+            let mail = mail::mail(cx).read(cx);
+            (mail.can_undo(), mail.can_redo())
+        };
         let on_mail = !matches!(
             self.page,
             Page::Settings { .. }
@@ -1859,6 +1987,10 @@ impl Render for Root {
             // behind the question.
             .when(can_undo && undoes && self.asking.is_none(), |this| {
                 this.on_action(cx.listener(Self::undo))
+            })
+            // Edit → Redo the same.
+            .when(can_redo && undoes && self.asking.is_none(), |this| {
+                this.on_action(cx.listener(Self::redo))
             })
             .relative()
             .size_full()

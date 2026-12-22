@@ -64,7 +64,7 @@ const SECTIONS: &[Section] = &[
                 "Reply, to everyone (take them out of To and Cc to narrow it)",
             ),
             (&["F"], "Forward"),
-            (&["⌘Z"], "Undo the last of these"),
+            (&["⌘Z", "⇧⌘Z"], "Undo the last of these, do it again"),
         ],
     },
     Section {

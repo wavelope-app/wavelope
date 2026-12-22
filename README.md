@@ -80,6 +80,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
 - `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together: their envelopes (contacts' pictures) gather into one that flies to the drawer, and undone it comes back out, splits, and each row unfolds in its place.
+- `⇧⌘Z` does what `⌘Z` undid again, back and forth as often as you like, without asking again. What goes to the Trash again keeps the date it first went there. Doing something else, writing a draft or editing a contact, leaves nothing to redo.
 - **What asks first:** moving an approved sender's mail to Spam, blocking an approved sender, moving a sender into or out of the news, moving anything to the Trash, deleting for good, blocking or merging contacts, and replacing the mail with another account's. Return answers yes, Escape or a click elsewhere no. The answer is red when something is lost.
 
 ### Senders
@@ -305,7 +306,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text first) |
 | `o` / `⌘O`, ⌘-click | Open in a new window |
 | `r` / `⌘R`, `f` | Reply to everyone, forward |
-| `⌘Z` | Undo the last of these, in the main window (not under a question) |
+| `⌘Z`, `⇧⌘Z` | Undo the last of these, and do it again, in the main window (not under a question) |
 
 ### Moving around
 
@@ -392,7 +393,7 @@ Paths are under `core/src/`.
 | File | |
 |---|---|
 | `lib.rs` | `LogErr`, the debug log, and the switch that keeps the front end's tests off the network |
-| `mail.rs` | what the keys do to mail and contacts, what asks first, and undo (`Actions`) |
+| `mail.rs` | what the keys do to mail and contacts, what asks first, undo and redo (`Actions`) |
 | `navigation.rs` | the tabs, their drawers and keys |
 | `store.rs` | the database: opening it, mail coming in, senders, remote content, search |
 | `store/schema.rs` | the tables and their migrations |
@@ -518,7 +519,7 @@ Paths are under `src/`.
 ```sh
 cargo fmt --check
 cargo clippy --all-targets        # and again with --features ui-tests
-cargo test                        # both crates: storage, actions and undo, sync logic, recovery, parsing, formatting
+cargo test                        # both crates: storage, actions, undo and redo, sync logic, recovery, parsing, formatting
 script/check-core                 # the core on its own: no UI framework, and it builds for an iPhone
 script/ui-test [scenario...]      # the UI off screen on this Mac (--list names the scenarios)
 script/stalwart test              # the sync against the local Stalwart

@@ -77,6 +77,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-22 — Redo, `⇧⌘Z`
+
+- [x] `⇧⌘Z`, or Edit → Redo, does what `⌘Z` undid again, on mail and contacts, back and forth without end. It flies, gathers and goes on to the next message as the action did the first time.
+- [x] Decisions: undoing records what it replaces, and so does redoing (`put_one_back`), so each is the other's opposite. Redo doesn't ask again. What's back in the Trash keeps the date it first went there. Any new action, a draft written, a message sent or a contact edited or merged clears it; mail coming in or being marked read doesn't. What's deleted for good drops out of it.
+- [x] Checks: 629 Rust tests, among them every action on every sample message, undone and redone twice over; 2,462 off screen; VM core 248, 0 failed (`target/e2e-vm/20261222-205646/`). Several rows or contacts at once are tested off screen only.
+
 ### 2026-12-22 — A signature a little smaller than the text
 
 - [x] A message's signature, and a sign-off with its sender's name, is at 90% of the text's size, 18 points for 20 (`FAINT_SCALE`), its lines closer to match: read, in a forward, and under what's being written. Tables and images in one shrink with it.

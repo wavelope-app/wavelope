@@ -65,7 +65,7 @@ use crate::keys::CloseWindow;
 use crate::languages;
 use crate::layout;
 use crate::layout::Layout;
-use crate::mail::{self, MailAction, MailEvent};
+use crate::mail::{self, MailAction};
 use crate::margin::{self, Side, Who};
 use crate::pills;
 use crate::quote_button;
@@ -1863,7 +1863,7 @@ impl ComposeView {
                 window: window.window_handle(),
                 bounds,
             });
-        mail::mail(cx).update(cx, |_, cx| cx.emit(MailEvent::Sent { id, from }));
+        mail::mail(cx).update(cx, |mail, cx| mail.sent(id, from, cx));
         self.restore_keyboard(window);
         cx.emit(ComposeEvent::Sent { id });
     }

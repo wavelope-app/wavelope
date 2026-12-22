@@ -930,6 +930,17 @@ scenario_later() {
   check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
   check "in the database too" equals "$(mailbox_of "$q4")" later
   sleep 1.3
+  log_mark
+  key $KEY_Z cmd shift
+  check "⇧⌘Z moves it to the inbox again" wait_for 3 log_since "redid Moved to Sort through of email $q4"
+  check "flying there again" wait_for 3 log_since "flew email $q4 to inbox"
+  check "in the inbox" equals "$(mailbox_of "$q4")" inbox
+  sleep 1.3
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z puts it back again" wait_for 3 log_since "undid Moved to Sort through of email $q4"
+  check "in Get back to" equals "$(mailbox_of "$q4")" later
+  sleep 1.3
 }
 
 scenario_compose() {

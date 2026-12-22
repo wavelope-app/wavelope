@@ -82,8 +82,10 @@ pub fn mail(cx: &App) -> Entity<Mail> {
 pub fn draft_changed(cx: &mut App) {
     // A draft is saved as its view goes, which may be as the app quits.
     if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
-        mail.clone()
-            .update(cx, |_, cx| cx.emit(MailEvent::DraftChanged));
+        mail.clone().update(cx, |mail, cx| {
+            mail.actions.forget_redo();
+            cx.emit(MailEvent::DraftChanged)
+        });
     }
 }
 
@@ -103,8 +105,10 @@ pub fn changed_on_server(cx: &mut App) {
 pub fn draft_kept(id: EmailId, from: Option<crate::flight::Origin>, cx: &mut App) {
     // As the app quits, maybe.
     if let Some(MailGlobal(mail)) = cx.try_global::<MailGlobal>() {
-        mail.clone()
-            .update(cx, |_, cx| cx.emit(MailEvent::DraftKept { id, from }));
+        mail.clone().update(cx, |mail, cx| {
+            mail.actions.forget_redo();
+            cx.emit(MailEvent::DraftKept { id, from })
+        });
     }
 }
 
@@ -124,6 +128,26 @@ impl Mail {
 
     pub fn can_undo(&self) -> bool {
         self.actions.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.actions.can_redo()
+    }
+
+    /// What ⇧⌘Z does again (`Actions::next_redo`).
+    pub fn next_redo(&self) -> Option<&Undo> {
+        self.actions.next_redo()
+    }
+
+    /// Message `id` was sent, from its sheet at `from` (`MailEvent::Sent`).
+    pub fn sent(
+        &mut self,
+        id: EmailId,
+        from: Option<crate::flight::Origin>,
+        cx: &mut Context<Self>,
+    ) {
+        self.actions.forget_redo();
+        cx.emit(MailEvent::Sent { id, from });
     }
 
     /// Does `action` to a message (`Actions::perform`). Refused, the message shakes
@@ -186,6 +210,15 @@ impl Mail {
         Ok(undone)
     }
 
+    /// ⇧⌘Z: does what ⌘Z undid last again, without asking again. Returns it.
+    pub fn redo(&mut self, cx: &mut Context<Self>) -> Result<Option<Undo>> {
+        let redone = self.actions.redo(cx.store())?;
+        if redone.is_some() {
+            cx.emit(MailEvent::Changed);
+        }
+        Ok(redone)
+    }
+
     /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
     /// Returns how many messages went.
     pub fn empty_trash(&mut self, cx: &mut Context<Self>) -> Result<usize> {
@@ -224,6 +257,7 @@ impl Mail {
     ) -> Result<bool> {
         let changed = core::set_contact_news(cx.store(), contact, news)?;
         if changed {
+            self.actions.forget_redo();
             cx.emit(MailEvent::Changed);
         }
         Ok(changed)
@@ -236,6 +270,7 @@ impl Mail {
         cx: &mut Context<Self>,
     ) -> Result<ContactId> {
         let id = core::save_contact(cx.store(), edit)?;
+        self.actions.forget_redo();
         crate::avatars::forget(id, cx);
         cx.emit(MailEvent::Changed);
         Ok(id)
@@ -250,6 +285,7 @@ impl Mail {
         cx: &mut Context<Self>,
     ) -> Result<ContactId> {
         let into = core::merge_contacts(cx.store(), ids, picks)?;
+        self.actions.forget_redo();
         for &id in ids {
             crate::avatars::forget(id, cx);
         }

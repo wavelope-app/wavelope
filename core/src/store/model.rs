@@ -582,6 +582,13 @@ pub struct DeletedDraft {
     pub(super) pending: Vec<super::Change>,
 }
 
+impl DeletedDraft {
+    /// The message it was, and is again once it's put back.
+    pub fn id(&self) -> EmailId {
+        self.email.id
+    }
+}
+
 /// A message coming in (sample mail now, the server's in Phase 6).
 pub struct Incoming<'a> {
     pub jmap_id: Option<JmapEmailId>,
