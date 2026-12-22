@@ -388,6 +388,8 @@ Inbox > Spam: Permanently delete all spam button. Doing it should prevent an edg
 
 Redesign and align all confirmation popups. HTML mockup with variations, that display all confirmation modals we use.
 
+Let's include a variation, where the confirmation is almost like a text bubble next to or on top of the item it concerns in the UI.
+
 With that, let's also come up with unified style for all the buttons. I want more of a pill design, and let's review the colors for each style. HTML mockup first.
 
 Redesign the "Marking as read" count down. It should not make the email paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and in center bottom, vertically centered and floating over the paper edge.
