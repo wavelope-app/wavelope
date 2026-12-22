@@ -7,7 +7,7 @@ What HEY's export has, how `--import` places its mail, and why not Fastmail's ow
 HEY exports one mbox with all the mail and its attachments, and the contacts as a vCard ([HEY's help](https://help.hey.com/article/730-can-i-export-my-email-and-contacts)). Findings from the operator's (2,255 messages, February 2025 to December 2026, 228 MB):
 
 - **Nothing of HEY's boxes.** No Imbox, Feed, Paper Trail, Set Aside, Reply Later or Screener, no labels and no read state. [Others found the same](https://dev.to/borama/moving-from-hey-to-fastmail-phe).
-- **Mine is HEY's copy of what I sent:** from my address, with no `Delivered-To` or `X-Original-To`, and no Bcc. The addresses in `Delivered-To` are all taken as mine.
+- **Mine is HEY's copy of what I sent:** from my address, with no `Delivered-To` or `X-Original-To`, and no Bcc. The topmost `Delivered-To` and `X-Original-To` of each message are taken as mine: one further down may have come with the mail.
 - **Every message has a Message-ID.** 9 were there twice, nearly all delivered to two of my addresses.
 - **Replies** often have `In-Reply-To` without `References`. The server threads them, and Waterway takes its threads.
 - **The file:** a `From ` line before each message with its time in UTC, the message in CRLF and an empty line after it. A line starting `From ` in a message is written `>From `. The messages aren't in date order.

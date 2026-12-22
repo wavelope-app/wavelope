@@ -236,9 +236,9 @@ A token can go in the Keychain from the command line too:
 security add-generic-password -s "Waterway: https://api.fastmail.com" -a you@fastmail.com -w
 ```
 
-**Mail coming in.** The first sync brings in all the account's mail, 50 messages at a time, newest first, the front drawers' before the rest, and goes on after a quit. After that the server pushes changes, or is asked every 30 seconds where it can't. It's asked every 5 minutes anyway, and a push stream that misses a change sent from here within a minute is started again. The sync state is saved only after its batch is. If the server can't say what changed, each stored message is checked before any is removed.
+**Mail coming in.** The first sync brings in all the account's mail, 50 messages at a time, newest first, the front drawers' before the rest, and goes on after a quit. After that the server pushes changes, or is asked every 30 seconds where it can't. It's asked every 5 minutes anyway, and a push stream that misses a change sent from here within a minute is started again. The sync state is saved only after its batch is. If the server can't say what changed, the records are read again and each stored message is checked before any is removed. An answer over 256 MiB is asked for again by halves.
 
-**Changes going out.** Each change is queued in the transaction that made it and sent as soon as possible. A refused change is tried again after 30 seconds, doubling up to an hour, without holding up the others. A change not sent yet wins over the server's.
+**Changes going out.** Each change is queued in the transaction that made it and sent as soon as possible. A change that's refused or fails by itself is tried again after 30 seconds, doubling up to an hour, without holding up the others. Only losing the connection stops them all. A change not sent yet wins over the server's.
 
 **Where mail is.** Drawers are mailboxes on the server: Inbox, Archive, Junk, Trash, Sent and Drafts by role, the others by name (Get back to, News, News archive, Read later, Blocked), made when first needed.
 
@@ -247,7 +247,7 @@ security add-generic-password -s "Waterway: https://api.fastmail.com" -a you@fas
 - `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `waterway_trashed_from_…`, `waterway_blocked_from_…` and `waterway_spam_from_…` say where a thread was before.
 - Someone I've written to from another app comes in approved.
 
-**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, so it's never sent twice. A send the server refuses waits and says why.
+**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, so it isn't sent twice. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
 
 **Records.** What isn't mail is kept on the server too, so another Mac has it: contacts worth keeping, signatures, language rules, the spellchecker's words, three settings (diacritics as you type, full dates, small square images) and when threads went to the Trash. Each is a message in a mailbox called Waterway, which some apps show. The later revision wins between two Macs, and deleting a contact leaves a tombstone for 90 days. See [doc/remote-sync.md](doc/remote-sync.md).
 
@@ -435,7 +435,8 @@ Paths are under `src/`. Each file's own header says more.
 | `window_state.rs`, `dock.rs`, `pasteboard.rs` | the window's place, the Dock's badge, HTML on the pasteboard |
 | `account.rs`, `config.rs` | the account, its token in the Keychain, connecting; `config.toml` |
 | `jmap.rs` | the JMAP client |
-| `sync.rs` | the sync: changes followed, the queue sent, status |
+| `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
+| `sync/outgoing.rs` | the queue sent: moves, drafts, mail |
 | `sync/backfill.rs` | all of the server's mail brought in |
 | `sync/records.rs`, `sync/cards.rs` | the records and the address book, read and written |
 | `sync/import.rs`, `import.rs` | an mbox imported into the account; read and planned |

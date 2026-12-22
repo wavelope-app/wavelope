@@ -38,7 +38,9 @@ The theme and the window's place belong to the Mac and stay there.
 - **Two Macs at once.** The later `updated` wins, then the database's id. A change here not written yet goes after the server's, as the next revision, unless they agree. There's no merge field by field.
 - **A new database** takes the server's records. Its defaults never overwrite them.
 - **One address, two contacts.** The one changed later keeps it, the lower `uid` on a tie.
-- **Known by the header, wherever it is.** A record moved to another mailbox is moved back, never shown as mail. It's found as it's read, since Stalwart doesn't search custom headers.
+- **The header alone makes no record,** since anyone can write it on mail they send. A message is one only if its id is known here already, or it's in the records' mailbox and has no field a server writes as it delivers mail (`Return-Path`, `Delivered-To`, `X-Delivered-To`, `Authentication-Results`). Anything else is mail and changes nothing.
+- **A known record moved** to another mailbox is moved back. One moved before a new Mac first syncs is mail to that Mac. Records are found as they're read, since Stalwart doesn't search custom headers.
+- **One that can't be read** (damaged, or a later format) is logged and passed over.
 - **Only a tombstone deletes.** A record that's simply gone from the server is written again.
 - **Read before the mail** on a first sync, tombstones first, so a blocked sender's mail is filed as theirs when it comes in.
 - **A record changes the contact, not mail.** The Mac that made the change moved the mail already.
