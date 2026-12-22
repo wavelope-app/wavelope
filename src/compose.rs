@@ -2099,7 +2099,7 @@ impl ComposeView {
                     .mt(px(18.))
                     .text_size(px(BODY_SIZE))
                     .line_height(px(BODY_LINE_HEIGHT))
-                    .text_color(theme.secondary_text)
+                    .text_color(theme.signature)
                     .when(signature.trim().is_empty(), |this| {
                         this.text_color(theme.placeholder).child(format!(
                             "No signature for {} (on my card, under Me in Contacts)",
@@ -2107,7 +2107,7 @@ impl ComposeView {
                         ))
                     })
                     .when(!signature.trim().is_empty(), |this| {
-                        let color = theme.secondary_text;
+                        let color = theme.signature;
                         this.child("-- ").children(
                             signature
                                 .lines()

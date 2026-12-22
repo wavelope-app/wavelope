@@ -465,8 +465,11 @@ pub struct TextField {
     on_toolbar: bool,
     /// Text to select and copy, not to edit (see `read_only`).
     read_only: bool,
-    /// Read-only: parts shown in the secondary text color (a message's quotes and signature).
+    /// Read-only: parts shown in the secondary text color (a note about a message).
     muted: Vec<Range<usize>>,
+    /// Read-only: parts shown fainter still, in the signature's color (a message's signature:
+    /// `set_faint`).
+    faint: Vec<Range<usize>>,
     /// Rich text: each line's kind and how many quotes it's in (`rich::Paragraph`), and the
     /// spans over the text (bold, a link…). None: plain text.
     paragraphs: Vec<Paragraph>,
@@ -602,7 +605,7 @@ impl TextField {
         self.paragraphs.clear();
     }
 
-    /// Shows rich text in a read-only field, with the parts to mute (a signature): its headings,
+    /// Shows rich text in a read-only field, with the parts to mute (a note): its headings,
     /// list items, quotes (muted, with a bar), links (a click opens one: `OpenLink`; a
     /// right-click's menu copies its URL), bold and the rest. The selection stays if the text is
     /// the same.
@@ -618,7 +621,18 @@ impl TextField {
         self.paragraphs = rich.paragraphs.clone();
         self.spans = rich.spans.clone();
         self.muted = muted;
+        self.faint.clear();
         cx.notify();
+    }
+
+    /// The parts of its rich text (as `set_rich_text` last gave it) to show in the signature's
+    /// color (`Theme::signature`), fainter than what's muted, quotes in them too; links stay
+    /// links.
+    pub fn set_faint(&mut self, faint: Vec<Range<usize>>, cx: &mut Context<Self>) {
+        if self.faint != faint {
+            self.faint = faint;
+            cx.notify();
+        }
     }
 
     /// The images of its rich text to draw, by their source: what to load for each. The rest are
@@ -793,6 +807,7 @@ impl TextField {
             skipped: HashSet::new(),
             failed: HashSet::new(),
             muted: Vec::new(),
+            faint: Vec::new(),
             paragraphs: Vec::new(),
             spans: Vec::new(),
             rich: false,
@@ -3381,8 +3396,10 @@ struct MarkupColors {
     list_marker: Hsla,
     code_background: Hsla,
     misspelling: Hsla,
-    /// Muted text (quotes, a signature).
+    /// Muted text (quotes, a note).
     muted: Hsla,
+    /// A signature, fainter.
+    faint: Hsla,
     /// A link, and the hairline under it.
     link: Hsla,
     link_line: Hsla,
@@ -3398,6 +3415,7 @@ impl MarkupColors {
             code_background: theme.hover,
             misspelling: theme.misspelling,
             muted: theme.secondary_text,
+            faint: theme.signature,
             link: theme.link,
             link_line: theme.link_line,
             found_text: theme.found_current_text,
@@ -3538,7 +3556,7 @@ fn layout_lines(
     let spans = field.spans.iter().map(|span| &span.range);
     let current = field.found_current.and_then(|index| field.found.get(index));
     let marks = field.misspelled.iter().chain(marked).chain(current);
-    for range in marks.chain(&field.muted).chain(spans) {
+    for range in marks.chain(&field.muted).chain(&field.faint).chain(spans) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     // An image's character is a run of its own (`shape`).
@@ -4079,6 +4097,7 @@ fn runs(
         let is_marked = marked.is_some_and(within);
         let is_misspelled = field.misspelled.iter().any(within);
         let is_muted = muted || style.image || field.muted.iter().any(within);
+        let is_faint = field.faint.iter().any(within);
         // The em space an image's picture is drawn over: in the system's font, where it's an em
         // wide (the app's font has none).
         let is_picture = run.len() == rich::IMAGE.len_utf8()
@@ -4091,6 +4110,8 @@ fn runs(
             colors.found_text
         } else if style.link {
             colors.link
+        } else if is_faint {
+            colors.faint
         } else if is_muted {
             colors.muted
         } else {

@@ -561,16 +561,17 @@ impl Texts {
         };
         self.only_forwards = !forwards.is_empty() && !body.has_text();
         // Nothing in it shows as text (a picture, say): its original has it, and with no button
-        // for it, the note says its key.
-        let (body, muted, fold) = if body.has_text() || !email.has_html || !forwards.is_empty() {
-            let muted = signature(&body, &sender_names(&email.from, cx.global::<Store>()));
-            (body, muted, fold)
-        } else {
-            let note =
-                Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
-            let all = std::iter::once(0..note.text.len()).collect();
-            (note, all, None)
-        };
+        // for it, the note says its key, muted.
+        let (body, muted, faint, fold) =
+            if body.has_text() || !email.has_html || !forwards.is_empty() {
+                let faint = signature(&body, &sender_names(&email.from, cx.global::<Store>()));
+                (body, Vec::new(), faint, fold)
+            } else {
+                let note =
+                    Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
+                let all = std::iter::once(0..note.text.len()).collect();
+                (note, all, Vec::new(), None)
+            };
         let gap = fold.map(|line| {
             let next = match body.lines().nth(line) {
                 // Half a line high, as the field draws it.
@@ -588,6 +589,7 @@ impl Texts {
         };
         self.body.update(cx, |field, cx| {
             field.set_rich_text(&body, muted, cx);
+            field.set_faint(faint, cx);
             field.set_pictures(drawn, cx);
             field.set_gap(gap, cx);
         });
@@ -610,13 +612,14 @@ impl Texts {
             let names = (address::parse_list(&forward.from).into_iter().next())
                 .map(|from| sender_names(&from, cx.global::<Store>()))
                 .unwrap_or_default();
-            let muted = signature(&body, &names);
+            let faint = signature(&body, &names);
             let drawn = match self.images_load {
                 true => pictures(&body, email, text.body.downgrade(), &self.failed, cx),
                 false => HashMap::new(),
             };
             text.body.update(cx, |field, cx| {
-                field.set_rich_text(&body, muted, cx);
+                field.set_rich_text(&body, Vec::new(), cx);
+                field.set_faint(faint, cx);
                 field.set_pictures(drawn, cx);
             });
             if text.forward != forward {
@@ -868,13 +871,19 @@ fn log_unsent(email: &Email, before: Option<&Option<Unsent>>) {
     }
 }
 
-/// A message's signature, muted: from its `-- ` line to the end, and the line that signs it off
+/// A message's signature, faint (`Theme::signature`): from its `-- ` line to the end, or to the
+/// quote at the end when it's shown under it (`Rich::end_quote`), and the line that signs it off
 /// with its sender's name (`Rich::sign_off`; `names`, theirs: `sender_names`).
 fn signature(rich: &Rich, names: &[String]) -> Vec<Range<usize>> {
-    let sign_off = (rich.sign_off(names)).and_then(|index| rich.lines().nth(index));
-    let signature = (rich.lines())
-        .find(|line| matches!(rich.text[line.clone()].trim_end(), "--"))
-        .map(|line| line.start..rich.text.len());
+    let lines: Vec<Range<usize>> = rich.lines().collect();
+    let sign_off = (rich.sign_off(names)).and_then(|index| lines.get(index).cloned());
+    let signature = (0..lines.len())
+        .find(|&index| matches!(rich.text[lines[index].clone()].trim_end(), "--"))
+        .map(|index| {
+            // Above the quote: to its last line before the quote (`Rich::end_quote_fold`).
+            let fold = rich.end_quote_fold().filter(|&fold| fold > index);
+            lines[index].start..fold.map_or(rich.text.len(), |fold| lines[fold - 1].end)
+        });
     sign_off.into_iter().chain(signature).collect()
 }
 
@@ -3186,6 +3195,11 @@ mod tests {
             ["—Tom", "-- \nTom Baker\nAcme"]
         );
         assert_eq!(muted(signed, &["Jana"]), ["-- \nTom Baker\nAcme"]);
+        // Above the quote at the end, shown: to the quote, not into it. Under it, to the end.
+        let reply = "Yes.\n\n-- \nMe\n\nOn Friday, Jana wrote:\n> Lunch?\n>\n> -- \n> Jana";
+        assert_eq!(muted(reply, &["Me"]), ["-- \nMe"]);
+        let under = "Yes.\n\nOn Friday, Jana wrote:\n> Lunch?\n\n-- \nMe";
+        assert_eq!(muted(under, &["Me"]), ["-- \nMe"]);
     }
 
     #[test]

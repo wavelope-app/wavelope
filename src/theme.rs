@@ -95,6 +95,9 @@ pub struct Theme {
     /// a little grayer than the text, so the sheets under it come first.
     pub heading: Hsla,
     pub secondary_text: Hsla,
+    /// A message's signature, being read or written: a step fainter than `secondary_text` (and
+    /// the quotes in it), toward `placeholder`.
+    pub signature: Hsla,
     pub placeholder: Hsla,
     pub disabled: Hsla,
     pub icon: Hsla,
@@ -340,6 +343,7 @@ impl Theme {
             text: oklch(0.250, 0.011, 78.).into(),
             heading: oklch(0.440, 0.011, 78.).into(),
             secondary_text: oklch(0.520, 0.011, 78.).into(),
+            signature: oklch(0.590, 0.010, 78.).into(),
             placeholder: oklch(0.700, 0.009, 78.).into(),
             disabled: oklch(0.760, 0.008, 78.).into(),
             icon: oklch(0.560, 0.012, 78.).into(),
@@ -450,6 +454,7 @@ impl Theme {
             text: oklch(0.880, 0.010, 85.).into(),
             heading: oklch(0.770, 0.010, 80.).into(),
             secondary_text: oklch(0.705, 0.011, 75.).into(),
+            signature: oklch(0.635, 0.010, 75.).into(),
             placeholder: oklch(0.530, 0.009, 75.).into(),
             disabled: oklch(0.460, 0.008, 75.).into(),
             icon: oklch(0.680, 0.010, 75.).into(),
