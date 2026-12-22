@@ -129,12 +129,28 @@ where
         .and_then(|rest| rest.strip_prefix(": "))
         .unwrap_or(message)
         .trim_end();
-    let message = message.replace('\n', "\n    ");
+    let message = printable(message);
     format!(
         "{} {:<5} {area:<12} {message}\n",
         at.format("%Y-%m-%d %H:%M:%S%.3f"),
         level.as_str()
     )
+}
+
+/// `message` with its lines after the first indented, and its other control characters written
+/// out (`\u{1b}`): some of it came with the mail or from the server, and reading the log in a
+/// terminal mustn't let it move the cursor or hide a line.
+fn printable(message: &str) -> String {
+    let mut printable = String::with_capacity(message.len());
+    for c in message.chars() {
+        match c {
+            '\n' => printable.push_str("\n    "),
+            '\t' => printable.push(c),
+            c if c.is_control() => printable.extend(c.escape_default()),
+            c => printable.push(c),
+        }
+    }
+    printable
 }
 
 /// The app's lines at any level, the other crates' warnings and errors: not those of the crates
@@ -311,6 +327,16 @@ mod tests {
         assert_eq!(
             line(at, Level::Error, "panic", "main panicked: no\n  0: here\n"),
             "2026-12-16 09:12:03.456 ERROR panic        main panicked: no\n      0: here\n"
+        );
+        assert_eq!(
+            line(
+                at,
+                Level::Warn,
+                "sync",
+                "the server: \u{1b}[2J\rJána\tis\u{9b}1A in"
+            ),
+            "2026-12-16 09:12:03.456 WARN  sync         \
+             the server: \\u{1b}[2J\\rJána\tis\\u{9b}1A in\n"
         );
     }
 
