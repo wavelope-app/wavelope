@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ClickEvent, ClipboardItem, ContentMask, Context,
@@ -105,6 +105,32 @@ fn link_url(text: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+/// A link's URL, from what's typed in ⌘K's popup: what `link_url` takes, and a web address
+/// without `https://` or `www.` (`example.com/plans`). Not words, nor `localhost`.
+fn typed_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    if let Some(url) = link_url(text) {
+        return Some(url);
+    }
+    if text.contains(char::is_whitespace) || text.contains(':') {
+        return None;
+    }
+    let host = text.split(['/', '?', '#']).next().unwrap_or_default();
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld = labels.last().copied().unwrap_or_default();
+    let label = |label: &&str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+    };
+    let domain = labels.len() > 1
+        && labels.iter().all(label)
+        && tld.chars().count() >= 2
+        && tld.chars().all(char::is_alphabetic);
+    domain.then(|| format!("https://{text}"))
 }
 
 /// How many suggestions the spelling menu lists: one for each of the keys 1–9.
@@ -477,6 +503,28 @@ struct LinkTip {
     _keys: Subscription,
 }
 
+/// Rich text's link being made or changed: a popup under the words it links, with their URL
+/// in a field (`open_link_popup`). ⌘K opens it with the keyboard in the field, for the selection
+/// or the link the cursor's in; a click on a link opens it with the keyboard staying in the
+/// text, following the cursor while it's in a link. Return links the words to what's typed
+/// (`typed_url`; nothing typed takes the link off); Escape, a click elsewhere or the cursor
+/// leaving the link leaves them as they were; its X takes the link off, leaving the words.
+struct LinkPopup {
+    /// The words it links: the selection ⌘K was pressed on, with any link it's in or over, or
+    /// the link the cursor's in.
+    range: Range<usize>,
+    /// The URL they're linked to: none for words that aren't a link yet.
+    url: Option<String>,
+    input: Entity<TextField>,
+    /// When it shook, refusing what's typed (not a URL).
+    shook: Option<Instant>,
+    /// It goes when the keyboard leaves its field for anything but the text.
+    _blur: Subscription,
+}
+
+/// How wide the link popup's field is.
+const LINK_FIELD_WIDTH: f32 = 320.;
+
 #[derive(Clone, Copy)]
 enum MenuAnchor {
     /// Right-click: at the mouse, with Cut, Copy and Paste below the spelling items.
@@ -525,6 +573,8 @@ pub struct TextField {
     over_link: bool,
     /// Read-only: the URL of the link the mouse is on, in a little popup under it (`LinkTip`).
     link_tip: Option<LinkTip>,
+    /// Rich text: the link being made or changed (`LinkPopup`).
+    link_popup: Option<LinkPopup>,
     /// Read-only: each row in the middle of the field (a heading), wrapped or not.
     centered: bool,
     /// Read-only rich text's images that load here (an approved sender's mail), by source: what
@@ -608,7 +658,13 @@ impl TextField {
         .detach();
         // Leaving the field (Tab to the next one, say) finishes the word being typed: it's
         // checked now, as it would be after a space.
-        cx.on_blur(&focus_handle, window, |this, _, cx| {
+        cx.on_blur(&focus_handle, window, |this, window, cx| {
+            // A link popup goes with the keyboard, but into its field.
+            let to_popup = (this.link_popup.as_ref())
+                .is_some_and(|popup| popup.input.focus_handle(cx).is_focused(window));
+            if !to_popup {
+                this.close_link_popup(window, cx);
+            }
             if this.typing_offset.take().is_some() {
                 this.refresh_spelling(cx);
                 cx.notify();
@@ -870,6 +926,7 @@ impl TextField {
             link_press: None,
             over_link: false,
             link_tip: None,
+            link_popup: None,
             language: Language::EnglishUs,
             selected_range: 0..0,
             selection_reversed: false,
@@ -1166,6 +1223,7 @@ impl TextField {
         self.restart_blink(window, cx);
         self.refresh_spelling(cx);
         window.notify_text_selection_changed(&self.focus_handle);
+        self.follow_link_popup(window, cx);
         cx.notify();
     }
 
@@ -1479,6 +1537,7 @@ impl TextField {
         if self.rich && kind == EditKind::Typing && new_text == " " {
             self.autoformat(cursor, window, cx);
         }
+        self.follow_link_popup(window, cx);
     }
 
     /// `- ` (or `* `) at the start of a paragraph of text makes it a bulleted list's item, `1. `
@@ -1555,6 +1614,7 @@ impl TextField {
         self.autoscroll = true;
         self.refresh_spelling(cx);
         window.notify_text_input_changed(&self.focus_handle);
+        self.follow_link_popup(window, cx);
         cx.emit(TextFieldEvent::Changed);
         cx.notify();
     }
@@ -1889,51 +1949,203 @@ impl TextField {
             .map(|span| span.range.clone())
     }
 
-    /// ⌘K: the selection a link, to the URL on the clipboard (or to the URL or address it is);
-    /// on a link, the link taken off.
-    fn toggle_link(&mut self, _: &ToggleLink, _: &mut Window, cx: &mut Context<Self>) {
+    /// The link `offset` is in or at either end of: its words and URL.
+    fn link_span_around(&self, offset: usize) -> Option<(Range<usize>, String)> {
+        self.spans.iter().find_map(|span| match &span.style {
+            rich::Style::Link(url) if span.range.start <= offset && offset <= span.range.end => {
+                Some((span.range.clone(), url.clone()))
+            }
+            _ => None,
+        })
+    }
+
+    /// ⌘K: the link popup (`LinkPopup`) for the selection or the link the cursor's in.
+    fn toggle_link(&mut self, _: &ToggleLink, window: &mut Window, cx: &mut Context<Self>) {
         if !self.rich || self.read_only {
             cx.propagate();
             return;
         }
-        self.link(cx);
+        self.open_link_popup(true, window, cx);
     }
 
-    fn link(&mut self, cx: &mut Context<Self>) {
+    /// Opens the link popup (`LinkPopup`): for the selection, with any link it's in or over
+    /// (theirs and its words together), or with nothing selected for the link the cursor's in.
+    /// Neither: nothing. Its field has the link's URL; for words that aren't a link yet, the URL
+    /// on the clipboard or the one they are (so ⌘K and Return link them to it), or nothing.
+    /// With `keyboard`, the keyboard goes to its field, all of it selected.
+    fn open_link_popup(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rich || self.read_only {
+            return;
+        }
         let selected = self.selected_range.clone();
-        let on_link = if selected.is_empty() {
-            self.link_around(selected.start)
+        let (range, url) = if selected.is_empty() {
+            match self.link_span_around(selected.start) {
+                Some((range, url)) => (range, Some(url)),
+                None => return,
+            }
         } else {
-            self.spans
-                .iter()
-                .find(|span| {
-                    matches!(span.style, rich::Style::Link(_))
-                        && span.range.start < selected.end
-                        && selected.start < span.range.end
+            let links: Vec<(Range<usize>, &String)> = (self.spans.iter())
+                .filter_map(|span| match &span.style {
+                    rich::Style::Link(url)
+                        if span.range.start <= selected.end && selected.start <= span.range.end =>
+                    {
+                        Some((span.range.clone(), url))
+                    }
+                    _ => None,
                 })
-                .map(|_| selected.clone())
+                .collect();
+            let start =
+                (links.iter().map(|(range, _)| range.start)).fold(selected.start, usize::min);
+            let end = (links.iter().map(|(range, _)| range.end)).fold(selected.end, usize::max);
+            (start..end, links.first().map(|(_, url)| (*url).clone()))
         };
-        let (range, url) = match on_link {
-            Some(range) => (range, String::new()),
-            None if selected.is_empty() => return,
+        let prefill = url.clone().unwrap_or_else(|| {
+            let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
+            [clipboard.as_deref(), Some(&self.content[range.clone()])]
+                .into_iter()
+                .flatten()
+                .find_map(link_url)
+                .unwrap_or_default()
+        });
+        self.close_link_popup(window, cx);
+        let input = cx.new(|cx| {
+            let mut input = TextField::new("Paste or type a URL", window, cx);
+            input.set_text(&prefill, prefill.len(), cx);
+            input
+        });
+        input.update(cx, |input, cx| input.select_all_text(window, cx));
+        let handle = input.focus_handle(cx);
+        // Its field let go of the keyboard, not to the text (Return, Escape and the X give it
+        // back there, closing it first): it goes.
+        let _blur = cx.on_blur(&handle, window, |this, window, cx| {
+            if !this.focus_handle.is_focused(window) {
+                this.close_link_popup(window, cx);
+            }
+        });
+        crate::debug_log(format_args!(
+            "opened the link popup on {}..{}{}",
+            range.start,
+            range.end,
+            if url.is_some() { ", a link" } else { "" },
+        ));
+        self.link_popup = Some(LinkPopup {
+            range,
+            url,
+            input,
+            shook: None,
+            _blur,
+        });
+        if keyboard {
+            window.focus(&handle, cx);
+        }
+        cx.notify();
+    }
+
+    /// Return in the link popup: its words linked to what's typed (`typed_url`), or with nothing
+    /// typed the link taken off, and the cursor after them. Not a URL: it shakes, and stays.
+    fn apply_link_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = &mut self.link_popup else {
+            return;
+        };
+        let typed = popup.input.read(cx).text().trim().to_string();
+        let url = match typed_url(&typed) {
+            _ if typed.is_empty() => None,
+            Some(url) => Some(url),
             None => {
-                let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
-                let url = [clipboard.as_deref(), Some(&self.content[selected.clone()])]
-                    .into_iter()
-                    .flatten()
-                    .find_map(link_url);
-                match url {
-                    Some(url) => (selected, url),
-                    None => return,
+                crate::debug_log(format_args!("the link popup refused {typed}"));
+                if !cx.reduce_motion() {
+                    popup.shook = Some(crate::now(cx));
                 }
+                cx.notify();
+                return;
             }
         };
+        let range = popup.range.clone();
+        if url != popup.url {
+            self.set_link(range.clone(), url, cx);
+        }
+        // Typing goes on after the words, not over them (a link doesn't go on as typed).
+        self.close_link_popup(window, cx);
+        self.move_to(range.end.min(self.content.len()), window, cx);
+    }
+
+    /// The link popup's X: its words aren't a link any more.
+    fn remove_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = &self.link_popup else {
+            return;
+        };
+        let range = popup.range.clone();
+        let linked = (self.spans.iter()).any(|span| {
+            matches!(span.style, rich::Style::Link(_))
+                && span.range.start < range.end
+                && range.start < span.range.end
+        });
+        if linked {
+            self.set_link(range, None, cx);
+        }
+        self.close_link_popup(window, cx);
+    }
+
+    /// Links `range` to `url`, or with none takes the links there off (`Rich::set_link`): ⌘Z
+    /// undoes it. Logged `linked N..M to URL` or `took the link off N..M`.
+    fn set_link(&mut self, range: Range<usize>, url: Option<String>, cx: &mut Context<Self>) {
+        let valid = |offset| offset <= self.content.len() && self.content.is_char_boundary(offset);
+        if range.is_empty() || !valid(range.start) || !valid(range.end) {
+            return;
+        }
+        match &url {
+            Some(url) => crate::debug_log(format_args!(
+                "linked {}..{} to {url}",
+                range.start, range.end
+            )),
+            None => crate::debug_log(format_args!(
+                "took the link off {}..{}",
+                range.start, range.end
+            )),
+        }
         self.push_undo();
         self.redo_stack.clear();
         self.last_edit = None;
-        self.with_rich(|rich| rich.toggle_style(range, rich::Style::Link(url)));
+        self.with_rich(|rich| rich.set_link(range, url));
         self.revision += 1;
         cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    /// Closes the link popup, if it's open, the text's words as they are: the keyboard back in
+    /// the text if it was in the popup's field. Logged `closed the link popup`.
+    fn close_link_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.link_popup.take() else {
+            return;
+        };
+        if popup.input.focus_handle(cx).is_focused(window) {
+            window.focus(&self.focus_handle, cx);
+        }
+        crate::debug_log(format_args!("closed the link popup"));
+        cx.notify();
+    }
+
+    /// The cursor moved, or the text changed, with the keyboard in the text: a popup opened by
+    /// a click follows it from link to link, and goes when it leaves them.
+    fn follow_link_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = &self.link_popup else {
+            return;
+        };
+        if popup.input.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let link = (self.selected_range.is_empty())
+            .then(|| self.link_span_around(self.cursor_offset()))
+            .flatten();
+        let Some((range, url)) = link else {
+            return self.close_link_popup(window, cx);
+        };
+        let popup = self.link_popup.as_mut().expect("open");
+        if popup.url.as_ref() != Some(&url) {
+            (popup.input).update(cx, |input, cx| input.set_text(&url, url.len(), cx));
+        }
+        popup.range = range;
+        popup.url = Some(url);
         cx.notify();
     }
 
@@ -1949,7 +2161,7 @@ impl TextField {
             Format::Italic => self.toggle_style(rich::Style::Italic, cx),
             Format::Strike => self.toggle_style(rich::Style::Strike, cx),
             Format::Mono => self.toggle_style(rich::Style::Mono, cx),
-            Format::Link => self.link(cx),
+            Format::Link => self.open_link_popup(true, window, cx),
             Format::Heading(_) | Format::List { .. } => self.format(format, window, cx),
             Format::Quote => self.toggle_quote(window, cx),
             Format::Plain => self.plain(cx),
@@ -2168,7 +2380,7 @@ impl TextField {
             }
             _ => {
                 self.is_selecting = true;
-                self.link_press = (self.read_only && !event.modifiers.shift)
+                self.link_press = ((self.read_only || self.rich) && !event.modifiers.shift)
                     .then(|| self.link_at(offset).map(|_| offset))
                     .flatten();
                 if event.modifiers.shift {
@@ -2180,16 +2392,20 @@ impl TextField {
         }
     }
 
-    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.is_selecting = false;
-        // A click on a link (not a drag from it) opens it.
+        // A click on a link (not a drag from it) opens it; being written, its popup.
         if let Some(pressed) = self.link_press.take() {
             let (offset, _) = self.place_for_mouse_position(event.position);
             if let Some(link) = self.link_at(pressed)
                 && self.selected_range.is_empty()
                 && self.link_at(offset).as_ref() == Some(&link)
             {
-                cx.emit(TextFieldEvent::OpenLink(link));
+                if self.read_only {
+                    cx.emit(TextFieldEvent::OpenLink(link));
+                } else {
+                    self.open_link_popup(false, window, cx);
+                }
             }
         }
     }
@@ -2794,12 +3010,118 @@ impl TextField {
         cx.notify();
     }
 
-    fn dismiss_menu(&mut self, _: &DismissMenu, _: &mut Window, cx: &mut Context<Self>) {
+    fn dismiss_menu(&mut self, _: &DismissMenu, window: &mut Window, cx: &mut Context<Self>) {
         if self.context_menu.take().is_some() {
             cx.notify();
+        } else if self.link_popup.is_some() {
+            self.close_link_popup(window, cx);
         } else {
             cx.propagate();
         }
+    }
+
+    /// The link popup (`LinkPopup`), under the words it links (over them at the window's
+    /// bottom), from where they start: the URL's field, then the X. While its field has the
+    /// keyboard, Return and Escape are its own, and the text's keys don't reach the text (⌘B,
+    /// Tab, a ⌘ key of the number row): the field is inside the text, as gpui sees it.
+    fn render_link_popup(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let popup = self.link_popup.as_ref()?;
+        let layout = self.layout.as_ref()?;
+        let rects = layout.selection_rects(popup.range.clone());
+        let first = *rects.first()?;
+        let all = rects.iter().fold(first, |all, rect| all.union(rect));
+        let target = Bounds::from_corners(
+            point(first.left(), all.top()),
+            point(first.left(), all.bottom()),
+        ) + layout.text_origin;
+        let shake = (popup.shook)
+            .map(|shook| crate::now(cx).saturating_duration_since(shook))
+            .filter(|shaking| *shaking < crate::shake::DURATION)
+            .map_or(0., |shaking| {
+                window.request_animation_frame();
+                crate::shake::at(shaking)
+            });
+        let theme = theme(cx);
+        let field = div()
+            .w(px(LINK_FIELD_WIDTH))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.sheet)
+            .text_size(theme::ui_px(14.))
+            .line_height(theme::ui_px(20.))
+            .child(popup.input.clone());
+        let remove = div()
+            .id("link popup remove")
+            .flex_none()
+            .p(px(5.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.hover))
+            .tooltip(crate::ui::tooltip_text("Remove the link"))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.remove_link(window, cx)))
+            .child(crate::ui::icon("icons/x.svg", 14., theme.icon));
+        let panel =
+            div()
+                .key_context("LinkPopup")
+                .occlude()
+                .ml(px(shake))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .p(px(6.))
+                .bg(theme.surface)
+                .rounded(px(9.))
+                .border_1()
+                .border_color(theme.border)
+                .shadow_lg()
+                .font_family(theme::SANS)
+                .text_color(theme.text)
+                .on_action(
+                    cx.listener(|this, _: &Newline, window, cx| this.apply_link_popup(window, cx)),
+                )
+                .on_action(cx.listener(|this, _: &DismissMenu, window, cx| {
+                    this.close_link_popup(window, cx)
+                }))
+                // What its field doesn't take stops here, not going on to the text around it.
+                .on_action(|_: &ToggleLink, _, _| {})
+                .on_action(|_: &ToggleBold, _, _| {})
+                .on_action(|_: &ToggleItalic, _, _| {})
+                .on_action(|_: &ToggleCode, _, _| {})
+                .on_action(|_: &ToggleStrikethrough, _, _| {})
+                .on_action(|_: &Indent, _, _| {})
+                .on_action(|_: &Outdent, _, _| {})
+                .on_key_down(|event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.modifiers.platform {
+                        cx.stop_propagation();
+                    }
+                })
+                // A click on it keeps the keyboard where it is; one elsewhere closes it.
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    this.close_link_popup(window, cx)
+                }))
+                .child(placed_div(field, "link popup field"))
+                .child(placed(remove, "link popup remove".to_string()));
+        Some(
+            deferred(
+                anchored()
+                    .attach(target, gpui::Anchor::BottomLeft)
+                    .offset(point(px(-6.), px(6.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(panel),
+            )
+            .priority(crate::ui::layer::MENUS),
+        )
     }
 
     /// The URL of the link the mouse is on, once it shows (`LinkTip`): under its row, right of
@@ -3027,6 +3349,17 @@ fn menu_item(
 fn placed(item: gpui::Stateful<gpui::Div>, what: String) -> AnyElement {
     let at = gpui::canvas(
         move |bounds, _, _| crate::layout::log_position(what, bounds.center()),
+        |_, _, _, _| {},
+    );
+    (item.relative())
+        .child(at.absolute().top_0().left_0().size_full())
+        .into_any_element()
+}
+
+/// `placed` for a box with no id.
+fn placed_div(item: gpui::Div, what: &'static str) -> AnyElement {
+    let at = gpui::canvas(
+        move |bounds, _, _| crate::layout::log_position(what.to_string(), bounds.center()),
         |_, _, _, _| {},
     );
     (item.relative())
@@ -4516,15 +4849,16 @@ impl Element for TextFieldElement {
 
         // Like native text views, only the focused field shows its selection and cursor.
         let focused = field.focus_handle.is_focused(window);
-        let selections = if focused {
-            layout
-                .selection_rects(field.selected_range.clone())
-                .into_iter()
-                .map(|rect| fill(rect + layout.text_origin, selection_color))
-                .collect()
-        } else {
-            Vec::new()
+        // The words a link popup links, while the keyboard's in its field.
+        let selected = match &field.link_popup {
+            _ if focused => Some(field.selected_range.clone()),
+            Some(popup) => Some(popup.range.clone()),
+            None => None,
         };
+        let selections = (selected.into_iter())
+            .flat_map(|range| layout.selection_rects(range))
+            .map(|rect| fill(rect + layout.text_origin, selection_color))
+            .collect();
         // With generous line spacing, a full-line caret looks too tall: size it to the font.
         let cursor_line = layout.line_for_offset(cursor_offset);
         let row_height = cursor_line.line_height;
@@ -4962,6 +5296,7 @@ impl Render for TextField {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .child(TextFieldElement { field: cx.entity() })
             .children(self.render_context_menu(cx))
+            .children(self.render_link_popup(window, cx))
             .into_any_element()
     }
 }
@@ -5173,6 +5508,42 @@ mod tests {
         assert_eq!(key("cmd-\\", false), Some(Format::Plain));
         assert_eq!(key("cmd-ň", true), Some(Format::Plain));
         assert_eq!(key("cmd-shift-\\", false), None);
+    }
+
+    #[test]
+    fn a_url_typed_in_the_link_popup_gets_its_scheme() {
+        let url = |text| typed_url(text);
+        assert_eq!(
+            url("https://a.example/x"),
+            Some("https://a.example/x".into())
+        );
+        assert_eq!(
+            url("  example.com/plans?rev=3 "),
+            Some("https://example.com/plans?rev=3".into())
+        );
+        assert_eq!(url("www.example.sk"), Some("https://www.example.sk".into()));
+        assert_eq!(
+            url("studio.acme-design.com"),
+            Some("https://studio.acme-design.com".into())
+        );
+        assert_eq!(url("me@example.com"), Some("mailto:me@example.com".into()));
+        assert_eq!(
+            url("mailto:me@example.com"),
+            Some("mailto:me@example.com".into())
+        );
+        assert_eq!(url("kód.sk"), Some("https://kód.sk".into()));
+        for words in [
+            "our site",
+            "hello",
+            "localhost",
+            "a.b1",
+            "-a.com",
+            "a..com",
+            "x:y.com",
+            "",
+        ] {
+            assert_eq!(url(words), None, "{words}");
+        }
     }
 
     #[test]

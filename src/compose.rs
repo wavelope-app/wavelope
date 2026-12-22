@@ -2089,10 +2089,12 @@ impl ComposeView {
             .child(self.render_row("Subject", Field::Subject, suggesting, shaken, cx))
             .child(
                 div()
+                    .relative()
                     .pt(px(22.))
                     .text_size(px(BODY_SIZE))
                     .line_height(px(BODY_LINE_HEIGHT))
-                    .child(self.body.clone()),
+                    .child(self.body.clone())
+                    .child(self.render_link_position()),
             )
             .child(
                 div()
@@ -2205,6 +2207,24 @@ impl ComposeView {
             .flatten()
             .find(|field| field.focus_handle(cx).is_focused(window))
             .cloned()
+    }
+
+    /// Where the text's first link is, once it's drawn, for the tests to click: `link in compose
+    /// at X,Y` (painted after the text, so as it's drawn this frame).
+    fn render_link_position(&self) -> impl IntoElement + use<> {
+        let body = self.body.clone();
+        canvas(
+            |_, _, _| {},
+            move |_, _, _, cx| {
+                if let Some(link) = body.read(cx).first_link_position() {
+                    layout::log_position("link in compose".into(), link);
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// Under a reply's signature, over its quote once that's shown, the round button that shows
