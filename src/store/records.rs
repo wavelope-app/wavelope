@@ -427,6 +427,17 @@ impl Store {
             .optional()?)
     }
 
+    /// Whether the server's message `jmap_id` is known here as a record's: the one written or read
+    /// last, or one replaced since and still to destroy.
+    pub fn is_record_message(&self, jmap_id: &str) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM records WHERE jmap_id = ?1)
+                 OR EXISTS (SELECT 1 FROM stale_records WHERE jmap_id = ?1)",
+            [jmap_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Contact `id` has a record from now on (edited, merged), if they hadn't one. Its `uid`.
     pub(super) fn keep_contact(&self, id: ContactId) -> Result<String> {
         self.connection.execute(

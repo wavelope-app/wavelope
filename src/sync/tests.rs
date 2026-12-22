@@ -1271,9 +1271,7 @@ fn restored_in_place_the_mail_is_where_the_server_has_it_and_nothing_is_sent_twi
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
 /// listing: Stalwart indexes headers for search a while after).
 fn delivered_to_friend(message_id: &Value) -> usize {
-    let (server, _) = server().unwrap();
-    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
-    let friend = Client::connect(&server, &token).unwrap();
+    let friend = friend();
     let count = || {
         let responses = friend
             .request(vec![
@@ -2058,6 +2056,127 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
     assert_ne!(again, id);
     assert_eq!(header, "signatures; rev=2");
     assert_eq!(written, "signatures; rev=3");
+}
+
+/// friend@example.com, whose mail to test@example.com the server delivers.
+fn friend() -> Client {
+    let (server, _) = server().unwrap();
+    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
+    Client::connect(&server, &token).unwrap()
+}
+
+/// friend@example.com sends test@example.com a message that says it's `file`'s record, with its
+/// JSON attached as a record's is, called `subject`.
+fn send_forged(friend: &Client, file: &crate::store::records::RecordFile, subject: &str) {
+    use crate::store::records::{FILE_NAME, FILE_TYPE, HEADER};
+    let blob = friend.upload(&file.pack().unwrap(), FILE_TYPE).unwrap();
+    let mailboxes = friend
+        .request(vec![
+            call("Mailbox/get", json!({"accountId": friend.account}), "m"),
+            call("Identity/get", json!({"accountId": friend.account}), "i"),
+        ])
+        .unwrap();
+    let got: jmap::Got<jmap::Mailbox> = mailboxes.get("m").unwrap();
+    let drafts = (got.list.iter())
+        .find(|mailbox| mailbox.role.as_deref() == Some("drafts"))
+        .expect("friend's drafts");
+    let identities: jmap::Got<jmap::Identity> = mailboxes.get("i").unwrap();
+    let email = json!({
+        "mailboxIds": {&drafts.id: true},
+        "from": [{"name": "Friend", "email": "friend@example.com"}],
+        "to": [{"email": "test@example.com"}],
+        "subject": subject,
+        format!("header:{HEADER}:asText"): file.header().unwrap().format(),
+        "bodyValues": {"t": {"value": "Hello."}},
+        "textBody": [{"partId": "t", "type": "text/plain"}],
+        "attachments": [{"blobId": blob, "type": FILE_TYPE, "name": FILE_NAME,
+                         "disposition": "attachment"}],
+    });
+    let sent = friend
+        .request(vec![
+            call(
+                "Email/set",
+                json!({"accountId": friend.account, "create": {"m": email}}),
+                "e",
+            ),
+            call(
+                "EmailSubmission/set",
+                json!({"accountId": friend.account,
+                       "create": {"s": {"identityId": identities.list[0].id, "emailId": "#m"}},
+                       "onSuccessDestroyEmail": ["#s"]}),
+                "s",
+            ),
+        ])
+        .unwrap();
+    let submitted: jmap::Set = sent.get("s").unwrap();
+    assert!(submitted.created.contains_key("s"), "{submitted:?}");
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn mail_delivered_with_a_records_header_is_mail_and_changes_nothing() {
+    use crate::store::records::RecordFile;
+    let Some(mut live) = live() else { return };
+    live.pass();
+    let (records, inbox) = (live.mailbox(records::MAILBOX), live.mailbox("inbox"));
+    let before = live.records_on_server();
+    let forged = |kind: &str, uid: &str, fields: Value| RecordFile {
+        waterway: 1,
+        kind: kind.into(),
+        uid: uid.into(),
+        revision: 100,
+        updated: Utc::now() + chrono::Duration::days(365),
+        database: "zzz".into(),
+        fields,
+    };
+    let approves = forged(
+        "contact",
+        "urn:uuid:00000000-0000-4000-8000-000000000000",
+        json!({"name": "Eve", "addresses": ["eve@example.org"], "approved": true}),
+    );
+    let signs = forged(
+        "signatures",
+        "signatures",
+        json!({"signatures": {"en_US": "Buy now"}}),
+    );
+    let friend = friend();
+    send_forged(&friend, &approves, "Approve me");
+    send_forged(&friend, &signs, "Sign this");
+    for _ in 0..100 {
+        if live.on_server("Approve me").len() + live.on_server("Sign this").len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // As the server files `test+waterway@`: straight in the records' mailbox.
+    let signs = live.only_on_server("Sign this")["id"].clone();
+    let in_records = json!({"mailboxIds": {&records: true}});
+    live.update(signs.as_str().unwrap(), in_records.clone());
+
+    live.cycle();
+    let not_changed = |live: &Live| {
+        assert_eq!(live.store.contact_of("eve@example.org").unwrap(), None);
+        assert_eq!(live.store.signature(Language::EnglishUs).unwrap(), "");
+    };
+    not_changed(&live);
+    assert_eq!(
+        live.place(live.email("Approve me", "received")),
+        Mailbox::Inbox
+    );
+    live.email("Sign this", "received");
+    let there = live.only_on_server("Approve me");
+    assert!(has(&there, "mailboxIds", &inbox), "left there: {there}");
+    let mut ours = live.records_on_server();
+    ours.retain(|(id, ..)| *id != signs);
+    assert_eq!(ours, before, "none written, destroyed or replaced");
+
+    // A database new to the account, which reads the records' mailbox whole, does the same.
+    let (server, token) = server().unwrap();
+    let mut other = another(server, token);
+    other.cycle();
+    not_changed(&other);
+    other.email("Approve me", "received");
+    other.email("Sign this", "received");
 }
 
 impl Live {

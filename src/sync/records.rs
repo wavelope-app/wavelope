@@ -3,8 +3,9 @@
 //! all of its records read once before any mail, then each as `Email/changes` brings it, and the
 //! ones changed here written as the queue is sent: each the next revision, its JSON gzipped and
 //! a contact's picture uploaded, the message before it destroyed in the same `Email/set`. A
-//! message with the records' header is one wherever it is: moved out of their mailbox (archived
-//! by another app), it's moved back.
+//! record moved out of their mailbox (archived by another app) is moved back. The header alone
+//! makes no record: anyone can write it on mail they send, so a message is one only if it's
+//! known here already, or it's in the records' mailbox and was never delivered (`record_in`).
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
@@ -32,8 +33,29 @@ const WRITES: usize = 20;
 const PROPERTIES: [&str; 5] = ["id", "threadId", "mailboxIds", "headers", "attachments"];
 const BODY_PROPERTIES: [&str; 4] = ["partId", "blobId", "name", "type"];
 
-/// What message `email`'s header says it is, if it's a record.
-pub(super) fn header_of(email: &jmap::Email) -> Option<RecordHeader> {
+/// The fields a server writes on mail as it delivers it, which whoever sent it can't take off. A
+/// record, made in its mailbox with `Email/set`, has none.
+const DELIVERED: [&str; 4] = [
+    "Return-Path",
+    "Delivered-To",
+    "X-Delivered-To",
+    "Authentication-Results",
+];
+
+/// Whether message `email` was delivered: someone sent it.
+fn delivered(email: &jmap::Email) -> bool {
+    (email.headers.iter())
+        .any(|header| (DELIVERED.iter()).any(|name| header.name.trim().eq_ignore_ascii_case(name)))
+}
+
+/// What message `email`'s header says it is, if it's a record: one that's `known` here by its id
+/// already, or one in `mailbox`, the records', that was never delivered. Mail with the header is
+/// mail: taken for a record, a stranger's could approve them or change who I am.
+fn record_in(email: &jmap::Email, mailbox: Option<&str>, known: bool) -> Option<RecordHeader> {
+    let in_place = mailbox.is_some_and(|id| email.mailbox_ids.get(id) == Some(&true));
+    if !known && (!in_place || delivered(email)) {
+        return None;
+    }
     (email.headers.iter())
         .find(|header| header.name.eq_ignore_ascii_case(HEADER))
         .and_then(|header| RecordHeader::parse(&header.value))
@@ -47,6 +69,12 @@ fn attachment<'a>(email: &'a jmap::Email, name: &str) -> Option<&'a str> {
 }
 
 impl Engine {
+    /// What record message `email` is, if it's one (`record_in`).
+    pub(super) fn record_of(&self, email: &jmap::Email) -> Result<Option<RecordHeader>> {
+        let known = self.store().is_record_message(&email.id)?;
+        Ok(record_in(email, self.records_mailbox.as_deref(), known))
+    }
+
     /// All of the server's mail, as `Email/query` filters it: what's in a mailbox other than
     /// the records'. (A record another app moved out is listed, and moved back as it's read.)
     pub(super) fn mail_filter(&self) -> Option<Value> {
@@ -78,7 +106,8 @@ impl Engine {
 
     /// Every record the account has, in their mailbox (tombstones first, so a merge's goes
     /// before the contact it went into), before any of its mail is brought in: a blocked
-    /// sender's mail is then filed as theirs as it comes, not refiled after.
+    /// sender's mail is then filed as theirs as it comes, not refiled after. Mail delivered to
+    /// their mailbox comes in as mail does, after them.
     pub(super) fn read_records(&mut self, client: &Client) -> Result<()> {
         if let Some(mailbox) = self.records_mailbox.clone() {
             let mut found = Vec::new();
@@ -108,9 +137,15 @@ impl Engine {
                     break;
                 }
             }
-            let mut records: Vec<(jmap::Email, RecordHeader)> = (found.into_iter())
-                .filter_map(|email| header_of(&email).map(|header| (email, header)))
-                .collect();
+            let mut records: Vec<(jmap::Email, RecordHeader)> = Vec::new();
+            let mut mail: Vec<String> = Vec::new();
+            for email in found {
+                match self.record_of(&email)? {
+                    Some(header) => records.push((email, header)),
+                    None if delivered(&email) => mail.push(email.id),
+                    None => {}
+                }
+            }
             // Tombstones first: a merge's goes before the contact it went into.
             records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
             log::info!("sync: the account has {} records", records.len());
@@ -120,6 +155,9 @@ impl Engine {
             }
             if changed {
                 self.tell(super::Event::Changed);
+            }
+            for ids in mail.chunks(self.batch.min(client.max_get())) {
+                self.bring_in(client, ids, &[])?;
             }
         }
         self.store().set_sync_value(RECORDS_READ, "1")
@@ -357,5 +395,43 @@ impl Engine {
             })?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn email(mailbox: &str, headers: &[(&str, &str)]) -> jmap::Email {
+        let headers: Vec<Value> = (headers.iter())
+            .map(|(name, value)| json!({"name": name, "value": value}))
+            .collect();
+        serde_json::from_value(json!({
+            "id": "M1", "threadId": "T1", "mailboxIds": {mailbox: true}, "headers": headers}))
+        .unwrap()
+    }
+
+    #[test]
+    fn mail_with_the_records_header_isnt_one() {
+        const RECORD: (&str, &str) = (HEADER, " contact urn:uuid:1; rev=1");
+        let ours = Some("waterway");
+        let header = record_in(&email("waterway", &[RECORD]), ours, false).expect("a record");
+        assert_eq!(header.uid, "urn:uuid:1");
+
+        // Anywhere else, it's mail, unless it's known: then it's one another app moved.
+        assert_eq!(record_in(&email("inbox", &[RECORD]), ours, false), None);
+        assert_eq!(record_in(&email("waterway", &[RECORD]), None, false), None);
+        assert_eq!(
+            record_in(&email("inbox", &[RECORD]), ours, true),
+            Some(header)
+        );
+        // Sent to an address the server files in that mailbox (`me+waterway@`): it was delivered.
+        for name in DELIVERED {
+            for name in [name.to_string(), name.to_lowercase()] {
+                let sent = email("waterway", &[(&name, " <eve@example.com>"), RECORD]);
+                assert_eq!(record_in(&sent, ours, false), None, "{name}");
+            }
+        }
+        assert_eq!(record_in(&email("waterway", &[]), ours, false), None);
     }
 }

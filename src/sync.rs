@@ -1094,11 +1094,11 @@ impl Engine {
                 self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid)?;
             }
         }
-        // Waterway's records, by their header wherever they are, are never mail.
+        // Waterway's records are never mail, nor is mail with their header a record.
         let mut mail = Vec::new();
         let mut records = Vec::new();
         for email in whole {
-            match records::header_of(&email) {
+            match self.record_of(&email)? {
                 Some(header) => records.push((email, header)),
                 None => mail.push(email),
             }
