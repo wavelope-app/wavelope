@@ -1,0 +1,1 @@
+Code review for security, idiomatic Rust, bugs and other improvements. Refactor code smells. Fix everything you find. Update and trim the documentation. At the end, flag serious inconsistencies in the behavior or other design choices for operator's consideration.
