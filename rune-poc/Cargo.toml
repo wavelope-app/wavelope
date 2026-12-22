@@ -1,0 +1,39 @@
+[package]
+name = "waterway-rune-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Waterway's message editor and message animations: a proof of concept in Rune"
+
+[lib]
+name = "waterway_rune_poc"
+
+[[bin]]
+name = "waterway-rune-poc"
+path = "src/main.rs"
+
+[dependencies]
+# Rune is pre-release: pin a rev of its `dev` branch, which is never rewritten. Both by the same.
+rune = { git = "https://github.com/anomalyco/rune", rev = "24916ef18c1ff7f7a22ba55e9cbd963193b0bb57", features = ["native-file-dialog"] }
+rune-hunspell = { git = "https://github.com/anomalyco/rune", rev = "24916ef18c1ff7f7a22ba55e9cbd963193b0bb57" }
+unicode-normalization = "0.1"
+unicode-segmentation = "1.12"
+
+[dev-dependencies]
+# The Mac app's engine, to hold Rune's against (spelling.rs).
+spellbook = "0.4"
+
+# Its own workspace, so the Mac app's builds and checks never see it.
+[workspace]
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Rune lays out and draws on the CPU every frame: unoptimised, a debug build stutters.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+debug = false
+codegen-units = 16

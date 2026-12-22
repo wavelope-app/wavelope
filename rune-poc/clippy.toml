@@ -1,0 +1,1 @@
+# None of the Mac app's rules (`../clippy.toml`): its clock is gpui's, and Rune hands a frame its own.
