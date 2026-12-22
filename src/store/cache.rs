@@ -128,13 +128,20 @@ impl Store {
     }
 }
 
-/// A name that stays inside its folder: no path separators, not empty, not hidden.
+/// The longest name a file is given, in bytes: macOS takes 255, and `-999` may follow it
+/// (`attachments::unique`).
+const LONGEST_NAME: usize = 240;
+
+/// A name that stays inside its folder and says what it is: no path separators, not empty, not
+/// hidden, no invisible marks that turn it around, and not too long to be written (cut before its
+/// extension, which says what opens it).
 pub(crate) fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| {
             if c.is_control()
-                || matches!(c, '/' | ':' | '\\' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                || matches!(c, '/' | ':' | '\\' | '\u{61c}' | '\u{200e}' | '\u{200f}'
+                    | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
             {
                 '_'
             } else {
@@ -144,10 +151,16 @@ pub(crate) fn file_name(name: &str) -> String {
         .collect();
     let name = name.trim().trim_start_matches('.');
     if name.is_empty() {
-        "attachment".into()
-    } else {
-        name.into()
+        return "attachment".into();
     }
+    if name.len() <= LONGEST_NAME {
+        return name.into();
+    }
+    let extension = (name.rfind('.').map(|dot| &name[dot..]))
+        .filter(|extension| extension.len() <= 20)
+        .unwrap_or_default();
+    let stem = &name[..name.floor_char_boundary(LONGEST_NAME - extension.len())];
+    format!("{stem}{extension}")
 }
 
 #[cfg(test)]
@@ -162,6 +175,11 @@ mod tests {
         assert_eq!(file_name(".hidden"), "hidden");
         assert_eq!(file_name("  "), "attachment");
         assert_eq!(file_name("faktúra 11.pdf"), "faktúra 11.pdf");
+        assert_eq!(file_name("fdp\u{200f}.exe"), "fdp_.exe");
+        // One too long to be written keeps its extension, and no half of a character.
+        let long = file_name(&format!("a{}.pdf", "ľ".repeat(200)));
+        assert_eq!(long, format!("a{}.pdf", "ľ".repeat(117)));
+        assert_eq!(file_name(&"a".repeat(300)).len(), LONGEST_NAME);
     }
 
     #[test]

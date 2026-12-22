@@ -838,13 +838,8 @@ fn open_link(email_id: EmailId, url: &str, cx: &mut App) {
     }
     if let Some((_, content_id)) = cid {
         open_inline(email_id, content_id, url, cx);
-    } else if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
-        std::process::Command::new("open")
-            .args(["-g", url])
-            .spawn()
-            .ok();
     } else {
-        cx.open_url(url);
+        crate::opening::url(url).log_err("open a link");
     }
 }
 

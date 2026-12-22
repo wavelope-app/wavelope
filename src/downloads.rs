@@ -69,6 +69,8 @@ pub fn fetch(
         waiters.push(Box::new(done));
         return;
     }
+    // Others under way have the windows drawn again already.
+    let first = downloads.active.is_empty();
     let bytes = Arc::new(AtomicU64::new(0));
     (downloads.active).insert(attachment.id, (bytes.clone(), vec![Box::new(done)]));
     log::info!("downloading attachment {} from the server", attachment.id);
@@ -102,7 +104,13 @@ pub fn fetch(
         });
     })
     .detach();
-    // Its progress shows as it comes.
+    if first {
+        show_progress(cx);
+    }
+}
+
+/// Draws the windows again every `REDRAW` till nothing's downloading: progress shows as it comes.
+fn show_progress(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(REDRAW).await;
@@ -162,24 +170,12 @@ pub fn fetch_all(
     cx: &mut App,
     done: impl FnOnce(&mut App) + 'static,
 ) {
-    if attachments.is_empty() {
-        return done(cx);
-    }
-    let left = std::rc::Rc::new(std::cell::Cell::new(attachments.len()));
-    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
-    for attachment in attachments {
-        let (left, done) = (left.clone(), done.clone());
-        let id = attachment.id;
-        fetch(&attachment, cx, move |result, cx| {
+    fetch_each(attachments, cx, |fetched, cx| {
+        for (attachment, result) in fetched {
             if let Err(error) = result {
-                log::warn!("failed to fetch attachment {id}: {error}");
+                log::warn!("failed to fetch attachment {}: {error}", attachment.id);
             }
-            left.set(left.get() - 1);
-            if left.get() == 0
-                && let Some(done) = done.borrow_mut().take()
-            {
-                done(cx);
-            }
-        });
-    }
+        }
+        done(cx);
+    });
 }

@@ -5,7 +5,8 @@
 //! Nothing runs and nothing calls home unless it may: JavaScript is off; the page's
 //! Content-Security-Policy (`page`) loads images, fonts and styles from the web only when the
 //! sender's remote content is allowed (`Store::remote_content`, which fails closed), and its
-//! inline images (`cid:`) then come from its attachments, as data URLs. A click on a link opens
+//! inline images (`cid:`) then come from its attachments, as data URLs. What the policy doesn't
+//! cover, a `<link>` that connects ahead (`rel=preconnect`), is taken out of the HTML. A click on a link opens
 //! it in the browser (`Navigation`); the page itself never goes anywhere.
 
 use std::ptr::NonNull;
@@ -153,7 +154,12 @@ fn page(html: &str, remote: RemoteContent, images: &[(String, String, Vec<u8>)])
             "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
         }
     };
-    let mut body = html.to_string();
+    // WebKit follows `<link rel=preconnect>` whatever the policy says: the sender would see the
+    // message opened. Nothing else a `<link>` does is allowed here anyway.
+    let mut body = match remote {
+        RemoteContent::Allowed => html.to_string(),
+        RemoteContent::Blocked => without_links(html),
+    };
     // Only embed image types. Neither header field may inject HTML into the replacement.
     let mut remaining = 32 * 1024 * 1024;
     for (content_id, mime_type, data) in images {
@@ -186,9 +192,25 @@ fn page(html: &str, remote: RemoteContent, images: &[(String, String, Vec<u8>)])
     }
     // Before anything in the HTML: the parser puts it in the head, whatever follows.
     format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}; form-action 'none'; base-uri 'none'\">\
+        "<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{policy}; form-action 'none'; base-uri 'none'\">\
          <meta name=\"referrer\" content=\"no-referrer\">\n{body}"
     )
+}
+
+/// `html` with no `<link>` elements: each made one that means nothing (`<x-link`).
+fn without_links(html: &str) -> String {
+    const TAG: &str = "<link";
+    let mut out = String::with_capacity(html.len());
+    let mut kept = 0;
+    // ASCII, so its places in the lowercase copy are the HTML's.
+    for (at, _) in html.to_ascii_lowercase().match_indices(TAG) {
+        out.push_str(&html[kept..at]);
+        out.push_str("<x-link");
+        kept = at + TAG.len();
+    }
+    out.push_str(&html[kept..]);
+    out
 }
 
 /// Standard base64, with padding.
@@ -336,7 +358,8 @@ define_class!(
             let policy = match allows(&url, link) {
                 Some(true) => WKNavigationActionPolicy::Allow,
                 Some(false) => {
-                    open_in_browser(&url);
+                    debug_log(format_args!("opened link {url}"));
+                    crate::opening::url(&url).log_err(format_args!("open {url}"));
                     WKNavigationActionPolicy::Cancel
                 }
                 None => WKNavigationActionPolicy::Cancel,
@@ -384,20 +407,6 @@ impl Navigation {
     }
 }
 
-/// A link from the original, in the browser (in the background for the e2e test, which sets
-/// `WATERWAY_OPEN_IN_BACKGROUND`).
-fn open_in_browser(url: &str) {
-    debug_log(format_args!("opened link {url}"));
-    if crate::off_screen() {
-        return;
-    }
-    let mut command = std::process::Command::new("open");
-    if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
-        command.arg("-g");
-    }
-    command.arg(url).spawn().log_err(format_args!("open {url}"));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,13 +417,29 @@ mod tests {
             <img src="https://example.com/pixel.gif"></body></html>"#;
         let images = [("logo@x".to_string(), "image/png".into(), b"PNG".to_vec())];
         let blocked = page(html, RemoteContent::Blocked, &[]);
-        assert!(blocked.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
+        assert!(blocked.starts_with(
+            "<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">\
+             <meta http-equiv=\"Content-Security-Policy\""
+        ));
         assert!(blocked.contains("default-src 'none'; style-src 'unsafe-inline'; img-src data:"));
         assert!(blocked.contains("cid:logo@x"));
         let allowed = page(html, RemoteContent::Allowed, &images);
         assert!(allowed.contains("img-src * data:"));
         assert!(!allowed.contains("script-src"));
         assert!(allowed.contains(r#"src="data:image/png;base64,UE5H""#));
+    }
+
+    /// WebKit connects for one whatever the Content-Security-Policy says.
+    #[test]
+    fn a_blocked_page_connects_nowhere_ahead() {
+        let html = "<LINK rel=preconnect href='https://t.example.com'>ľ<link\nrel=icon>";
+        let blocked = page(html, RemoteContent::Blocked, &[]);
+        assert!(
+            blocked.ends_with(
+                "<x-link rel=preconnect href='https://t.example.com'>ľ<x-link\nrel=icon>"
+            )
+        );
+        assert!(page(html, RemoteContent::Allowed, &[]).ends_with(html));
     }
 
     #[test]

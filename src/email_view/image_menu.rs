@@ -14,7 +14,6 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result};
@@ -113,19 +112,11 @@ fn open_in_browser(
     if crate::off_screen() {
         return;
     }
-    let file = match request {
-        ImageRequest::Web(url) => {
-            if in_background() {
-                Command::new("open").args(["-g", url]).spawn().ok();
-            } else {
-                cx.open_url(url);
-            }
-            return;
-        }
-        ImageRequest::File(path) => Ok(path.to_path_buf()),
-        ImageRequest::Data(_) => written(request),
+    let opened = match request {
+        ImageRequest::Web(url) => crate::opening::url(url),
+        ImageRequest::File(path) => open_file_in_browser(path),
+        ImageRequest::Data(_) => written(request).and_then(|file| open_file_in_browser(&file)),
     };
-    let opened = file.and_then(|file| open_file_in_browser(&file));
     if let Err(error) = opened {
         log::error!("failed to open an image of email {email_id}: {error:#}");
         say(
@@ -152,21 +143,12 @@ fn written(request: &ImageRequest) -> Result<PathBuf> {
 /// Opens `file` in the default browser (the app that opens `https:` URLs); without one, in its
 /// own app.
 fn open_file_in_browser(file: &Path) -> Result<()> {
-    let mut command = Command::new("open");
-    if in_background() {
-        command.arg("-g");
+    let browser = default_browser();
+    if browser.is_none() {
+        log::warn!("no default browser: the image opens in its own app");
     }
-    match default_browser() {
-        Some(browser) => {
-            command.arg("-a").arg(browser);
-        }
-        None => log::warn!("no default browser: the image opens in its own app"),
-    }
-    command
-        .arg(file)
-        .spawn()
-        .with_context(|| format!("opening {}", file.display()))?;
-    Ok(())
+    crate::opening::file(file, browser.as_deref())
+        .with_context(|| format!("opening {}", file.display()))
 }
 
 /// Where the app that opens web pages is.
@@ -174,11 +156,6 @@ fn default_browser() -> Option<PathBuf> {
     let probe = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
     let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&probe)?;
     Some(PathBuf::from(app.path()?.to_string()))
-}
-
-/// The e2e test opens what's clicked without taking the keyboard from Waterway.
-fn in_background() -> bool {
-    std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some()
 }
 
 /// Saves a copy in Downloads, read out of the way (from the web, again), under its name

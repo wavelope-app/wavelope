@@ -29,11 +29,14 @@ pub const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 /// whole request that names one it doesn't (`unknownCapability`, RFC 8620 §3.6.1).
 const ALWAYS: [&str; 2] = [CORE, MAIL];
 
-/// How long a request, a download or an upload may take before it's given up (and tried again
-/// later: the sync goes offline).
+/// How long a request may take before it's given up (and tried again later: the sync goes
+/// offline). A download or an upload may take longer, as long as its bytes keep coming.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The most a download may be: a message's attachments together, at most, on Fastmail.
 const LARGEST_DOWNLOAD: u64 = 100 * 1024 * 1024;
+/// The most a request's answer may be: a batch of messages (`sync::BATCH`), their text and HTML
+/// whole. Past ureq's own 10 MB, which one batch of large newsletters can reach.
+const LARGEST_ANSWER: u64 = 256 * 1024 * 1024;
 /// How many redirects finding the session follows.
 const REDIRECTS: usize = 5;
 
@@ -234,8 +237,8 @@ impl Session {
 
 pub struct Client {
     agent: ureq::Agent,
-    /// For the push stream: no timeout for the whole of it, which goes on for as long as the app
-    /// runs.
+    /// For the push stream, downloads and uploads: a timeout for each read and write, none for the
+    /// whole. The stream goes on for as long as the app runs, and a large file takes what it takes.
     stream: ureq::Agent,
     authorization: String,
     pub session: Session,
@@ -365,6 +368,28 @@ fn status_error(status: u16, body: &str) -> anyhow::Error {
     anyhow!("the server answered {status}: {body}")
 }
 
+/// An answer's body as text, up to `LARGEST_ANSWER`.
+fn text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String> {
+    Ok((response.body_mut().with_config())
+        .limit(LARGEST_ANSWER)
+        .read_to_string()?)
+}
+
+/// What an upload's answer says: its blob's id.
+fn uploaded(mut response: ureq::http::Response<ureq::Body>) -> Result<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Uploaded {
+        blob_id: String,
+    }
+    let status = response.status().as_u16();
+    let text = text(&mut response)?;
+    if !(200..300).contains(&status) {
+        return Err(status_error(status, &text));
+    }
+    Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
+}
+
 impl Client {
     /// Finds the session for `server` (a server's address, `https://api.fastmail.com`, whose
     /// `/.well-known/jmap` leads to it, or the session's own URL) and signs in with `token`.
@@ -403,7 +428,7 @@ impl Client {
                 url = next;
                 continue;
             }
-            let body = response.body_mut().read_to_string()?;
+            let body = text(&mut response)?;
             if status != 200 {
                 return Err(status_error(status, &body));
             }
@@ -467,7 +492,7 @@ impl Client {
             .send(serde_json::to_vec(&body)?)
             .context("reaching the server")?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string()?;
+        let text = text(&mut response)?;
         if status != 200 {
             return Err(status_error(status, &text));
         }
@@ -520,7 +545,7 @@ impl Client {
             ],
         );
         let mut response = self
-            .agent
+            .stream
             .get(&url)
             .header("Authorization", &self.authorization)
             .call()
@@ -587,8 +612,8 @@ impl Client {
             sent: 0,
             progress,
         };
-        let mut response = self
-            .agent
+        let response = self
+            .stream
             .post(&url)
             .header("Authorization", &self.authorization)
             .header("Content-Type", kind)
@@ -596,40 +621,20 @@ impl Client {
             .header("Content-Length", data.len().to_string())
             .send(ureq::SendBody::from_reader(&mut reader))
             .context("reaching the server")?;
-        let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string()?;
-        if !(200..300).contains(&status) {
-            return Err(status_error(status, &text));
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Uploaded {
-            blob_id: String,
-        }
-        Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
+        uploaded(response)
     }
 
     /// Uploads `data` of `kind` to `account`: a card's photo, to the address book's.
     pub fn upload_to(&self, account: &str, data: &[u8], kind: &str) -> Result<String> {
         let url = fill(&self.session.upload_url, &[("accountId", account)]);
-        let mut response = self
-            .agent
+        let response = self
+            .stream
             .post(&url)
             .header("Authorization", &self.authorization)
             .header("Content-Type", kind)
             .send(data)
             .context("reaching the server")?;
-        let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string()?;
-        if !(200..300).contains(&status) {
-            return Err(status_error(status, &text));
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Uploaded {
-            blob_id: String,
-        }
-        Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
+        uploaded(response)
     }
 
     /// The server's push stream (RFC 8620 §7.3, EventSource) for changes to `types`

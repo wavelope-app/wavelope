@@ -13,7 +13,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context as _, Result};
 use gpui::App;
@@ -30,19 +29,7 @@ const FOLDER_NAME: usize = 200;
 /// Opens attachment `attachment`, downloaded to `path`, in its app. Returns where it is.
 pub fn open_file(path: PathBuf, attachment: &Attachment) -> Result<PathBuf> {
     let path = path.canonicalize()?;
-    if crate::off_screen() {
-        log::info!("opened attachment {}", attachment.id);
-        return Ok(path);
-    }
-    // The e2e test opens attachments without taking the keyboard away from Waterway.
-    let mut command = Command::new("open");
-    if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
-        command.arg("-g");
-    }
-    command
-        .arg(&path)
-        .spawn()
-        .with_context(|| format!("opening {}", path.display()))?;
+    crate::opening::file(&path, None).with_context(|| format!("opening {}", path.display()))?;
     log::info!("opened attachment {}", attachment.id);
     Ok(path)
 }

@@ -51,6 +51,7 @@ mod margin;
 mod marks;
 mod memo;
 mod navigation;
+mod opening;
 mod original;
 mod pasteboard;
 mod picture_crop;
