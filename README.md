@@ -38,10 +38,10 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
-- **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Waterway mark them, in English and Slovak) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
+- **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Waterway mark them, in English, Slovak and Czech) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
 - **The quote at the end of a reply** is hidden, and so is Outlook's unmarked original. A round button or `⌃Q` shows it. A quote between the reply's own lines stays, and a forward is never hidden.
 - A signature is fainter than the text: from a `-- ` line, or a last line that's only the sender's name.
-- **Text and HTML** show in the app's own font and colors, from a subset of HTML: paragraphs, headings, lists, quotes, links, bold, italics, data tables and images. Layout tables become paragraphs, and very deeply nested HTML falls back to its visible text. A message with no text to show says so.
+- **Text and HTML** show in the app's own font and colors, from a subset of HTML: paragraphs, headings, lists, quotes, links, bold, italics, data tables and images. Layout tables become paragraphs, and very deeply nested HTML falls back to its visible text, with its lines, quotes and links. A message with no text to show says so.
 - **The original** (`⇧O`) opens the HTML as it came in its own window, with no JavaScript. A blocked sender's mail has no original to open.
 - **Finding in a thread** (`⌘F`) marks every match in the subject, the messages, their forwards and hidden quotes, ignoring case and diacritics.
 - Subject, address and body text can be selected and copied.
@@ -107,14 +107,14 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 ### Contacts
 
 - Everyone who has written is a contact, and approved, in the news, blocked and spammer belong to the contact, across all their addresses. An address belongs to one contact.
-- An index lists contacts alphabetically, ignoring case and diacritics, me first in Approved. Search finds contacts in every drawer.
+- An index lists contacts alphabetically, ignoring case and diacritics, me first in Approved, then names that start with no letter under `#`. Search finds contacts in every drawer.
 - `q`, `s` and `e` move the selected or marked contacts to Approved, New senders or Blocked. Blocking asks first and takes their mail along.
 - `m` merges marked contacts into the selected one if it's marked, else into the first, or into me if I'm among them. That one's name, picture, flags and first addresses stay, what it lacks comes from the others, and all their mail follows. A merge can't be undone.
 - A contact's page has their card over all their mail. The card has a switch for where their mail goes, Inbox or News, which doesn't ask. `h` and `l` go to the contacts before and after.
 - The mouse resting on a name, picture, address or recipient shows a small card with the one address that's of.
 - **Editing** (`i`): name, company, addresses, language and picture. Addresses are in an order, dragged or moved with `⌥↑` and `⌥↓`. The first is shown on the index, decides the language rule and, on my card, is the one mail is sent from. An address someone else has is refused: merge instead. An address taken off that has written becomes a contact of its own.
 - **Me:** my card has my signatures, one for each language. Mail from any of my addresses is mine. I can't be blocked, a spammer or in the news.
-- **Pictures** can be JPEG, PNG, WebP, GIF, TIFF, BMP or HEIC, placed in a circle and kept at up to 256 pixels. Zoomed out past its edges, a picture gets its own background color. Anyone without one has a drawn face, and every spammer has the same pile.
+- **Pictures** can be JPEG, PNG, WebP, GIF, TIFF, BMP or HEIC, up to 8,192 pixels a side, 50 megapixels and 25 MB, placed in a circle and kept at up to 256 pixels. Zoomed out past its edges, a picture gets its own background color. Anyone without one has a drawn face, and every spammer has the same pile.
 
 ### Writing
 
@@ -422,6 +422,7 @@ Paths are under `src/`. Each file's own header says more.
 | `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
 | `rich/edit.rs` | rich text kept in step with edits |
 | `rich/forward.rs` | forwards found in a message's text |
+| `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
 | `format.rs` | dates, sizes, quoting and forwarding |
 | `spelling.rs`, `spelling_walk.rs` | spellchecking and diacritics, `⌘S` through the misspellings |
 | `languages.rs`, `input_source.rs` | language rules, the keyboard following the language |

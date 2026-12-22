@@ -10,7 +10,7 @@ use crate::art;
 use crate::body;
 use crate::mail::ME;
 use crate::theme::{Theme, mix};
-use crate::{Drawer, Screen, State, Swipe, when};
+use crate::{Drawer, Filing, Screen, State, Swipe, when};
 
 /// How far a row goes before it's armed: of its width.
 const ARM: f32 = 0.38;
@@ -245,7 +245,7 @@ fn swipe_row(s: &mut State, id: i64, left: Drawer, right: Drawer, d: &mut Drag, 
                     // The card where it is: the row's place, moved by the drag.
                     let origin = [d.window[0] - d.x, d.window[1] - d.y];
                     let rect = [origin[0] + w.dx, origin[1], d.w, d.h - 10.0];
-                    s.file(id, Some(to), rect, true, None, now);
+                    s.file(id, Filing::Drawer(to), rect, true, None, now);
                 }
                 Some(w) => {
                     s.swipe = Some(Swipe {

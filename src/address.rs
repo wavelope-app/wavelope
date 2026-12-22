@@ -49,7 +49,8 @@ impl Address {
 }
 
 /// Splits a list of addresses at commas and semicolons (not inside quotes or angle brackets).
-/// Each part is `Name <email>`, `"Name, Quoted" <email>` or a bare address. In quotes, `\"` is a quote and `\\` a backslash.
+/// Each part is `Name <email>`, `"Name, Quoted" <email>` or a bare address. In quotes, `\"` is a
+/// quote and `\\` a backslash.
 pub fn parse_list(text: &str) -> Vec<Address> {
     parts(text)
         .into_iter()
@@ -176,12 +177,38 @@ pub fn domain(email: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Characters that show as nothing, or turn the text around them the other way (`gro.knab` read
+/// as `bank.org`): in a name or an address they only hide what it is. Not the joiners.
+pub fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+/// The zero-width joiner and non-joiner: nothing in an address, but part of a name in Persian or
+/// Hindi, and of an emoji (`👩‍💻`).
+fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// A name that came with mail, without what's invisible in it.
+pub fn visible(name: &str) -> String {
+    name.chars().filter(|&c| !is_invisible(c)).collect()
+}
+
+/// Whether an address has something in it that can't be seen: it isn't the one it looks like.
+pub fn hides_something(email: &str) -> bool {
+    email
+        .chars()
+        .any(|c| is_invisible(c) || is_joiner(c) || c.is_control())
+}
+
 /// The unquoted addresses the composer supports, including international names.
 pub fn is_valid(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
         return false;
     };
-    !email.chars().any(|c| c.is_whitespace() || c.is_control())
+    !hides_something(email)
+        && !email.contains(char::is_whitespace)
         && !local.contains(['(', ')', '<', '>', '[', ']', ':', ';', ',', '"', '\\'])
         && local.split('.').all(|part| !part.is_empty())
         && domain.contains('.')
@@ -308,6 +335,27 @@ mod tests {
             "ja\0na@example.sk",
         ] {
             assert!(!is_valid(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn what_cant_be_seen_is_in_no_address_and_no_name() {
+        for hidden in [
+            '\u{61c}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{202a}',
+            '\u{202e}', '\u{2060}', '\u{2066}', '\u{2069}', '\u{feff}',
+        ] {
+            let address = format!("ja{hidden}na@example.sk");
+            assert!(!is_valid(&address), "{hidden:?}");
+            assert!(hides_something(&address), "{hidden:?}");
+        }
+        assert!(!hides_something("root@localhost"));
+        assert_eq!(
+            visible("\u{202e}Jana\u{200b} Nováková\u{feff}"),
+            "Jana Nováková"
+        );
+        // A joiner is part of how a name is written.
+        for name in ["👩\u{200d}💻 Jana", "علی\u{200c}رضا"] {
+            assert_eq!(visible(name), name);
         }
     }
 

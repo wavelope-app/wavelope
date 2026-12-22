@@ -166,6 +166,14 @@ pub struct EdgeBack {
     pub back_until: Option<f64>,
 }
 
+/// What filing a thread does with it.
+#[derive(Clone, Copy, Debug)]
+pub enum Filing {
+    Drawer(Drawer),
+    /// To Blocked, with all of this contact's.
+    Blocked(i64),
+}
+
 /// What's flying to a drawer: the sheet shrinks into an envelope where it is (340 ms), flies on
 /// an arc into its drawer (to 820 ms), the drawer swallowing it (flight.rs).
 #[derive(Clone, Debug)]
@@ -384,7 +392,7 @@ impl State {
                     self.back(now);
                 } else {
                     let from_rect = self.page_sheet_rect(id);
-                    self.file(id, Some(d), from_rect, false, Some(from), now);
+                    self.file(id, Filing::Drawer(d), from_rect, false, Some(from), now);
                     tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Light));
                 }
             }
@@ -398,13 +406,13 @@ impl State {
             .unwrap_or([12.0, 200.0, 369.0, 400.0])
     }
 
-    /// Puts `thread` in `to` (Blocked when none), the sheet at `from` flying there as an
-    /// envelope. Reading (`reading` is the list it came from), the page goes on to the next
-    /// thread of that list, or back to it when none is left.
+    /// Files `thread` as `to` says, the sheet at `from` flying there as an envelope. Reading
+    /// (`reading` is the list it came from), the page goes on to the next thread of that list,
+    /// or back to it when none is left.
     pub fn file(
         &mut self,
         thread: i64,
-        to: Option<Drawer>,
+        to: Filing,
         from: [f32; 4],
         row: bool,
         reading: Option<Drawer>,
@@ -433,7 +441,7 @@ impl State {
                 .collect(),
         );
         match to {
-            Some(d) => {
+            Filing::Drawer(d) => {
                 self.mail.move_thread(thread, d.mailbox());
                 self.undo = Some(Undo {
                     text: format!("Moved to {}", d.name()),
@@ -442,9 +450,7 @@ impl State {
                     until: now + 5.0,
                 });
             }
-            None => {
-                let writer = self.mail.messages(thread).find(|e| !e.sent).map(|e| e.from);
-                let Some(contact) = writer else { return };
+            Filing::Blocked(contact) => {
                 let name = self
                     .mail
                     .contact(contact)
@@ -474,7 +480,10 @@ impl State {
         self.flight = Some(Flight {
             start: now,
             from,
-            to,
+            to: match to {
+                Filing::Drawer(d) => Some(d),
+                Filing::Blocked(_) => None,
+            },
             thread,
             row,
             next,
@@ -991,6 +1000,31 @@ mod touch_tests {
             rt.state.undo.as_ref().map(|u| u.text.as_str()),
             Some("Moved to Archive")
         );
+    }
+
+    #[test]
+    fn blocking_blocks_who_the_band_names() {
+        // Emma wrote into someone else's thread: Block on her band is hers, not its first
+        // writer's.
+        let (mut rt, t) = phone(Page::Thread {
+            id: 1,
+            from: Drawer::SortThrough,
+        });
+        let first = rt.state.mail.messages(1).find(|e| !e.sent).map(|e| e.from);
+        assert_ne!(first, Some(7));
+        // With no envelope to wait for, it's done at once.
+        rt.state.reduce_motion = true;
+        rt.state.file(
+            1,
+            Filing::Blocked(7),
+            [12.0, 200.0, 369.0, 400.0],
+            false,
+            Some(Drawer::SortThrough),
+            t,
+        );
+        assert!(rt.state.mail.contact(7).unwrap().blocked);
+        assert!(!rt.state.mail.contact(first.unwrap()).unwrap().blocked);
+        assert!(rt.state.counts.is_none() && rt.state.flight.is_none());
     }
 
     #[test]

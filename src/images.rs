@@ -300,7 +300,18 @@ const RETINA: f32 = 2.;
 /// display that isn't Retina, a size its HTML gives), it's scaled down as it's drawn.
 const WIDEST: u32 = ((layout::SHEET_WIDTH - 2. * email_view::SHEET_PADDING) * RETINA) as u32;
 
-fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
+/// What the image crate may decode: no side longer than `MAX_SIDE`, nothing bigger than
+/// `MAX_BYTES` (`check_size` says how many pixels, once it's read them).
+pub fn limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_BYTES);
+    limits
+}
+
+/// Whether an image that big may be decoded: a small file can say it's a billion pixels.
+pub fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
     anyhow::ensure!(
         (1..=MAX_SIDE).contains(&width)
             && (1..=MAX_SIDE).contains(&height)
@@ -327,11 +338,7 @@ fn decode(bytes: &[u8]) -> anyhow::Result<LoadedImage> {
         Some(ImageFormat::Svg) => render_svg(bytes)?,
         Some(_) => {
             let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-            let mut limits = image::Limits::default();
-            limits.max_image_width = Some(MAX_SIDE);
-            limits.max_image_height = Some(MAX_SIDE);
-            limits.max_alloc = Some(MAX_BYTES);
-            reader.limits(limits);
+            reader.limits(limits());
             let mut decoder = reader.into_decoder()?;
             let (width, height) = decoder.dimensions();
             check_size(width, height)?;

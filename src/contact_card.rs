@@ -13,8 +13,8 @@
 //! opening the editor on their page in the main window.
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Window, canvas,
-    div, point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, Hsla, Pixels, SharedString, Window,
+    canvas, div, point, prelude::*, px, size,
 };
 
 use crate::LogErr;
@@ -364,12 +364,11 @@ pub fn on_card(theme: &Theme) -> Theme {
     }
 }
 
-fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
-    let theme = &on_card(theme(cx));
+/// Who they are, on both cards: their picture, and beside it their name, company and addresses,
+/// where their mail goes and the language mail to them starts in.
+fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
     let contact = &card.contact;
     let size = card.measures();
-    let hovering = card.hovering();
-    let (symbol, word, meaning, color) = status(contact, theme);
     // A field wraps: one too long for the card stays on its line, cut off.
     let name = div()
         .h(px(size.name_line_height))
@@ -429,8 +428,49 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     ))),
             )
     });
-    // Over a page, the word alone: no room for what it means.
-    let status_line = div()
+    let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
+    let picture = if card.hovering() {
+        // Over a page, their picture opens their page.
+        let id = contact.id;
+        div()
+            .id("picture on the hover card")
+            .relative()
+            .flex_none()
+            .cursor_pointer()
+            .on_click(move |_: &ClickEvent, _, cx| {
+                crate::hover_card::hide_all(cx);
+                crate::root::show_contact_in_main_window(id, cx);
+            })
+            .child(picture)
+            .child(layout::logged("picture on the hover card"))
+            .into_any_element()
+    } else {
+        picture.into_any_element()
+    };
+    div()
+        .flex()
+        .gap(px(size.picture_gap))
+        .child(picture)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(name)
+                .children(company)
+                .children(addresses)
+                .child(status_line(card, theme))
+                .children(language_line(card, theme)),
+        )
+        .into_any_element()
+}
+
+/// Where their mail goes, and on their page what that means (over a page, no room for it).
+fn status_line(card: &ContactCard, theme: &Theme) -> impl IntoElement {
+    let size = card.measures();
+    let (symbol, word, meaning, color) = status(&card.contact, theme);
+    div()
         .mt(px(size.status_gap))
         .h(px(size.status_line_height))
         .flex()
@@ -445,7 +485,7 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                 .text_color(color)
                 .child(word),
         )
-        .when(!hovering, |this| {
+        .when(!card.hovering(), |this| {
             this.child(ui::name_dot(theme)).child(
                 div()
                     .min_w_0()
@@ -453,9 +493,13 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .text_color(theme.secondary_text)
                     .child(meaning),
             )
-        });
-    // Anyone else's, the language mail to them starts in, and on their page where that's from.
-    let language = card.language.as_ref().map(|(language, source)| {
+        })
+}
+
+/// Anyone else's, the language mail to them starts in, and on their page where that's from.
+fn language_line(card: &ContactCard, theme: &Theme) -> Option<impl IntoElement> {
+    let size = card.measures();
+    card.language.as_ref().map(|(language, source)| {
         div()
             .h(px(size.status_line_height))
             .flex()
@@ -473,9 +517,11 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(language.label())
-                    .child(position(card.spot("language on the card", "language"))),
+                    .child(layout::logged(
+                        card.spot("language on the card", "language"),
+                    )),
             )
-            .when(!hovering, |this| {
+            .when(!card.hovering(), |this| {
                 this.child(ui::name_dot(theme)).child(
                     div()
                         .min_w_0()
@@ -484,45 +530,21 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                         .child(SharedString::from(source.clone())),
                 )
             })
-    });
-    let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
-    let picture = if hovering {
-        // Over a page, their picture opens their page.
-        let id = contact.id;
-        div()
-            .id("picture on the hover card")
-            .relative()
-            .flex_none()
-            .cursor_pointer()
-            .on_click(move |_: &ClickEvent, _, cx| {
-                crate::hover_card::hide_all(cx);
-                crate::root::show_contact_in_main_window(id, cx);
-            })
-            .child(picture)
-            .child(position("picture on the hover card".to_string()))
-            .into_any_element()
-    } else {
-        picture.into_any_element()
-    };
-    let who = div().flex().gap(px(size.picture_gap)).child(picture).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(name)
-            .children(company)
-            .children(addresses)
-            .child(status_line)
-            .children(language),
-    );
+    })
+}
+
+fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
+    let theme = &on_card(theme(cx));
+    let contact = &card.contact;
+    let size = card.measures();
+    let hovering = card.hovering();
     let rule = div().my(px(size.rule_gap)).h(px(1.)).bg(theme.separator);
     let sheet = div()
         .px(px(size.padding_x))
         .py(px(size.padding_y))
         .rounded(px(RADIUS))
         .bg(theme.contact_card)
-        .child(who)
+        .child(who(card, theme, cx))
         .child(rule);
     if hovering && contact.me {
         // Mine: no switch, my mail goes nowhere.
@@ -639,7 +661,7 @@ fn render_signatures(signatures: &[(Language, String)], theme: &Theme) -> AnyEle
                                     false => line.to_string(),
                                 }))
                         }))
-                        .child(position(format!(
+                        .child(layout::logged(format!(
                             "{} signature on the card",
                             language.code()
                         ))),
@@ -701,7 +723,7 @@ fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(name)
             // Where it is, for the tests to click: `news switch`, `inbox switch` (`… on
             // the hover card`).
-            .child(position(
+            .child(layout::logged(
                 card.spot(&format!("{code} switch"), &format!("{code} switch")),
             ))
     };
@@ -746,7 +768,9 @@ fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
             crate::hover_card::hide_all(cx);
             crate::root::edit_contact_in_main_window(id, cx);
         })
-        .child(position(card.spot("edit contact button", "edit button")))
+        .child(layout::logged(
+            card.spot("edit contact button", "edit button"),
+        ))
         .into_any_element()
 }
 
@@ -759,7 +783,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let edit = ui::key_button("edit contact", "Edit", "I", ButtonKind::Plain, theme)
         .relative()
         .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
-        .child(position("edit contact button".into()));
+        .child(layout::logged("edit contact button"));
     let row = div().flex().gap(px(8.)).child(edit);
     if contact.status() == ContactStatus::Known || card.hovering() {
         return row.into_any_element();
@@ -774,7 +798,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     window.dispatch_action(Box::new(ApproveSender), cx);
                 }
             })
-            .child(position(format!("{id} button")))
+            .child(layout::logged(format!("{id} button")))
     };
     let approve = button("approve contact", "Approve", "Q", ButtonKind::Plain, false);
     // Blocked, Approve lets them in (as the band has it).
@@ -791,18 +815,6 @@ fn start(what: String) -> impl IntoElement {
             let at = gpui::point(bounds.left() + px(1.), bounds.center().y);
             layout::log_position(what, at)
         },
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
-
-/// Logs where what it's in is (its middle), for the tests to click.
-fn position(what: String) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| layout::log_position(what, bounds.center()),
         |_, _, _, _| {},
     )
     .absolute()

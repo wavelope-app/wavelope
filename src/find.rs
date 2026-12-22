@@ -66,6 +66,12 @@ fn folded(text: &str) -> (String, Vec<Range<usize>>) {
             letter => contacts::fold_char(letter, &mut folded),
         }
         space = letter.is_whitespace() && letter != '\n';
+        // A mark on the letter before it (`a` and `\u{301}`) is that letter's.
+        if folded.len() == before
+            && let Some(last) = from.last_mut()
+        {
+            *last = last.start..source.end;
+        }
         from.extend(std::iter::repeat_n(source, folded.len() - before));
     }
     (folded, from)
@@ -91,6 +97,11 @@ mod tests {
             ["Straße", "STRASSE"]
         );
         assert_eq!(found("Karel Čapek, ČAPEK", "capek"), ["Čapek", "ČAPEK"]);
+        // Decomposed, as macOS names files: the last letter's mark is in it too.
+        assert_eq!(
+            found("Nova\u{301}kova\u{301} here", "Nováková"),
+            ["Nova\u{301}kova\u{301}"]
+        );
     }
 
     #[test]

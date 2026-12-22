@@ -12,6 +12,7 @@ mod edit;
 mod forward;
 mod from_html;
 mod from_text;
+mod headers;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -23,6 +24,7 @@ use crate::store::Email;
 pub use forward::Forward;
 pub use from_html::from_html;
 pub use from_text::{TextFormat, from_text};
+pub use headers::{FORWARD_PREFIXES, without_prefix};
 
 /// The line a forward we write starts the message it forwards with (`format::forward_body`),
 /// over its From, Date, Subject and To.
@@ -130,7 +132,7 @@ pub struct Span {
     pub style: Style,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Style {
     Bold,
     Italic,
@@ -145,7 +147,7 @@ pub enum Style {
 }
 
 /// An image in the text (`Style::Image`): where it comes from, and how big its HTML makes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(from = "PictureForm")]
 pub struct Picture {
     /// An `http(s)` URL, `cid:` for one of the message's attachments, or a `data:` URL, the image
@@ -236,11 +238,6 @@ impl Rich {
             .count()
     }
 
-    /// The number a numbered list item shows (`item_number`).
-    pub fn item_number(&self, index: usize) -> usize {
-        item_number(&self.paragraphs, index)
-    }
-
     /// Nothing but white space.
     pub fn is_blank(&self) -> bool {
         self.text.chars().all(char::is_whitespace)
@@ -286,89 +283,108 @@ impl Rich {
         if gone.is_empty() {
             return self.clone();
         }
-        let mut rich = self.clone();
-        let mut emptied: Vec<usize> = Vec::new();
-        for range in gone.into_iter().rev() {
-            let line = rich.line_at(range.start);
-            if emptied.last() != Some(&line) {
-                emptied.push(line);
+        // All cut at once: mail may have thousands. From the last, so a space after one that
+        // goes with the next isn't there for this one.
+        let bytes = self.text.as_bytes();
+        let mut cuts: Vec<Range<usize>> = Vec::with_capacity(gone.len());
+        for range in gone.iter().rev() {
+            let mut end = range.end;
+            while let Some(next) = cuts.pop_if(|next| next.start <= end) {
+                end = end.max(next.end);
             }
             // With a space beside it: the one after it, or before it at the end of a line.
-            let bytes = rich.text.as_bytes();
-            let cut = if bytes.get(range.end) == Some(&b' ') {
-                range.start..range.end + 1
+            cuts.push(if bytes.get(end) == Some(&b' ') {
+                range.start..end + 1
             } else if range.start > 0 && bytes[range.start - 1] == b' ' {
-                range.start - 1..range.end
+                range.start - 1..end
             } else {
-                range
-            };
-            rich.replace(cut, "", &[]);
+                range.start..end
+            });
         }
-        let blank = |rich: &Rich, index: usize| {
-            let line = rich.lines().nth(index);
-            line.is_some_and(|line| rich.text[line].trim().is_empty())
-        };
-        // What's left where images were: white space, and what stood between them.
-        let leftover = |rich: &Rich, index: usize| {
-            let line = rich.lines().nth(index);
-            line.is_some_and(|line| {
-                (rich.text[line].chars())
-                    .all(|c| c.is_whitespace() || matches!(c, '|' | '·' | '•' | '/'))
-            })
-        };
-        // From the last, so the lines still to look at keep their places.
-        for (index, &line) in emptied.iter().enumerate() {
-            if !leftover(&rich, line) || rich.paragraphs.len() == 1 {
-                continue;
-            }
-            rich.remove_line(line);
-            // An empty line left at the start or the end, or next to another: it goes too (unless
-            // it's one still to look at, which will).
-            let count = rich.paragraphs.len();
-            let extra = if line == 0 {
-                Some(0)
-            } else if line == count {
-                Some(line - 1)
-            } else if blank(&rich, line - 1) {
-                Some(line)
-            } else {
-                None
-            };
-            if let Some(extra) = extra
-                && count > 1
-                && blank(&rich, extra)
-                && !emptied[index + 1..].contains(&extra)
+        cuts.reverse();
+        let mut emptied: Vec<usize> = Vec::new();
+        let mut lines = self.lines().enumerate();
+        let mut line = lines.next();
+        for range in &gone {
+            while let Some((_, line_range)) = &line
+                && line_range.end < range.start
             {
-                rich.remove_line(extra);
+                line = lines.next();
+            }
+            if let Some((index, _)) = &line
+                && emptied.last() != Some(index)
+            {
+                emptied.push(*index);
             }
         }
+        let mut rich = self.clone();
+        rich.splice(
+            &cuts
+                .into_iter()
+                .map(|cut| (cut, String::new()))
+                .collect::<Vec<_>>(),
+        );
+        rich.without_emptied(&emptied);
         rich
     }
 
-    /// Takes paragraph `index` out, and its line break.
-    fn remove_line(&mut self, index: usize) {
+    /// Takes out the paragraphs in `emptied` (in order) that images taken out left with nothing:
+    /// white space, and what stood between them. An empty line left at the start or the end, or
+    /// next to another, goes too.
+    fn without_emptied(&mut self, emptied: &[usize]) {
         let lines: Vec<Range<usize>> = self.lines().collect();
-        let cut = if index + 1 < lines.len() {
-            lines[index].start..lines[index + 1].start
-        } else {
-            lines[index - 1].end..lines[index].end
+        let blank = |index: usize| self.text[lines[index].clone()].trim().is_empty();
+        let leftover = |index: usize| {
+            (self.text[lines[index].clone()].chars())
+                .all(|c| c.is_whitespace() || matches!(c, '|' | '·' | '•' | '/'))
         };
-        self.text.replace_range(cut.clone(), "");
-        self.paragraphs.remove(index);
-        self.spans = (self.spans.iter())
-            .filter(|span| span.range.end <= cut.start || span.range.start >= cut.end)
-            .map(|span| {
-                let shift = if span.range.start >= cut.end {
-                    cut.len()
-                } else {
-                    0
-                };
-                Span {
-                    range: span.range.start - shift..span.range.end - shift,
-                    style: span.style.clone(),
+        let mut kept = vec![true; lines.len()];
+        let mut count = lines.len();
+        // From the last. The lines kept after the one looked at, the nearest last; and the one
+        // looked at before.
+        let mut after: Vec<usize> = Vec::new();
+        let mut from = lines.len();
+        for (place, &index) in emptied.iter().enumerate().rev() {
+            after.extend((index + 1..from).rev().filter(|&line| kept[line]));
+            from = index;
+            if !leftover(index) || count == 1 {
+                after.push(index);
+                continue;
+            }
+            kept[index] = false;
+            count -= 1;
+            let extra = match after.last() {
+                // An empty line before it that images left too is still to look at.
+                None => {
+                    (index.checked_sub(1)).filter(|line| place == 0 || emptied[place - 1] != *line)
                 }
-            })
+                Some(&next) if index == 0 || blank(index - 1) => Some(next),
+                Some(_) => None,
+            };
+            if let Some(extra) = extra
+                && count > 1
+                && blank(extra)
+            {
+                kept[extra] = false;
+                count -= 1;
+                if after.last() == Some(&extra) {
+                    after.pop();
+                }
+            }
+        }
+        if count == lines.len() {
+            return;
+        }
+        // Each with its line break: the one after it, or before it when none's kept after it.
+        let last = kept.iter().rposition(|&kept| kept).unwrap_or(0);
+        let mut cuts: Vec<(Range<usize>, String)> = (0..last)
+            .filter(|&index| !kept[index])
+            .map(|index| (lines[index].start..lines[index + 1].start, String::new()))
             .collect();
+        cuts.push((lines[last].end..self.text.len(), String::new()));
+        let mut kept = kept.into_iter();
+        self.paragraphs.retain(|_| kept.next().unwrap_or(true));
+        self.splice(&cuts);
     }
 
     /// Its inline images (`cid:`, a message's attachments), by their content ids, with their alt
@@ -406,19 +422,22 @@ impl Rich {
                 _ => None,
             })
             .collect();
-        let mut rich = self.clone();
         let mut taken_out = false;
-        for (range, content_id, alt) in images.into_iter().rev() {
+        let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+        for (range, content_id, alt) in images {
             match name(&content_id, alt.trim()) {
                 None => {}
                 // Its alt text gone, it's decoration: taken out with the rest below.
                 Some(text) if text.is_empty() => {
-                    rich.replace(range.start + IMAGE.len_utf8()..range.end, "", &[]);
+                    edits.push((range.start + IMAGE.len_utf8()..range.end, text));
                     taken_out = true;
                 }
-                Some(text) => rich.replace(range, &text, &[]),
+                Some(text) => edits.push((range, text.replace('\n', " "))),
             }
         }
+        edits.retain(|(range, _)| !range.is_empty());
+        let mut rich = self.clone();
+        rich.splice(&edits);
         match taken_out {
             true => rich.without_decoration(),
             false => rich,
@@ -427,18 +446,13 @@ impl Rich {
 
     /// Has text of its own, not only images' chips.
     pub fn has_text(&self) -> bool {
-        let mut text = self.text.clone();
-        let mut images: Vec<&Range<usize>> = self
-            .spans
-            .iter()
-            .filter(|span| matches!(span.style, Style::Image(_)))
-            .map(|span| &span.range)
-            .collect();
-        images.sort_by_key(|range| std::cmp::Reverse(range.start));
-        for range in images {
-            text.replace_range(range.clone(), "");
-        }
-        !text.trim().is_empty()
+        !self.shown_text(0..self.text.len()).trim().is_empty()
+    }
+
+    /// The spans that start in `range`: they're in order of where they start, so a line's are
+    /// found without going through them all.
+    fn spans_from(&self, range: Range<usize>) -> &[Span] {
+        spans_from(&self.spans, range)
     }
 
     /// The paragraphs in `lines`, on their own.
@@ -512,9 +526,12 @@ impl Rich {
         let quoted = |index: usize| self.paragraphs[index].quote > 0;
         // From the end: blank lines, and a signature with no quote in it.
         let mut end = lines.len();
-        if let Some(signature) = (0..lines.len()).rev().find(|&index| {
-            self.text[lines[index].clone()].trim_end() == "--" && !(index..lines.len()).any(quoted)
-        }) {
+        let after_quotes = (0..lines.len())
+            .rposition(quoted)
+            .map_or(0, |last| last + 1);
+        if let Some(signature) =
+            (after_quotes..lines.len()).rfind(|&index| line(index).trim_end() == "--")
+        {
             end = signature;
         }
         while end > 0 && blank(end - 1) && !quoted(end - 1) {
@@ -580,7 +597,7 @@ impl Rich {
             top -= 1;
         }
         let forward = (top.min(start.saturating_sub(2))..(start + 3).min(end))
-            .any(|index| from_text::is_forward_marker(line(index)));
+            .any(|index| headers::is_forward_marker(line(index)));
         let above = (0..start).any(|index| !blank(index));
         ((above || !text_above) && !forward).then_some(start..end)
     }
@@ -766,7 +783,8 @@ impl Rich {
         };
         for (index, (line, paragraph)) in lines.iter().zip(&self.paragraphs).enumerate() {
             let text = self.shown_text(line.clone());
-            if text.trim_end() == "--" {
+            // Not a quote's: what's under it goes on.
+            if paragraph.quote == 0 && text.trim_end() == "--" {
                 break;
             }
             // Its first half, when it's wrapped over two lines (`wraps_into`).
@@ -793,9 +811,8 @@ impl Rich {
     fn shown_text(&self, line: Range<usize>) -> String {
         let mut out = String::new();
         let mut at = line.start;
-        for span in &self.spans {
+        for span in self.spans_from(line.clone()) {
             if matches!(span.style, Style::Image(_))
-                && line.start <= span.range.start
                 && span.range.end <= line.end
                 && span.range.start >= at
             {
@@ -845,6 +862,9 @@ impl Rich {
             return self.without_decoration().to_text();
         }
         let mut out = String::new();
+        // `item_number` for each, without going back over the list: how many items before it at
+        // each depth.
+        let mut items: Vec<usize> = Vec::new();
         for (index, (line, paragraph)) in self.lines().zip(&self.paragraphs).enumerate() {
             if index > 0 {
                 out.push('\n');
@@ -863,11 +883,14 @@ impl Rich {
                     continued,
                 } => {
                     out.push_str(&"  ".repeat(*depth as usize));
+                    items.resize(*depth as usize + 1, 0);
+                    let before = &mut items[*depth as usize];
                     let marker = if *numbered {
-                        format!("{}. ", self.item_number(index))
+                        format!("{}. ", *before + 1)
                     } else {
                         "- ".to_string()
                     };
+                    *before += usize::from(!continued);
                     if *continued {
                         out.push_str(&" ".repeat(marker.len()));
                     } else {
@@ -878,6 +901,9 @@ impl Rich {
                 Kind::Row { .. } => out.push_str(&text.replace('\t', " | ")),
                 Kind::Text | Kind::Heading(_) => out.push_str(&text),
             }
+            if !matches!(paragraph.kind, Kind::Item { .. }) {
+                items.clear();
+            }
         }
         out.trim_end().to_string()
     }
@@ -886,10 +912,8 @@ impl Rich {
     fn inline_text(&self, line: Range<usize>) -> String {
         let mut out = String::new();
         let mut at = line.start;
-        let spans = self.spans.iter().filter(|span| {
-            line.start <= span.range.start
-                && span.range.end <= line.end
-                && matches!(span.style, Style::Link(_) | Style::Image(_))
+        let spans = self.spans_from(line.clone()).iter().filter(|span| {
+            span.range.end <= line.end && matches!(span.style, Style::Link(_) | Style::Image(_))
         });
         for span in spans {
             if span.range.start < at {
@@ -901,10 +925,11 @@ impl Rich {
                 Style::Image(_) => out.push_str(&format!("[{}]", text.trim())),
                 Style::Link(url) => {
                     // An image's link: the image says what it is.
-                    let images = self.spans.iter().any(|image| {
+                    let start = span.range.start;
+                    let image = self.spans_from(start..start + 1).iter().any(|image| {
                         matches!(image.style, Style::Image(_)) && image.range == span.range
                     });
-                    if images {
+                    if image {
                         out.push_str(&format!("[{}]", text.trim()));
                     } else if shows_url(&text, url) {
                         out.push_str(url.strip_prefix("mailto:").unwrap_or(url));
@@ -941,7 +966,11 @@ impl Rich {
                 continue;
             }
             html.quote(paragraph.quote);
-            let inline = self.inline_html(line.clone());
+            // A row's is its cells', each on its own.
+            let inline = match paragraph.kind {
+                Kind::Row { .. } => String::new(),
+                _ => self.inline_html(line.clone(), self.spans_from(line.clone())),
+            };
             match &paragraph.kind {
                 Kind::Text => {
                     html.close_lists();
@@ -980,7 +1009,12 @@ impl Rich {
                         html.table = true;
                     }
                     html.out.push_str("<tr>");
-                    for (number, text) in inline.split('\t').enumerate() {
+                    let mut start = line.start;
+                    let spans = self.cell_spans(line.clone());
+                    for (number, text) in self.text[line.clone()].split('\t').enumerate() {
+                        let range = start..start + text.len();
+                        start = range.end + 1;
+                        let text = self.inline_html(range.clone(), spans_from(&spans, range));
                         let cell = cells.get(number).copied().unwrap_or_default();
                         let tag = if cell.header { "th" } else { "td" };
                         let align = match cell.align {
@@ -1007,14 +1041,30 @@ impl Rich {
         )
     }
 
-    /// A line's text as HTML, its spans as tags, nested.
-    fn inline_html(&self, line: Range<usize>) -> String {
-        let spans: Vec<&Span> = self
-            .spans
-            .iter()
-            .filter(|span| line.start <= span.range.start && span.range.end <= line.end)
-            .filter(|span| !span.range.is_empty())
+    /// The spans over a row, cut at its cells' edges: what's selected and made bold may go over
+    /// several.
+    fn cell_spans(&self, row: Range<usize>) -> Vec<Span> {
+        let mut spans: Vec<Span> = Vec::new();
+        for span in self.spans_from(row) {
+            let mut start = span.range.start;
+            for text in self.text[span.range.clone()].split('\t') {
+                spans.push(Span {
+                    range: start..start + text.len(),
+                    style: span.style.clone(),
+                });
+                start += text.len() + 1;
+            }
+        }
+        spans.sort_by_key(|span| span.range.start);
+        spans
+    }
+
+    /// The text in `line` as HTML, `spans` (those that start in it) as tags, nested.
+    fn inline_html(&self, line: Range<usize>, spans: &[Span]) -> String {
+        let spans: Vec<&Span> = (spans.iter())
+            .filter(|span| span.range.end <= line.end && !span.range.is_empty())
             .collect();
+        let mut next = spans.iter().copied().peekable();
         let mut boundaries: Vec<usize> = spans
             .iter()
             .flat_map(|span| [span.range.start, span.range.end])
@@ -1024,16 +1074,16 @@ impl Rich {
         boundaries.dedup();
         let mut out = String::new();
         let mut open: Vec<&Span> = Vec::new();
+        let mut active: Vec<&Span> = Vec::new();
         let mut previous_space = true;
         for pair in boundaries.windows(2) {
             let (start, end) = (pair[0], pair[1]);
             // The spans over this stretch, outermost first: links (so a link is one tag), then
             // the first, the longest.
-            let mut active: Vec<&Span> = spans
-                .iter()
-                .copied()
-                .filter(|span| span.range.start <= start && end <= span.range.end)
-                .collect();
+            active.retain(|span| end <= span.range.end);
+            while let Some(span) = next.next_if(|span| span.range.start <= start) {
+                active.push(span);
+            }
             active.sort_by_key(|span| {
                 (
                     !matches!(span.style, Style::Link(_)),
@@ -1091,8 +1141,16 @@ impl Rich {
     }
 }
 
+/// Those of `spans` (in order of where they start) that start in `range`.
+fn spans_from(spans: &[Span], range: Range<usize>) -> &[Span] {
+    let start = spans.partition_point(|span| span.range.start < range.start);
+    let count = spans[start..].partition_point(|span| span.range.start < range.end);
+    &spans[start..start + count]
+}
+
 /// The number the numbered list item `index` shows: one more than the item before it at its
 /// depth, in the same list.
+#[cfg(test)]
 pub fn item_number(paragraphs: &[Paragraph], index: usize) -> usize {
     let Some(Kind::Item { depth, .. }) = paragraphs.get(index).map(|p| &p.kind) else {
         return 0;
@@ -1116,20 +1174,31 @@ pub fn item_number(paragraphs: &[Paragraph], index: usize) -> usize {
     number
 }
 
-/// A link written as its own URL (or as the start of it, cut short): written out once in text.
+/// A link written as its own URL, or as the start of it cut short with a `…` (`short_url`):
+/// written out once in text. A word it happens to start with (`apple`, `https://apple.com/…`)
+/// isn't it.
 fn shows_url(text: &str, url: &str) -> bool {
     let bare = |url: &str| {
-        let url = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))
-            .or_else(|| url.strip_prefix("mailto:"))
+        let url = ["https://", "http://", "mailto:"]
+            .iter()
+            .find_map(|scheme| strip_start(url, scheme))
             .unwrap_or(url);
-        url.strip_prefix("www.").unwrap_or(url).to_string()
+        let url = strip_start(url, "www.").unwrap_or(url);
+        url.strip_suffix('/').unwrap_or(url).to_string()
     };
-    let text = text.trim();
-    let shown = bare(text);
-    let shown = shown.strip_suffix('…').unwrap_or(&shown);
-    text == url || bare(url).starts_with(shown) && !shown.is_empty()
+    let (shown, url) = (bare(text.trim()), bare(url));
+    match shown.strip_suffix('…') {
+        Some(start) => !start.is_empty() && strip_start(&url, start).is_some(),
+        None => shown.eq_ignore_ascii_case(&url),
+    }
+}
+
+/// `text` after `start`, if it starts with it, in any case.
+fn strip_start<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let given = text.get(..start.len())?;
+    given
+        .eq_ignore_ascii_case(start)
+        .then(|| &text[start.len()..])
 }
 
 fn open_tag(style: &Style) -> String {
@@ -1249,9 +1318,6 @@ impl Html {
     }
 }
 
-/// What the sheet of a message that came in shows, from its parts: its HTML part through our
-/// subset (`from_html`) when it has text to show; otherwise its text part, tidied (`from_text`);
-/// otherwise the HTML's images, if it has any. `None` when there's nothing to show.
 /// How many lines above a quote may say what it is: a forward's marker over its From, Date,
 /// Subject, To and Cc.
 const FORWARD_HEADER: usize = 6;
@@ -1362,6 +1428,9 @@ fn opens_attribution(line: &str) -> bool {
             .any(|word| word.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// What the sheet of a message that came in shows, from its parts: its HTML part through our
+/// subset (`from_html`) when it has text to show; otherwise its text part, tidied (`from_text`);
+/// otherwise the HTML's images, if it has any. `None` when there's nothing to show.
 pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     let from_html = (!html.trim().is_empty()).then(|| from_html(html));
     if let Some(rich) = &from_html
@@ -1526,26 +1595,27 @@ impl Builder {
 
     /// Text with spans over it (by offsets in `text`), kept as it is.
     pub fn styled(&mut self, text: &str, spans: &[(Range<usize>, Style)]) {
-        let mut boundaries: Vec<usize> = spans
-            .iter()
-            .flat_map(|(range, _)| [range.start, range.end])
-            .chain([0, text.len()])
-            .collect();
-        boundaries.sort_unstable();
-        boundaries.dedup();
-        for pair in boundaries.windows(2) {
-            for (range, style) in spans {
-                if range.start == pair[0] {
-                    self.open(style.clone());
-                }
+        // Where each starts and ends, in order: what ends somewhere before what starts there,
+        // the last opened closed first.
+        let mut edges: Vec<(usize, bool, usize)> = Vec::with_capacity(spans.len() * 2);
+        for (index, (range, _)) in spans.iter().enumerate() {
+            if range.is_empty() {
+                continue;
             }
-            self.text(&text[pair[0]..pair[1]], false);
-            for (range, style) in spans.iter().rev() {
-                if range.end == pair[1] {
-                    self.close(style);
-                }
+            edges.push((range.start, true, index));
+            edges.push((range.end, false, spans.len() - index));
+        }
+        edges.sort_unstable();
+        let mut at = 0;
+        for (offset, starts, index) in edges {
+            self.text(&text[at..offset], false);
+            at = offset;
+            match starts {
+                true => self.open(spans[index].1.clone()),
+                false => self.close(&spans[spans.len() - index].1),
             }
         }
+        self.text(&text[at..], false);
     }
 
     /// Closes the last style opened that's `style` (by kind, for a link whatever its URL).
@@ -1636,9 +1706,7 @@ impl Builder {
             });
         }
     }
-}
 
-impl Builder {
     /// Marks where text written from here on starts, for the styles open (called before each
     /// piece of text: a style opened before any text starts where its text does).
     fn mark_open(&mut self) {
@@ -1652,6 +1720,170 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mail is anyone's: a message made to take forever is read, listed and answered like any
+    /// other. The time allowed is many times what it takes, in a debug build on a busy Mac; each
+    /// of these took minutes, or hours, when its work grew with the square of its length.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // Real time: how long the work takes.
+    fn hostile_mail_is_read_in_time() {
+        let html = |html: String| incoming("", &html, TextFormat::default());
+        let text = |text: String| incoming(&text, "", TextFormat::default());
+        let nested = |tag: &str, count: usize| {
+            format!(
+                "{}text{}",
+                format!("<{tag}>").repeat(count),
+                format!("</{tag}>").repeat(count)
+            )
+        };
+        type Case<'a> = (&'a str, Box<dyn Fn() -> Option<Rich> + 'a>);
+        let cases: Vec<Case> = vec![
+            (
+                "images in a line",
+                Box::new(|| {
+                    html(format!(
+                        "Hi {}",
+                        "<img src='https://x/a' alt=''> ".repeat(5_000)
+                    ))
+                }),
+            ),
+            (
+                "images in paragraphs",
+                Box::new(|| {
+                    html(format!(
+                        "Hi {}",
+                        "<p><img src='https://x/a' alt=''></p>".repeat(5_000)
+                    ))
+                }),
+            ),
+            (
+                "rules hiding things",
+                Box::new(|| {
+                    let rules: String = (0..20_000)
+                        .map(|rule| format!("p .a{rule} {{ display: none }}"))
+                        .collect();
+                    html(format!(
+                        "<style>{rules}</style>{}",
+                        "<p><b>x</b></p>".repeat(20_000)
+                    ))
+                }),
+            ),
+            (
+                "at-rules with no end",
+                Box::new(|| html(format!("<style>{}</style>Hi", "@a{}".repeat(200_000)))),
+            ),
+            (
+                "links in a line",
+                Box::new(|| text("https://x.sk/a and **b** ".repeat(20_000))),
+            ),
+            (
+                "links in lines",
+                Box::new(|| html("<p><a href='https://x.sk'>a</a> <b>b</b></p>".repeat(20_000))),
+            ),
+            (
+                "forwards in forwards",
+                Box::new(|| {
+                    let header = "---------- Forwarded message ---------\nFrom: a@x.sk\n\
+                                  Date: today\nSubject: Hi\n\nHello\n\n";
+                    text(header.repeat(5_000))
+                }),
+            ),
+            (
+                "signatures over a quote",
+                Box::new(|| {
+                    text(format!(
+                        "Hi\n{}{}",
+                        "--\n".repeat(20_000),
+                        "> a\n".repeat(20_000)
+                    ))
+                }),
+            ),
+            (
+                "a long list",
+                Box::new(|| html(format!("<ol>{}</ol>", "<li>a <b>b</b></li>".repeat(20_000)))),
+            ),
+            (
+                "a row of cells",
+                Box::new(|| {
+                    html(format!(
+                        "<table><tr>{}</tr></table>",
+                        "<td><b>a</b>".repeat(5_000)
+                    ))
+                }),
+            ),
+            (
+                "deep quotes",
+                Box::new(|| html(nested("blockquote", 5_000))),
+            ),
+            (
+                "deep links",
+                Box::new(|| html("<table><tr><td><a href='https://x.sk'>a".repeat(1_000))),
+            ),
+        ];
+        for (name, read) in cases {
+            let start = std::time::Instant::now();
+            let rich = read().expect(name);
+            rich.message_preview("Fwd: Hi", 200);
+            rich.end_quote_fold();
+            rich.without_decoration();
+            rich.without_small_squares(48);
+            rich.with_inline_images(|_, _| None);
+            rich.to_text();
+            rich.to_html();
+            assert!(Rich::from_json(&rich.to_json()).is_some(), "{name}");
+            let took = start.elapsed();
+            println!("{name}: {took:?}");
+            assert!(took.as_secs() < 30, "{name}: {took:?}");
+        }
+    }
+
+    #[test]
+    fn images_side_by_side_go_with_the_spaces_after_them() {
+        // The last takes the space before it, the ones before it the space left.
+        let mut rich = Rich::plain(&format!("a{IMAGE}{IMAGE}  {IMAGE}"));
+        for start in [1, 4, 9] {
+            rich.spans.push(Span {
+                range: start..start + IMAGE.len_utf8(),
+                style: Style::Image(Picture::default()),
+            });
+        }
+        assert_eq!(rich.without_decoration(), Rich::plain("a"));
+    }
+
+    #[test]
+    fn a_links_text_is_its_url_only_when_it_is() {
+        for (text, url) in [
+            ("https://apple.com/x", "https://apple.com/x"),
+            ("apple.com/x", "https://www.apple.com/x/"),
+            ("Apple.com", "http://apple.com/"),
+            ("apple.com/x…", "https://apple.com/x/y/z"),
+            ("jana@example.sk", "mailto:jana@example.sk"),
+        ] {
+            assert!(shows_url(text, url), "{text} is {url}");
+        }
+        for (text, url) in [
+            ("apple", "https://apple.com/x"),
+            ("apple.com", "https://apple.com/x"),
+            ("https://apple.com", "https://apple.com.evil.example"),
+            ("…", "https://apple.com/x"),
+            ("", "https://apple.com/x"),
+        ] {
+            assert!(!shows_url(text, url), "{text} isn't {url}");
+        }
+        let mut rich = Rich::plain("See apple");
+        rich.set_link(4..9, Some("https://apple.com/x".into()));
+        assert_eq!(rich.to_text(), "See apple <https://apple.com/x>");
+    }
+
+    #[test]
+    fn bold_over_two_cells_is_in_each() {
+        let mut rich = from_html("<table><tr><td>Tea</td><td>2,40 €</td></tr></table>");
+        rich.toggle_style(1..rich.text.len(), Style::Bold);
+        assert_eq!(
+            rich.to_html(),
+            "<table><tr><td>T<b>ea</b></td><td><b>2,40 €</b></td></tr></table>"
+        );
+    }
 
     #[test]
     fn malformed_cached_spans_fall_back_to_the_plain_body() {
@@ -2168,7 +2400,7 @@ mod tests {
              <td align=\"right\">Price</td></tr><tr><td>Tea</td><td align=\"right\">2 €</td>\
              </tr></table><p><a href=\"https://x.sk\"><img src=\"cid:logo\" alt=\"Logo\"></a></p>"
         );
-        assert_eq!(rich.item_number(2), 2);
+        assert_eq!(item_number(&rich.paragraphs, 2), 2);
     }
 
     #[test]
@@ -2199,6 +2431,12 @@ mod tests {
             TextFormat::default(),
         );
         assert_eq!(wrapped.preview(300), "Platí.");
+        // A signature in the quote isn't the message's: what's under it is still read.
+        let above = from_text(
+            "On Friday, Jana wrote:\n> Hi\n> -- \n> Jana\n\nThanks, will do\n-- \nMe",
+            TextFormat::default(),
+        );
+        assert_eq!(above.preview(300), "Thanks, will do");
         // HEY's names of the quoted message's attachments, after its quote or between two parts
         // of it: left out with it.
         let named = from_text(

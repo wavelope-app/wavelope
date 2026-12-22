@@ -5,9 +5,10 @@
 //! that), and the paragraphs and spans beside it: each edit of the string goes through
 //! `Rich::replace` (or `replace_with`, for rich text pasted), which keeps them in step.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
-use super::{Kind, Paragraph, Rich, Span, Style};
+use super::{IMAGE, Kind, Paragraph, Rich, Span, Style};
 
 impl Rich {
     /// Replaces `range` with `text`, its line breaks starting paragraphs. What's inserted gets
@@ -98,6 +99,42 @@ impl Rich {
         self.normalize();
     }
 
+    /// Puts each of `edits`' text in the place of its range, all in one pass: they're in order,
+    /// apart, and none has a line break in it. A span over just what's replaced goes; one that
+    /// goes on around it takes in what's put there.
+    pub(super) fn splice(&mut self, edits: &[(Range<usize>, String)]) {
+        let mut text = String::with_capacity(self.text.len());
+        // Where each edit's range was, and is.
+        let mut places: Vec<(&Range<usize>, Range<usize>)> = Vec::with_capacity(edits.len());
+        let mut at = 0;
+        for (range, new) in edits {
+            text.push_str(&self.text[at..range.start]);
+            let start = text.len();
+            text.push_str(new);
+            places.push((range, start..text.len()));
+            at = range.end;
+        }
+        text.push_str(&self.text[at..]);
+        let moved = |offset: usize, end: bool| {
+            let next = places.partition_point(|(old, _)| match end {
+                true => old.start < offset,
+                false => old.start <= offset,
+            });
+            match next.checked_sub(1).map(|last| &places[last]) {
+                None => offset,
+                Some((old, new)) if offset >= old.end => offset - old.end + new.end,
+                Some((_, new)) if end => new.start,
+                Some((_, new)) => new.end,
+            }
+        };
+        for span in &mut self.spans {
+            span.range = moved(span.range.start, false)..moved(span.range.end, true);
+        }
+        self.spans.retain(|span| !span.range.is_empty());
+        self.text = text;
+        self.normalize();
+    }
+
     /// The styles typing at `offset` continues: bold, italic, struck through and monospaced
     /// over the character before it (or after it, at the start of a paragraph). Not a link: a
     /// link doesn't grow by what's typed after it.
@@ -169,18 +206,7 @@ impl Rich {
             if link && all {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         if !all {
             spans.push(Span { range, style });
@@ -206,18 +232,7 @@ impl Rich {
             if url.is_none() {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         if let Some(url) = url {
             spans.push(Span {
@@ -242,18 +257,7 @@ impl Rich {
             if matches!(span.style, Style::Link(_)) {
                 continue;
             }
-            if span.range.start < range.start {
-                spans.push(Span {
-                    range: span.range.start..range.start,
-                    style: span.style.clone(),
-                });
-            }
-            if range.end < span.range.end {
-                spans.push(Span {
-                    range: range.end..span.range.end,
-                    style: span.style,
-                });
-            }
+            spans.extend(outside(span, &range));
         }
         self.spans = spans;
         self.normalize();
@@ -263,14 +267,19 @@ impl Rich {
     /// isn't one yet. Returns whether it made one.
     pub fn link_url_before(&mut self, offset: usize) -> bool {
         let line_start = self.text[..offset].rfind('\n').map_or(0, |at| at + 1);
-        let start = self.text[line_start..offset]
-            .rfind(char::is_whitespace)
-            .map_or(line_start, |at| line_start + at + 1);
-        let word = &self.text[start..offset];
-        let word = word.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\'', '"']);
-        let url = if word.starts_with("https://") || word.starts_with("http://") {
+        let word = (self.text[line_start..offset]
+            .rsplit(char::is_whitespace)
+            .next())
+        .unwrap_or("");
+        let start = offset - word.len();
+        let word = without_punctuation(word);
+        let starts = |scheme: &str| {
+            (word.get(..scheme.len())).is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+                && word.len() > scheme.len()
+        };
+        let url = if starts("https://") || starts("http://") {
             word.to_string()
-        } else if word.starts_with("www.") && word.len() > 4 {
+        } else if starts("www.") {
             format!("https://{word}")
         } else {
             return false;
@@ -281,7 +290,7 @@ impl Rich {
                 && span.range.start < range.end
                 && range.start < span.range.end
         });
-        if linked || url.len() <= "https://".len() {
+        if linked {
             return false;
         }
         self.spans.push(Span {
@@ -328,15 +337,18 @@ impl Rich {
     }
 
     /// Spans cut at line breaks, empty ones gone, and the same style over touching or
-    /// overlapping stretches made one; in order of where they start.
+    /// overlapping stretches made one; in order of where they start. An image's go when its
+    /// character has been taken out from under them, or cut off (Return in its alt text): what's
+    /// left is text, and `from_json` would refuse all of it.
     pub(super) fn normalize(&mut self) {
         let mut spans: Vec<Span> = Vec::new();
         for span in self.spans.drain(..) {
             let range = span.range.start.min(self.text.len())..span.range.end.min(self.text.len());
             let mut start = range.start;
-            for (at, _) in self.text[range.clone()].match_indices('\n') {
-                let end = range.start + at;
-                if start < end {
+            for line in self.text[range].split('\n') {
+                let end = start + line.len();
+                let gone = matches!(span.style, Style::Image(_)) && !line.starts_with(IMAGE);
+                if start < end && !gone {
                     spans.push(Span {
                         range: start..end,
                         style: span.style.clone(),
@@ -344,32 +356,60 @@ impl Rich {
                 }
                 start = end + 1;
             }
-            if start < range.end {
-                spans.push(Span {
-                    range: start..range.end,
-                    style: span.style,
-                });
-            }
         }
         spans.sort_by_key(|span| (span.range.start, span.range.end));
-        let mut merged: Vec<Span> = Vec::new();
+        let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
+        // Where each style is in `merged` last: the one that ends last, the only one to join.
+        let mut last: HashMap<Style, usize> = HashMap::new();
         for span in spans {
             // An image is its own: two side by side stay two.
-            let joins = |other: &Span| {
-                other.style == span.style
-                    && !matches!(span.style, Style::Image(_))
-                    && other.range.end >= span.range.start
-                    && !self.text[other.range.end.min(span.range.start)..span.range.start]
-                        .contains('\n')
-            };
-            match merged.iter_mut().rev().find(|other| joins(other)) {
-                Some(other) => other.range.end = other.range.end.max(span.range.end),
-                None => merged.push(span),
+            if matches!(span.style, Style::Image(_)) {
+                merged.push(span);
+                continue;
+            }
+            match last.get(&span.style) {
+                Some(&index) if merged[index].range.end >= span.range.start => {
+                    let end = &mut merged[index].range.end;
+                    *end = (*end).max(span.range.end);
+                }
+                _ => {
+                    last.insert(span.style.clone(), merged.len());
+                    merged.push(span);
+                }
             }
         }
-        merged.sort_by_key(|span| (span.range.start, span.range.end));
         self.spans = merged;
     }
+}
+
+/// What's left of `span` with `range` taken out of it: what's before it, and what's after.
+fn outside(span: Span, range: &Range<usize>) -> impl Iterator<Item = Span> + use<> {
+    let before = span.range.start..span.range.end.min(range.start);
+    let after = span.range.start.max(range.end)..span.range.end;
+    [before, after]
+        .into_iter()
+        .filter(|left| !left.is_empty())
+        .map(move |range| Span {
+            range,
+            style: span.style.clone(),
+        })
+}
+
+/// A word without the punctuation after it, which isn't its URL's; a `)` goes only with none
+/// open before it (`https://en.wikipedia.org/wiki/Foo_(bar)` keeps its own).
+fn without_punctuation(mut word: &str) -> &str {
+    let count = |word: &str, bracket| word.matches(bracket).count();
+    while let Some(last) = word.chars().next_back() {
+        let punctuation = match last {
+            ')' => count(word, ')') > count(word, '('),
+            last => matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"'),
+        };
+        if !punctuation {
+            break;
+        }
+        word = &word[..word.len() - last.len_utf8()];
+    }
+    word
 }
 
 /// The kind of a paragraph that goes on from one of `kind`, split: a list's next item, or a
@@ -532,6 +572,74 @@ mod tests {
             Style::Link("https://www.example.sk".into())
         );
         assert!(!Rich::plain("hello").link_url_before(5));
+        // A scheme in any case; none alone.
+        let made = |text: &str| {
+            let mut rich = Rich::plain(text);
+            (rich.link_url_before(text.len())).then(|| match &rich.spans[0].style {
+                Style::Link(url) => (
+                    url.clone(),
+                    rich.text[rich.spans[0].range.clone()].to_string(),
+                ),
+                style => panic!("{style:?}"),
+            })
+        };
+        let whole = |url: &str| Some((url.to_string(), url.to_string()));
+        assert_eq!(made("HTTPS://X.COM"), whole("HTTPS://X.COM"));
+        assert_eq!(made("http://a"), whole("http://a"));
+        for alone in ["https://", "http://", "https://.", "www."] {
+            assert_eq!(made(alone), None, "{alone}");
+        }
+        // Its own brackets are its, those around it aren't.
+        let wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
+        assert_eq!(made(wiki), whole(wiki));
+        assert_eq!(
+            made(&format!("({wiki}).")),
+            None,
+            "it starts with a bracket"
+        );
+        assert_eq!(made(&format!("see {wiki}).")), whole(wiki));
+        assert_eq!(made("(see https://x.sk)"), whole("https://x.sk"));
+    }
+
+    #[test]
+    fn a_url_after_a_wide_space_becomes_a_link() {
+        // A no-break space is two bytes, an ideographic one three.
+        let mut rich = Rich::plain("10\u{a0}000 https://a.example");
+        rich.link_urls(0..rich.text.len());
+        assert_eq!(
+            styled(&rich, &Style::Link("https://a.example".into())),
+            ["https://a.example"]
+        );
+        for space in ['\u{a0}', '\u{2003}', '\u{3000}'] {
+            let mut rich = Rich::plain(&format!("100{space}EUR"));
+            assert!(!rich.link_url_before(rich.text.len()));
+            let mut rich = Rich::plain(&format!("100{space}www.x.sk"));
+            assert!(rich.link_url_before(rich.text.len()));
+        }
+    }
+
+    #[test]
+    fn an_image_edited_apart_is_text_and_the_draft_stays_readable() {
+        let picture = Style::Image(crate::rich::Picture::at("cid:a"));
+        let text = format!("Look: {IMAGE}Žltý dom, a bold word");
+        let mut rich = Rich::plain(&text);
+        let start = text.find(IMAGE).unwrap();
+        let end = text.find(',').unwrap();
+        rich.toggle_style(start..end, picture.clone());
+        rich.toggle_style(text.find("bold").unwrap()..text.len(), Style::Bold);
+        let whole = rich.clone();
+        let read = |rich: &Rich| Rich::from_json(&rich.to_json()).expect("readable");
+        // ⌫ after its icon: its alt text is words.
+        rich.replace(start..start + IMAGE.len_utf8(), "", &[]);
+        assert_eq!(read(&rich), rich);
+        assert!(styled(&rich, &picture).is_empty());
+        assert_eq!(styled(&rich, &Style::Bold), ["bold word"]);
+        // Return in its alt text: the image keeps what's before it.
+        let mut rich = whole;
+        let at = text.find("dom").unwrap();
+        rich.replace(at..at, "\n", &[]);
+        assert_eq!(read(&rich), rich);
+        assert_eq!(styled(&rich, &picture), [format!("{IMAGE}Žltý ")]);
     }
 
     #[test]
@@ -581,19 +689,19 @@ mod tests {
 
     #[test]
     fn plain_text_takes_the_styles_off_the_selection_and_a_link_whole() {
-        let mut rich = Rich::plain("bold and a link and a picture");
+        let mut rich = Rich::plain(&format!("bold and a link and a {IMAGE}pic"));
         rich.toggle_style(0..8, Style::Bold);
         rich.toggle_style(9..15, Style::Italic);
         rich.toggle_style(11..15, Style::Link("https://a.example".into()));
         rich.toggle_style(
-            22..29,
+            22..28,
             Style::Image(crate::rich::Picture::at("https://a.example/a.png")),
         );
         rich.unstyle(5..13);
         assert_eq!(styled(&rich, &Style::Bold), ["bold "]);
         assert_eq!(styled(&rich, &Style::Italic), ["nk"]);
         assert!(styled(&rich, &Style::Link("https://a.example".into())).is_empty());
-        rich.unstyle(0..29);
+        rich.unstyle(0..rich.text.len());
         assert_eq!(rich.spans.len(), 1, "the picture stays");
     }
 }

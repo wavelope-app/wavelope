@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, ensure};
 use rusqlite::params;
 
 use super::{Attachment, Store};
+use crate::address::is_invisible;
 
 impl Store {
     /// The attachment's file, downloaded now if it wasn't, from the sample's blobs
@@ -135,10 +136,7 @@ pub(crate) fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| {
-            if c.is_control()
-                || matches!(c, '/' | ':' | '\\' | '\u{61c}' | '\u{200e}' | '\u{200f}'
-                    | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            {
+            if c.is_control() || is_invisible(c) || matches!(c, '/' | ':' | '\\') {
                 '_'
             } else {
                 c
@@ -172,6 +170,7 @@ mod tests {
         assert_eq!(file_name("  "), "attachment");
         assert_eq!(file_name("faktúra 11.pdf"), "faktúra 11.pdf");
         assert_eq!(file_name("fdp\u{200f}.exe"), "fdp_.exe");
+        assert_eq!(file_name("👩\u{200d}💻\u{200b}.pdf"), "👩\u{200d}💻_.pdf");
         // One too long to be written keeps its extension, and no half of a character.
         let long = file_name(&format!("a{}.pdf", "ľ".repeat(200)));
         assert_eq!(long, format!("a{}.pdf", "ľ".repeat(117)));

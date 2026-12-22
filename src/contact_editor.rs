@@ -54,7 +54,8 @@ actions!(
 );
 
 pub fn bind_keys(cx: &mut App) {
-    let context = Some("ContactEditor");
+    // Not with a picture being cropped over it: its keys are the picture's (`PictureCrop`).
+    let context = Some("ContactEditor && !Modal");
     cx.bind_keys([
         KeyBinding::new("tab", NextField, context),
         KeyBinding::new("shift-tab", PreviousField, context),
@@ -83,6 +84,8 @@ const HANDLE_GAP: f32 = 3.;
 /// An address's field, and what it says as it changes.
 struct AddressField {
     field: Entity<TextField>,
+    /// Whose it is, if it's someone else's (`ContactEditor::someone_elses`), as it was typed.
+    hint: Option<SharedString>,
     _changed: Subscription,
 }
 
@@ -245,9 +248,14 @@ impl ContactEditor {
             field.set_text(&text, text.len(), cx);
             field
         });
+        let hint = self.someone_elses(&text, cx);
         let _changed = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
             if let TextFieldEvent::Changed = event {
                 this.error = None;
+                if let Some(index) = this.index_of(field.entity_id()) {
+                    let text = field.read(cx).text().to_string();
+                    this.addresses[index].hint = this.someone_elses(&text, cx);
+                }
                 // Something typed in the empty one at the end: another comes under it.
                 let last = this.addresses.last().map(|last| &last.field) == Some(field);
                 if last && !field.read(cx).text().trim().is_empty() {
@@ -256,7 +264,11 @@ impl ContactEditor {
                 cx.notify();
             }
         });
-        self.addresses.push(AddressField { field, _changed });
+        self.addresses.push(AddressField {
+            field,
+            hint,
+            _changed,
+        });
     }
 
     /// Every field, in their order, as Tab goes through them.
@@ -472,7 +484,7 @@ impl ContactEditor {
     /// zoomed under its circle, over the editor (`crop`).
     fn take_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let read = cx.background_spawn(async move {
-            let bytes = std::fs::read(&path)
+            let bytes = images::read_file(&path)
                 .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
             contact_picture::load(&bytes)
         });
@@ -584,7 +596,7 @@ impl ContactEditor {
                     .or_else(|| avatars::stand_in(self.contact.as_ref()?.id, cx)),
                 theme,
             ))
-            .child(position("contact picture".into()));
+            .child(layout::logged("contact picture"));
         let choose = small_button("choose picture".into(), "Choose…", theme).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
         );
@@ -635,7 +647,7 @@ impl ContactEditor {
             let dragged = self.dragging == Some(id);
             let hint = match dragged {
                 true => None,
-                false => self.someone_elses(&text, cx),
+                false => address.hint.clone(),
             };
             let handle = (handles && !last && !dragged && !empty)
                 .then(|| self.render_handle(index, id, &text, theme));
@@ -652,7 +664,7 @@ impl ContactEditor {
                         this.remove(index, window, cx)
                     }))
                     .child(icon("icons/x.svg", 14., theme.icon))
-                    .child(position(format!("remove address {index}")))
+                    .child(layout::logged(format!("remove address {index}")))
             });
             let width = self.field_width.clone();
             let field = div()
@@ -757,7 +769,7 @@ impl ContactEditor {
             .tooltip(ui::tooltip_text("Drag to reorder, or ⌥↑ and ⌥↓"))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(icon("icons/grip-vertical.svg", 16., theme.placeholder))
-            .child(position(format!("address handle {index}")))
+            .child(layout::logged(format!("address handle {index}")))
             .into_any_element()
     }
 
@@ -782,7 +794,7 @@ impl ContactEditor {
                     .child(icon("icons/languages.svg", 15., theme.icon))
                     .child(language.label())
                     .child(icon("icons/chevron-down.svg", 13., theme.icon))
-                    .child(position("contact language".into())),
+                    .child(layout::logged("contact language")),
             )
             .child(
                 div()
@@ -816,7 +828,7 @@ impl ContactEditor {
                             .flex()
                             .relative()
                             .child(field_box(field.clone().into_any_element(), theme))
-                            .child(position(format!("{} signature", language.code()))),
+                            .child(layout::logged(format!("{} signature", language.code()))),
                     )
             }))
             .into_any_element()
@@ -834,7 +846,7 @@ impl ContactEditor {
                 ui::key_button("cancel contact", "Cancel", "Esc", ButtonKind::Plain, theme)
                     .relative()
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx)))
-                    .child(position("cancel contact button".into())),
+                    .child(layout::logged("cancel contact button")),
             )
             .child(
                 ui::key_button("save contact", "Save", "⌘S", ButtonKind::Primary, theme)
@@ -844,7 +856,7 @@ impl ContactEditor {
                             this.save(&Save, window, cx)
                         }),
                     )
-                    .child(position("save contact button".into())),
+                    .child(layout::logged("save contact button")),
             )
             .into_any_element()
     }
@@ -949,19 +961,7 @@ fn small_button(id: String, text: &'static str, theme: &Theme) -> gpui::Stateful
         ButtonKind::Plain,
         theme,
     )
-    .child(position(id))
-}
-
-/// Logs where what it's in is (its middle), for the tests to click.
-fn position(what: String) -> impl IntoElement {
-    canvas(
-        move |bounds, _, _| layout::log_position(what, bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
+    .child(layout::logged(id))
 }
 
 impl Focusable for ContactEditor {

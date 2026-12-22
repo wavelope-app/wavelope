@@ -23,6 +23,11 @@ use std::ops::Range;
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
 
 use super::Rich;
+use super::headers::{Field, field, is_marker, is_rule, says_forward};
+
+/// The most forwards, one in another, taken out of a message: each is looked for in the whole
+/// of the text left, and one that says it's a thousand deep would hang the app.
+const MOST_FORWARDS: usize = 20;
 
 /// A message forwarded in another (`Rich::split_forwards`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -44,15 +49,16 @@ impl Rich {
     /// The message's own text, and the messages forwarded in it: the one it forwards, then one
     /// that forwards in turn, and so on. `subject`, the message's: a forward with no line that
     /// says so (Outlook's) is taken out only when it says it's one (`Fw:`). With nothing
-    /// forwarded, the text as it is, and none.
+    /// forwarded, the text as it is, and none. No more than `MOST_FORWARDS`: what the last one
+    /// forwards stays in its text.
     pub fn split_forwards(&self, subject: &str) -> (Rich, Vec<Forward>) {
         let (own, mut next) = split(self, says_forward(subject));
         let mut forwards = Vec::new();
-        while let Some(mut forward) = next {
-            let (body, deeper) = split(&forward.body, says_forward(&forward.subject));
-            forward.body = body;
+        while let Some(mut forward) = next.take() {
+            if forwards.len() + 1 < MOST_FORWARDS {
+                (forward.body, next) = split(&forward.body, says_forward(&forward.subject));
+            }
             forwards.push(forward);
-            next = deeper;
         }
         (own, forwards)
     }
@@ -289,95 +295,6 @@ fn continues(lines: &[(u8, String)], index: usize) -> bool {
         next.is_empty() || next_depth != depth || field(next).is_some()
     });
     !before.is_empty() && long && next_ends
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Field {
-    From,
-    Date,
-    Subject,
-    To,
-    Cc,
-    /// Reply-To: in the header, not shown.
-    Other,
-}
-
-/// A header's field, `Name: value`, by its name in the languages mail comes in here (and a few
-/// more), and its value.
-fn field(line: &str) -> Option<(Field, &str)> {
-    let (name, value) = line.split_once(':')?;
-    let name = name.trim().trim_matches('*').trim().to_lowercase();
-    let value = value.trim().trim_start_matches('*').trim();
-    let field = match name.as_str() {
-        "from" | "od" | "von" | "de" | "van" | "från" | "fra" => Field::From,
-        "date" | "sent" | "dátum" | "datum" | "odoslané" | "odoslane" | "odesláno" | "gesendet"
-        | "envoyé" | "enviado" | "verzonden" | "skickat" => Field::Date,
-        "subject" | "predmet" | "předmět" | "betreff" | "objet" | "asunto" | "oggetto"
-        | "onderwerp" | "ämne" | "emne" => Field::Subject,
-        "to" | "komu" | "pre" | "an" | "à" | "para" | "aan" | "till" | "til" => Field::To,
-        "cc" | "kópia" | "kopie" | "kopia" | "copie" => Field::Cc,
-        "reply-to" => Field::Other,
-        _ => return None,
-    };
-    Some((field, value))
-}
-
-/// The line a forward starts with, and nothing else: the words, and the dashes or colon around
-/// them. ("Forwarded this email? Subscribe" isn't one, nor slovensko.sk's "Preposlaná správa z
-/// elektronickej schránky", the heading of a notice.)
-fn is_marker(line: &str) -> bool {
-    let mut line = line.to_lowercase();
-    let mut found = false;
-    for words in MARKERS {
-        if let Some(at) = line.find(words) {
-            line.replace_range(at..at + words.len(), "");
-            found = true;
-        }
-    }
-    found
-        && line
-            .chars()
-            .all(|c| c.is_whitespace() || matches!(c, '-' | '_' | '=' | ':' | '*'))
-}
-
-/// What a forward's first line says, by mail program and language, longest first (each is
-/// taken out of the line as it's found).
-const MARKERS: &[&str] = &[
-    "začiatok preposlanej správy",
-    "začátek přeposílané zprávy",
-    "begin forwarded message",
-    "weitergeleitete nachricht",
-    "forwarded message",
-    "preposlaná správa",
-    "preposlana sprava",
-    "přeposlaná zpráva",
-    "preposlaný e-mail",
-];
-
-/// A rule over Outlook's header: a line of underscores, or `-----Original Message-----`.
-fn is_rule(line: &str) -> bool {
-    let lower = line.to_lowercase();
-    (line.chars().count() >= 8 && line.chars().all(|c| c == '_'))
-        || lower.starts_with("-----")
-            && [
-                "original message",
-                "pôvodná správa",
-                "povodna sprava",
-                "původní zpráva",
-            ]
-            .iter()
-            .any(|words| lower.contains(words))
-}
-
-/// Whether a subject says its message is a forward: `Fwd:`, `Fw:`, Outlook's in other languages
-/// (`PD:` in Slovak, `TR:` in French, `WG:` in German).
-fn says_forward(subject: &str) -> bool {
-    let subject = subject.trim_start().to_lowercase();
-    ["fwd", "fw", "pd", "tr", "wg"].iter().any(|prefix| {
-        subject
-            .strip_prefix(prefix)
-            .is_some_and(|rest| rest.trim_start().starts_with(':'))
-    })
 }
 
 /// A line as a header has it: a table's cells (Thunderbird's) apart by a space, no-break spaces
