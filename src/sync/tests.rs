@@ -2557,3 +2557,29 @@ fn a_push_stream_deaf_to_a_change_sent_from_here_is_started_again() {
     }
     panic!("the new stream told of no change");
 }
+
+#[test]
+fn a_sender_whose_address_hides_something_is_no_ones() {
+    let read = |name: &str, address: &str| {
+        let email = json!({
+            "id": "M1",
+            "threadId": "T1",
+            "from": [{"name": name, "email": address}],
+            "to": [{"name": name, "email": address}, {"name": "Me", "email": "me@example.com"}],
+        });
+        server_email(serde_json::from_value(email).unwrap()).unwrap()
+    };
+    let email = read("Jana\u{202e}", "jana@example.sk");
+    assert_eq!(email.from, Address::new("Jana", "jana@example.sk"));
+    assert_eq!(email.to, "Jana <jana@example.sk>, Me <me@example.com>");
+    // It looks like Jana's, and isn't: no sender to approve (`Store::insert_incoming`), nor
+    // anyone to answer.
+    for hidden in ["ja\u{200b}na@example.sk", "\u{202e}jana@example.sk"] {
+        let email = read("Jana", hidden);
+        assert_eq!(email.from, Address::new("Jana", INVALID_ADDRESS));
+        assert!(!address::is_valid(&email.from.email));
+        assert!(!email.to.contains(hidden));
+    }
+    // One we wouldn't write to, but as it's seen, stays who it's from.
+    assert_eq!(read("", "root@localhost").from.email, "root@localhost");
+}

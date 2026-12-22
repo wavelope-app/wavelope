@@ -387,6 +387,20 @@ fn addresses(list: &str) -> Value {
     )
 }
 
+/// What's kept in the place of an address that isn't one: no one's, and never one to write to.
+const INVALID_ADDRESS: &str = "invalid-address";
+
+/// Who a message is from. An address with something in it that can't be seen isn't the one it
+/// looks like: it's no one's, so its sender can't be approved, nor taken for one who is.
+fn sender_address(from: &jmap::EmailAddress) -> Address {
+    let name = address::visible(from.name.as_deref().unwrap_or_default());
+    let email = from.email.as_deref().unwrap_or_default();
+    if address::hides_something(email.trim()) {
+        return Address::new(name, INVALID_ADDRESS);
+    }
+    Address::new(name, email)
+}
+
 /// A list of addresses as JMAP has them, written as a header is.
 fn header_list(list: &Option<Vec<jmap::EmailAddress>>) -> String {
     let addresses: Vec<Address> = list
@@ -399,12 +413,10 @@ fn header_list(list: &Option<Vec<jmap::EmailAddress>>) -> String {
             }
             // One structured address must never expand into several recipients when parsed.
             if !address::is_valid(email) {
-                return Some(Address::new(email, "invalid-address"));
+                return Some(Address::new(address::visible(email), INVALID_ADDRESS));
             }
-            Some(Address::new(
-                address.name.clone().unwrap_or_default(),
-                email,
-            ))
+            let name = address.name.as_deref().unwrap_or_default();
+            Some(Address::new(address::visible(name), email))
         })
         .collect();
     address::header_list(&addresses)
@@ -473,12 +485,7 @@ fn server_email(email: jmap::Email) -> Result<ServerEmail> {
             == Some("yes"),
     };
     let from = (email.from.iter().flatten().next())
-        .map(|from| {
-            Address::new(
-                from.name.clone().unwrap_or_default(),
-                from.email.clone().unwrap_or_default(),
-            )
-        })
+        .map(sender_address)
         .unwrap_or_else(|| Address::new("", ""));
     let attachments = (email.attachments.iter())
         .filter_map(|part| {
