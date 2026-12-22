@@ -40,6 +40,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Reading and writing
 
+- [ ] A thread opened at a message further down is put at it once. A long picture in a message above, loaded after that, pushes it off the page, and the page doesn't follow. Seen off screen (`long-picture`) while fixing the countdown.
 - [ ] What's read as mail comes in reaches only new mail: the review's fixes to hidden text, quotes, previews and names don't change mail already here.
 - [ ] A file attached is copied on the main thread: one on a slow disk holds the window up.
 - [ ] A forward's date in another language (`po 29. 9. 2025 o 10:30`) shows as written: read the Slovak and Czech forms.
@@ -75,6 +76,11 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-22 — The countdown waits for pictures still loading
+
+- [x] A message with a long picture was counted down as read with its end off the page. A picture whose HTML doesn't say its size takes no room until it's loaded, so the end was on the page for a moment, and a countdown goes on once started. It now waits while a picture in the message, in what it forwards or in a message above it is still to come (`Texts::grow`). One that fails holds nothing up, and one from the web has 20 seconds at most.
+- [x] Checks: 610 Rust tests; 2,329 off screen, `long-picture` new and failing without the fix; VM core, `news`, `new-sender` and `window` 326, 0 failed (`target/e2e-vm/20261222-184943/`).
 
 ### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`)
 
