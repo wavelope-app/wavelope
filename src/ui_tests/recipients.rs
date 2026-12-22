@@ -3,7 +3,7 @@
 //! on a row of its own, all alike (their picture, name and the address), in the order the
 //! contact has them; ↓ and ↑ through them, Return, Tab (going on to the next field) or a click
 //! picking one, Escape closing them, ⌘Z taking a pick back; an address typed whole picked as it
-//! is.
+//! is, one that's none of theirs too.
 
 use std::time::Duration;
 
@@ -146,5 +146,34 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Return picks the first",
         "picked suggestion jana@praca.example",
     )?;
-    Ok(())
+
+    ui.step(
+        "An address typed whole that's only a part of hers goes in as it is, not as hers: with a comma, Tab or Return; ↓ still goes to hers",
+    );
+    let part = "novakova@zoznam.sk";
+    let suggested = format!("suggested for \"{part}\": jana.novakova@zoznam.sk");
+    for (keys, how) in [(",", "a comma"), ("tab", "Tab"), ("enter", "Return")] {
+        ui.log_mark();
+        ui.type_text(part);
+        let hers = ui.log_since(&suggested);
+        ui.check("hers suggested", hers)?;
+        ui.wait(ms(100));
+        ui.shot("typed-whole");
+        ui.log_mark();
+        ui.key(keys);
+        let added = ui.log_since(&format!("added {part} to to"));
+        let picked = ui.log_since("picked suggestion");
+        ui.check(&format!("{how} takes what's typed"), added && !picked)?;
+        if keys != "," {
+            ui.key("shift-tab");
+        }
+        ui.key("backspace backspace");
+    }
+    ui.type_text(part);
+    ui.key("down");
+    ui.key_logs(
+        "enter",
+        "↓, then Return picks hers",
+        "picked suggestion jana.novakova@zoznam.sk",
+    )
 }

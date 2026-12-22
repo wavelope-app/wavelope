@@ -28,8 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
-use chrono::Utc;
+use anyhow::Result;
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardEntry, Context, DragMoveEvent, ExternalPaths, Focusable,
     Global, KeyBinding, MouseButton, PathPromptOptions, SharedString, Window, actions, canvas, div,
@@ -50,6 +49,7 @@ use crate::mail;
 use crate::memo;
 use crate::rich::{self, Rich};
 use crate::store::{Attachment, Email, EmailId, Store};
+use crate::text_field::Paste;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
 use crate::uploads;
@@ -58,7 +58,6 @@ actions!(
     compose_files,
     [
         AttachFiles,
-        PasteFiles,
         FileUp,
         FileDown,
         RemoveFile,
@@ -67,14 +66,10 @@ actions!(
     ]
 );
 
-/// Bound after the text field's: ⌘V in a field is as deep as its own, and the later wins.
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         // Apple Mail's Attach Files.
         KeyBinding::new("cmd-shift-a", AttachFiles, Some("Compose")),
-        // Files copied in Finder, or an image with no file: attached. Anything else is the
-        // field's to paste.
-        KeyBinding::new("cmd-v", PasteFiles, Some("Compose > TextField")),
     ]);
     let context = Some("ComposeFiles");
     cx.bind_keys([
@@ -203,7 +198,7 @@ fn sent<'a>(files: &'a [Attachment], inline: &HashMap<String, String>) -> Vec<&'
         .collect()
 }
 
-/// How a file of `extension`'s image, pasted, is named.
+/// What an image pasted, in `format`, is named as a file.
 fn pasted_name(format: gpui::ImageFormat) -> String {
     use gpui::ImageFormat::*;
     let extension = match format {
@@ -264,55 +259,45 @@ impl ComposeView {
         }
     }
 
-    /// A forward's files, kept as its draft's rows now that it's saved as `id`.
-    pub(super) fn carry_files(&mut self, id: EmailId, cx: &mut App) {
-        if !self.carrying {
-            return;
+    /// Saved as a new draft, `files` are its own rows for the files there were: a forward's, or
+    /// those of the draft it was before, gone from here (`Store::save_draft_with_files`).
+    pub(super) fn files_carried(&mut self, files: Vec<Attachment>) {
+        if self.carrying {
+            debug_log(format_args!(
+                "compose: carried {} forwarded attachments",
+                files.len()
+            ));
         }
         self.carrying = false;
-        let store = cx.global::<Store>();
-        match store.carry_attachments(id, &self.files) {
-            Ok(rows) => {
-                debug_log(format_args!(
-                    "compose: carried {} forwarded attachments",
-                    rows.len()
-                ));
-                self.files = rows;
-            }
-            Err(error) => {
-                log::error!("couldn't carry the forward's attachments: {error:#}");
-                self.files_notice =
-                    Some(format!("Couldn't keep the forwarded files: {error:#}").into());
-                self.files.clear();
-            }
+        // In the same order, without those that are nowhere any more.
+        let mut kept = files.iter().peekable();
+        let lost: Vec<&str> = (self.files.iter())
+            .filter(|file| kept.next_if(|kept| kept.name == file.name).is_none())
+            .map(|file| file.name.as_str())
+            .collect();
+        if !lost.is_empty() {
+            log::warn!("the new draft is without {} files", lost.len());
+            self.files_notice =
+                Some(format!("No longer here, to attach again: {}", lost.join(", ")).into());
         }
+        self.files = files;
     }
 
     /// The draft, saved now if it wasn't (for a file to be attached to): its id.
     fn ensure_saved(&mut self, cx: &mut Context<Self>) -> Result<EmailId> {
-        if let Some(id) = self.draft_id {
-            return Ok(id);
+        match self.draft_id.filter(|_| self.still_draft(cx)) {
+            Some(id) => Ok(id),
+            None => {
+                self.touched = true;
+                let draft = self.draft(cx);
+                self.keep(draft, cx)
+            }
         }
-        self.touched = true;
-        let draft = self.draft(cx);
-        let id = (cx.global::<Store>())
-            .save_draft(None, &draft, Utc::now())
-            .context("Couldn't save the draft")?;
-        log::debug!("saved draft {id}");
-        self.draft_id = Some(id);
-        self.saved = Some(draft);
-        self.carry_files(id, cx);
-        Ok(id)
     }
 
     /// ⇧⌘A, the band's paperclip, "Attach files…": macOS's panel, several files at once, no
     /// folders. Off screen, the files the tests gave (`PanelFiles`).
-    pub(super) fn attach_files(
-        &mut self,
-        _: &AttachFiles,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn attach_files(&mut self, _: &AttachFiles, _: &mut Window, cx: &mut Context<Self>) {
         self.close_band_menu(cx);
         if crate::off_screen() {
             let paths =
@@ -321,7 +306,7 @@ impl ComposeView {
                 "compose: the panel gave {} files",
                 paths.len()
             ));
-            return self.attach_paths(paths, window, cx);
+            return self.attach_paths(paths, cx);
         }
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -329,25 +314,24 @@ impl ComposeView {
             multiple: true,
             prompt: Some("Attach".into()),
         });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = chosen.await {
-                this.update_in(cx, |this, window, cx| this.attach_paths(paths, window, cx))
+                this.update(cx, |this, cx| this.attach_paths(paths, cx))
                     .ok();
             }
         })
         .detach();
     }
 
-    /// ⌘V in a field: files copied in Finder are attached, and an image with no file (a
-    /// screenshot) as `Image.png`; anything else is the field's to paste.
-    pub(super) fn paste_files(
-        &mut self,
-        _: &PasteFiles,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(item) = cx.read_from_clipboard() else {
-            return cx.propagate();
+    /// ⌘V, Edit → Paste or a field's own menu, before the field gets it: files copied in Finder
+    /// are attached, and an image with no file (a screenshot) as `Image.png`; anything else goes
+    /// on to the field to paste. So does all of it in a link's popup, which takes a URL alone.
+    pub(super) fn paste_files(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let writing = self.focused_field(window, cx).is_some()
+            || self.text_in_use(window, cx).is_some()
+            || self.files_focus.is_focused(window);
+        let Some(item) = cx.read_from_clipboard().filter(|_| writing) else {
+            return;
         };
         let mut paths = Vec::new();
         let mut image = None;
@@ -363,18 +347,16 @@ impl ComposeView {
         }
         if !paths.is_empty() {
             debug_log(format_args!("compose: pasted {} files", paths.len()));
-            return self.attach_paths(paths, window, cx);
-        }
-        match image.filter(|_| !text) {
-            Some(image) => {
-                debug_log(format_args!("compose: pasted an image"));
-                let name = pasted_name(image.format);
-                self.attach(&name, cx, |store, id| {
-                    store.attach_data(id, &name, image.format.mime_type(), &image.bytes)
-                });
-                cx.notify();
-            }
-            None => cx.propagate(),
+            cx.stop_propagation();
+            self.attach_paths(paths, cx);
+        } else if let Some(image) = image.filter(|_| !text) {
+            debug_log(format_args!("compose: pasted an image"));
+            cx.stop_propagation();
+            let name = pasted_name(image.format);
+            self.attach(&name, cx, |store, id| {
+                store.attach_data(id, &name, image.format.mime_type(), &image.bytes)
+            });
+            cx.notify();
         }
     }
 
@@ -382,7 +364,7 @@ impl ComposeView {
     pub(super) fn drop_files(
         &mut self,
         paths: &ExternalPaths,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.dropping = None;
@@ -390,10 +372,10 @@ impl ComposeView {
             "compose: dropped {} files",
             paths.paths().len()
         ));
-        self.attach_paths(paths.paths().to_vec(), window, cx);
+        self.attach_paths(paths.paths().to_vec(), cx);
     }
 
-    /// Files dragged over the sheet (`over`: still over it): the box shows where they'll go.
+    /// Files dragged over the sheet: the box shows where they'll go, till they're off it.
     pub(super) fn drag_files(
         &mut self,
         event: &DragMoveEvent<ExternalPaths>,
@@ -409,20 +391,15 @@ impl ComposeView {
 
     /// Attaches the files at `paths`, each as it is now. A folder is refused, and once the
     /// server's limits are known a file over them; what's refused is said under the rows.
-    pub(super) fn attach_paths(
-        &mut self,
-        paths: Vec<PathBuf>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.files_notice = None;
+        let limits = Limits::read(cx);
         for path in paths {
             let name = (path.file_name()).map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into(),
             );
             let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
-            let limits = Limits::read(cx);
             let inline = self.text_inline_images(cx);
             let before: u64 = sent(&self.files, &inline)
                 .iter()
@@ -644,11 +621,15 @@ impl ComposeView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let inline = self.text_inline_images(cx);
-        let listed: Vec<Attachment> = listed(&self.files, &inline).into_iter().cloned().collect();
         if self.dropping.is_some() && !cx.has_active_drag() {
             self.dropping = None;
         }
+        // Drawn with every keystroke: nothing's read while there's nothing to show.
+        if self.files.is_empty() && self.dropping.is_none() && self.files_notice.is_none() {
+            return None;
+        }
+        let inline = self.text_inline_images(cx);
+        let listed: Vec<Attachment> = listed(&self.files, &inline).into_iter().cloned().collect();
         let dropping = self.dropping;
         let (over, why) = over_limits(&sent(&self.files, &inline), Limits::read(cx));
         let notice = self.files_notice.clone().or(why.map(SharedString::from));

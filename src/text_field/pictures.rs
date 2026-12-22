@@ -4,11 +4,15 @@
 //! as fit (`flow`). One among text is drawn in it, no taller than a line, in room the text makes
 //! for it (`room`), where its character and alt text are.
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
-use gpui::{Bounds, Pixels, RenderImage, Size, point, px, size};
+use gpui::{Bounds, Context, Pixels, Point, RenderImage, Size, point, px, size};
 
-use crate::images::LoadedImage;
+use super::TextField;
+use super::element::images_to_paint;
+use crate::images::{self, ImageRequest, LoadedImage};
 use crate::rich::{self, Picture, TINY_IMAGE};
 
 /// Where loading an image has got to.
@@ -163,11 +167,11 @@ pub(super) const ROOM_LETTER: &str = "M";
 
 /// The text an image among text is shaped as, `bytes` long (its character and alt text, so every
 /// offset stays where it is): about `width` wide, `em` an em space's width and `letter` an `M`'s
-/// (`ROOM_LETTER`), or a little wider. `M`s, which a row doesn't break between (a word, never drawn: its run is
-/// transparent), then what takes no room (a combining grapheme joiner, word joiners), and an em
-/// space (or an en space, for a narrow one) last, after which a row may break, as after an image.
-/// Decoration (its character alone, three bytes) wider than two ems is three `M`s. With few bytes,
-/// it's as wide as they make it.
+/// (`ROOM_LETTER`), or a little wider. `M`s, which a row doesn't break between (a word, never
+/// drawn: its run is transparent), then what takes no room (a combining grapheme joiner, word
+/// joiners), and an em space (or an en space, for a narrow one) last, after which a row may break,
+/// as after an image. Decoration (its character alone, three bytes) wider than two ems is three
+/// `M`s. With few bytes, it's as wide as they make it.
 pub(super) fn room(bytes: usize, width: Pixels, em: Pixels, letter: Pixels) -> String {
     const WORD_JOINER: char = '\u{2060}';
     const GRAPHEME_JOINER: char = '\u{034F}';
@@ -217,6 +221,110 @@ pub(super) fn nothing(bytes: usize) -> String {
     }
     out.extend(std::iter::repeat_n('\u{2060}', bytes / 3));
     out
+}
+
+impl TextField {
+    /// The images of its rich text to draw, by their source: what to load for each. The rest are
+    /// chips. Each stays loaded while a field shows it (`images::hold`).
+    pub fn set_pictures(
+        &mut self,
+        pictures: HashMap<String, ImageRequest>,
+        cx: &mut Context<Self>,
+    ) {
+        if pictures == self.pictures {
+            return;
+        }
+        images::hold(pictures.values(), cx);
+        let old = std::mem::replace(&mut self.pictures, pictures);
+        images::release(old.values(), cx);
+        let kept = &self.pictures;
+        self.picture_states
+            .retain(|source, _| kept.contains_key(source));
+        self.drawn.retain(|source| kept.contains_key(source));
+        self.skipped.retain(|source| kept.contains_key(source));
+        self.failed.retain(|source| kept.contains_key(source));
+        cx.notify();
+    }
+
+    /// Up to how big, in pixels, its square images aren't drawn once they're loaded
+    /// (`pictures::is_small_square`; `images::small_squares`): those whose HTML says their size
+    /// aren't in its text at all (`Rich::without_small_squares`).
+    pub fn set_small_squares(&mut self, limit: u32, cx: &mut Context<Self>) {
+        if self.small_squares != limit {
+            self.small_squares = limit;
+            cx.notify();
+        }
+    }
+
+    /// Draws one more image of its rich text, `source`, from `request` (one that came after the
+    /// rest: an inline image downloaded from the server).
+    pub fn add_picture(&mut self, source: String, request: ImageRequest, cx: &mut Context<Self>) {
+        let mut pictures = self.pictures.clone();
+        pictures.insert(source, request);
+        self.set_pictures(pictures, cx);
+    }
+
+    /// How each of its images shows, in order: drawn, hidden, or a chip.
+    pub(super) fn shown_images(&self) -> Vec<(Range<usize>, &rich::Picture, Shown)> {
+        let image = rich::IMAGE.len_utf8();
+        (self.spans.iter())
+            .filter_map(|span| match &span.style {
+                rich::Style::Image(picture) => Some((span.range.clone(), picture)),
+                _ => None,
+            })
+            .map(|(range, picture)| {
+                let decoration = range.len() == image;
+                let state = (self.pictures.contains_key(&picture.source))
+                    .then(|| self.picture_states.get(&picture.source))
+                    .map(|state| state.unwrap_or(&PictureState::Loading));
+                let shown = shown(picture, decoration, state, self.small_squares);
+                (range, picture, shown)
+            })
+            .collect()
+    }
+
+    /// The source of the image drawn at `offset` in read-only text (loaded, not a chip): what a
+    /// double-click there opens.
+    pub(super) fn drawn_picture_at(&self, offset: usize) -> Option<String> {
+        if !self.read_only || self.pictures.is_empty() {
+            return None;
+        }
+        let at = |range: &Range<usize>| range.start <= offset && offset < range.end;
+        (self.shown_images().into_iter())
+            .find(|(range, _, shown)| {
+                at(range) && matches!(shown, Shown::Drawn { image: Some(_), .. })
+            })
+            .map(|(_, picture, _)| picture.source.clone())
+    }
+
+    /// How big image `source` is, loaded, if it's square (`rich::is_square`) and no bigger than
+    /// `rich::MOST_SMALL_SQUARE`: its longer side as it shows (`pictures::size_of`), in pixels,
+    /// rounded up.
+    pub(super) fn square_size(&self, source: &str) -> Option<u32> {
+        let Some(PictureState::Loaded(loaded)) = self.picture_states.get(source) else {
+            return None;
+        };
+        let picture = (self.spans.iter()).find_map(|span| match &span.style {
+            rich::Style::Image(picture) if picture.source == source => Some(picture),
+            _ => None,
+        })?;
+        let shown = size_of(picture, Some(loaded.natural))?;
+        let (width, height) = (shown.width.as_f32(), shown.height.as_f32());
+        let side = width.max(height).ceil() as u32;
+        (rich::is_square(width, height) && side <= rich::MOST_SMALL_SQUARE).then_some(side)
+    }
+
+    /// The source of the image drawn under `position` (in the window), loaded: as it was drawn
+    /// last.
+    pub(super) fn drawn_image_at(&self, position: Point<Pixels>) -> Option<String> {
+        let layout = self.layout.as_ref()?;
+        let at = position - layout.text_origin;
+        images_to_paint(layout)
+            .into_iter()
+            .find(|(image, bounds)| image.image.is_some() && bounds.contains(&at))
+            .map(|(image, _)| image.source.clone())
+            .filter(|source| self.pictures.contains_key(source))
+    }
 }
 
 #[cfg(test)]

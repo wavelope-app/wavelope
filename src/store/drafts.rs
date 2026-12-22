@@ -5,15 +5,15 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
 use super::{
-    Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadId, ThreadState, preview,
-    settings::with_signature, timestamp,
+    Attachment, Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadId, ThreadState,
+    preview, settings::with_signature, timestamp,
 };
 use crate::{address, rich::Rich};
 
 impl Store {
-    /// Saves a draft, new (`id` is `None`) or again. Returns its id.
-    /// Saving one that's no longer a draft (moved to the Trash from another window meanwhile)
-    /// fails, rather than lose what's written.
+    /// Saves a draft, new (`id` is `None`) or again. Returns its id: another than `id` if that's
+    /// no longer a draft in Drafts (deleted on the server, sent or moved to the Trash from another
+    /// window meanwhile). That one's left alone, and what's written is kept as a new draft.
     pub fn save_draft(
         &self,
         id: Option<EmailId>,
@@ -27,6 +27,25 @@ impl Store {
         })
     }
 
+    /// `save_draft`, with the message's `files`. A new draft has none of its own yet: they're
+    /// carried onto it as it's saved (`carry_attachments`), and its rows for them returned. All of
+    /// it is saved, or nothing. Saved again, the draft has its files already: `None`.
+    pub fn save_draft_with_files(
+        &self,
+        id: Option<EmailId>,
+        draft: &Draft,
+        files: &[Attachment],
+        at: DateTime<Utc>,
+    ) -> Result<(EmailId, Option<Vec<Attachment>>)> {
+        self.in_transaction(|store| {
+            let saved = store.save_draft(id, draft, at)?;
+            if id == Some(saved) {
+                return Ok((saved, None));
+            }
+            Ok((saved, Some(store.carry_attachments(saved, files)?)))
+        })
+    }
+
     fn write_draft(
         &self,
         id: Option<EmailId>,
@@ -34,74 +53,69 @@ impl Store {
         at: DateTime<Utc>,
     ) -> Result<EmailId> {
         let me = self.identity()?;
-        match id {
-            Some(id) => {
-                let updated = self.connection.execute(
-                    "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
-                         body = ?5, language = ?6, received_at = ?7, from_name = ?8,
-                         from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12,
-                         html = NULL, remote_images = 0
-                     WHERE id = ?1 AND role = 'draft'
-                       AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
-                    params![
-                        id,
-                        draft.to,
-                        draft.cc,
-                        draft.subject,
-                        draft.body,
-                        draft.language,
-                        timestamp(at),
-                        me.name,
-                        me.email,
-                        preview(&draft.body),
-                        draft.rich,
-                        draft.bcc,
-                    ],
-                )?;
-                if updated == 0 {
-                    bail!("it isn't in Drafts any more");
-                }
-                Ok(id)
-            }
-            None => {
-                // What it answers may be gone meanwhile (deleted for good): then it answers none.
-                let in_reply_to = match draft.in_reply_to {
-                    Some(original) if self.thread_of(original)?.is_some() => Some(original),
-                    _ => None,
-                };
-                // A purge can clear the foreign key before this draft is sent.
-                let references = match in_reply_to {
-                    Some(original) => self.references_after(original)?,
-                    None => String::new(),
-                };
-                // A thread of its own until it's sent (`send_draft`).
-                let thread = self.new_thread(None)?;
-                self.connection.execute(
-                    "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
-                                         to_addresses, cc_addresses, subject, body, language,
-                                         received_at, in_reply_to, preview, rich, bcc_addresses,
-                                         references_header)
-                     VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                    params![
-                        thread,
-                        me.name,
-                        me.email,
-                        draft.to,
-                        draft.cc,
-                        draft.subject,
-                        draft.body,
-                        draft.language,
-                        timestamp(at),
-                        in_reply_to,
-                        preview(&draft.body),
-                        draft.rich,
-                        draft.bcc,
-                        references,
-                    ],
-                )?;
-                Ok(EmailId(self.connection.last_insert_rowid()))
+        if let Some(id) = id {
+            let updated = self.connection.execute(
+                "UPDATE emails SET to_addresses = ?2, cc_addresses = ?3, subject = ?4,
+                     body = ?5, language = ?6, received_at = ?7, from_name = ?8,
+                     from_address = ?9, preview = ?10, rich = ?11, bcc_addresses = ?12,
+                     html = NULL, remote_images = 0
+                 WHERE id = ?1 AND role = 'draft'
+                   AND (SELECT mailbox FROM threads WHERE id = thread_id) IS NOT 'trash'",
+                params![
+                    id,
+                    draft.to,
+                    draft.cc,
+                    draft.subject,
+                    draft.body,
+                    draft.language,
+                    timestamp(at),
+                    me.name,
+                    me.email,
+                    preview(&draft.body),
+                    draft.rich,
+                    draft.bcc,
+                ],
+            )?;
+            if updated > 0 {
+                return Ok(id);
             }
         }
+        // What it answers may be gone meanwhile (deleted for good): then it answers none.
+        let in_reply_to = match draft.in_reply_to {
+            Some(original) if self.thread_of(original)?.is_some() => Some(original),
+            _ => None,
+        };
+        // A purge can clear the foreign key before this draft is sent.
+        let references = match in_reply_to {
+            Some(original) => self.references_after(original)?,
+            None => String::new(),
+        };
+        // A thread of its own until it's sent (`send_draft`).
+        let thread = self.new_thread(None)?;
+        self.connection.execute(
+            "INSERT INTO emails (thread_id, role, seen, from_name, from_address,
+                                 to_addresses, cc_addresses, subject, body, language,
+                                 received_at, in_reply_to, preview, rich, bcc_addresses,
+                                 references_header)
+             VALUES (?1, 'draft', 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                thread,
+                me.name,
+                me.email,
+                draft.to,
+                draft.cc,
+                draft.subject,
+                draft.body,
+                draft.language,
+                timestamp(at),
+                in_reply_to,
+                preview(&draft.body),
+                draft.rich,
+                draft.bcc,
+                references,
+            ],
+        )?;
+        Ok(EmailId(self.connection.last_insert_rowid()))
     }
 
     /// Deletes a draft for good (discarded, deleted, or emptied before it was closed), its thread

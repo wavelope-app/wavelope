@@ -1225,6 +1225,144 @@ fn a_drafts_files_are_copied_here_removed_kept_through_a_discard_and_sent() {
 }
 
 #[test]
+fn a_draft_no_longer_there_is_kept_as_a_new_one_with_its_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("mail.sqlite")).unwrap();
+    let written = |body: &str| Draft {
+        to: "Jana <jana@example.com>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plán".into(),
+        body: body.into(),
+        rich: None,
+        language: Language::Slovak,
+        in_reply_to: None,
+    };
+    let names = |id: EmailId| -> Vec<String> {
+        let files = store.attachments(id).unwrap();
+        files.into_iter().map(|file| file.name).collect()
+    };
+    let save = |id: Option<EmailId>, body: &str, files: &[Attachment]| {
+        store
+            .save_draft_with_files(id, &written(body), files, at(1))
+            .unwrap()
+    };
+
+    // Sent from another window: it stays as it was sent, and what's written since is a new draft,
+    // its files too, the one still to upload copied again.
+    let (sent, none) = save(None, "Posielam.", &[]);
+    assert_eq!(none, Some(Vec::new()));
+    let mut plan = store
+        .attach_data(sent, "plan.pdf", "application/pdf", b"%PDF plan")
+        .unwrap();
+    let uploaded = store
+        .attach_data(sent, "photo.png", "image/png", b"png")
+        .unwrap();
+    let path = uploaded.path.clone().unwrap();
+    assert!(store.set_uploaded(uploaded.id, &path, "B1").unwrap());
+    // Saved again while it's there, the files are its own already.
+    assert_eq!(save(Some(sent), "Posielam plán.", &[]), (sent, None));
+    let files = store.attachments(sent).unwrap();
+    store.send_draft(sent, "", at(2)).unwrap();
+    let (new, carried) = save(Some(sent), "Posielam ho znova.", &files);
+    assert_ne!(new, sent);
+    assert_eq!(store.email(sent).unwrap().unwrap().role, Role::Sent);
+    assert_eq!(store.email(sent).unwrap().unwrap().body, "Posielam plán.");
+    assert_eq!(
+        store.email(new).unwrap().unwrap().body,
+        "Posielam ho znova."
+    );
+    assert_eq!(names(new), ["plan.pdf", "photo.png"]);
+    assert_eq!(names(sent), ["plan.pdf", "photo.png"]);
+    let carried = carried.unwrap();
+    let copy = carried[0].path.clone().unwrap();
+    assert_ne!(Some(&copy), plan.path.as_ref());
+    assert_eq!(std::fs::read(copy).unwrap(), b"%PDF plan");
+    assert_eq!(carried[1].blob_id.as_deref(), Some("B1"));
+
+    // In the Trash: the same.
+    let thread = store.email(new).unwrap().unwrap().thread_id;
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Trash))
+        .unwrap();
+    let again = store.save_draft(Some(new), &written("Ešte raz."), at(3));
+    assert_ne!(again.unwrap(), new);
+    assert!(!store.in_drafts(new).unwrap());
+
+    // Deleted on the server, its files' copies with it: a file that's nowhere is left out.
+    let (id, _) = save(None, "Posielam.", &[]);
+    let jmap_id: JmapEmailId = "M9".parse().unwrap();
+    store
+        .connection
+        .execute_batch("UPDATE emails SET jmap_id = 'M9' WHERE id = (SELECT max(id) FROM emails)")
+        .unwrap();
+    store
+        .connection
+        .execute("DELETE FROM pending_changes", [])
+        .unwrap();
+    assert!(store.server_destroyed(&jmap_id).unwrap());
+    plan.path = Some(dir.path().join("gone.pdf"));
+    let (new, carried) = save(Some(id), "Posielam ho.", &[plan, files[1].clone()]);
+    assert!(store.in_drafts(new).unwrap());
+    assert_eq!(carried.unwrap().len(), 1);
+    assert_eq!(names(new), ["photo.png"]);
+}
+
+#[test]
+fn a_draft_is_saved_with_its_files_or_not_at_all() {
+    let store = Store::open_in_memory().unwrap();
+    let draft = Draft {
+        to: String::new(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Fwd: Faktúra".into(),
+        body: String::new(),
+        rich: None,
+        language: Language::Slovak,
+        in_reply_to: None,
+    };
+    let file = Attachment {
+        id: 0,
+        email_id: EmailId(0),
+        name: "faktura.pdf".into(),
+        mime_type: "application/pdf".into(),
+        size: 84_000,
+        blob_id: Some("B9".into()),
+        path: None,
+        content_id: None,
+    };
+    store
+        .connection
+        .execute_batch(
+            "CREATE TRIGGER reject BEFORE INSERT ON attachments
+             BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+        )
+        .unwrap();
+    let files = [file];
+    assert!(
+        store
+            .save_draft_with_files(None, &draft, &files, at(1))
+            .is_err()
+    );
+    let count = |store: &Store| -> i64 {
+        let count = "SELECT count(*) FROM emails WHERE role = 'draft'";
+        store
+            .connection
+            .query_row(count, [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(&store), 0);
+    store
+        .connection
+        .execute_batch("DROP TRIGGER reject")
+        .unwrap();
+    store
+        .save_draft_with_files(None, &draft, &files, at(1))
+        .unwrap();
+    assert_eq!(count(&store), 1);
+}
+
+#[test]
 fn a_files_type_goes_by_its_name() {
     assert_eq!(super::attaching::mime_type_of("IMG_1234.JPG"), "image/jpeg");
     assert_eq!(
@@ -1261,13 +1399,16 @@ fn drafts_are_saved_then_sent_with_the_signature_and_language_remembered() {
         thread_of(&store, id),
         thread_of(&store, store.save_draft(None, &draft, at(1)).unwrap())
     );
-    // Moved to the Trash from another window, it isn't saved over (nor lost quietly).
+    // Moved to the Trash from another window, it isn't saved over: what's written is a new draft.
     let trashed = store.save_draft(None, &draft, at(2)).unwrap();
     let thread = thread_of(&store, trashed);
     assert_eq!(store.thread_state(thread).unwrap().unwrap().mailbox, None);
     move_thread(&store, trashed, Mailbox::Trash);
     assert!(!store.in_drafts(trashed).unwrap());
-    assert!(store.save_draft(Some(trashed), &draft, at(3)).is_err());
+    let kept = store.save_draft(Some(trashed), &draft, at(3)).unwrap();
+    assert_ne!(kept, trashed);
+    assert!(store.in_drafts(kept).unwrap());
+    store.delete_draft(kept).unwrap();
     store.delete_draft(trashed).unwrap();
     assert!(
         store.email(trashed).unwrap().is_some(),

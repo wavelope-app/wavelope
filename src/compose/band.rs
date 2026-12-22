@@ -151,10 +151,7 @@ impl ComposeView {
         // The formatting's live with the cursor in the text (or in a reply's quote, shown).
         let in_use = self.text_in_use(window, cx);
         let writing = in_use.is_some();
-        let formats = in_use
-            .unwrap_or_else(|| self.body.clone())
-            .read(cx)
-            .formats();
+        let formats = in_use.map_or_else(Formats::default, |field| field.read(cx).formats());
         let send = ui::key_button("send", "Send", "⌘↩", ButtonKind::Primary, theme)
             .ml(px(12.))
             .relative()
@@ -405,7 +402,6 @@ impl ComposeView {
         self.menu_above(theme::menu_panel(cx).min_w(px(210.)).children(rows), cx)
     }
 
-    /// Discard: a bin in the icons' gray, its key in its tooltip.
     /// The paperclip: macOS's panel, to attach files (`files.rs`), with the cursor anywhere.
     fn render_attach(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         format_button("attach", false, theme)
@@ -418,6 +414,7 @@ impl ComposeView {
             .into_any_element()
     }
 
+    /// Discard: a bin in the icons' gray, its key in its tooltip.
     fn render_bin(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let text = theme.text;
         ui::round_button("band discard", false, false, theme)

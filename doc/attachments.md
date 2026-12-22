@@ -17,7 +17,7 @@ Built in December 2026. [README.md](../README.md) says how attachments behave; t
 
 - **What's listed** goes by the message alone, never by whether its images load: its files, inline images its text doesn't show, a photo whose alt text is its file name (as HEY writes it; a newsletter's images rarely name their files) and images that couldn't be downloaded or decoded.
 - **Replies** carry no attachments. A `cid:` image in the quote becomes its name in angle brackets, as HEY writes them. Web and `data:` images stay.
-- **Forwards** always carry their files, a remove away, without asking. They refer to the original's blobs and upload nothing. Decoration stays behind, and an image taken out of the text isn't sent.
+- **Forwards** always carry their files, a remove away, without asking. They refer to the original's blobs and upload nothing (a file still to upload is copied). They're saved with the draft in one transaction. Decoration stays behind, and an image taken out of the text isn't sent.
 
 ### Writing
 

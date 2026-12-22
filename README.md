@@ -125,9 +125,9 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - **Links:** `⌘K` opens a field for the URL, filled from the link or the clipboard. `https://` or `mailto:` is added where it's missing. What isn't a URL is refused, and an empty field removes the link. A click on a link opens the same field.
 - **A signature** goes under a `-- ` line, above the quote. One that starts with a dash (`—Me`) goes as written.
 - A reply's quote starts hidden and can be edited (`⌃Q`). Inline images in it become their file names, and a reply carries no attachments.
-- **Files** are attached with `⇧⌘A`, the paperclip, a drop or a paste. A pasted image with no file becomes `Image.png`. Folders are refused. Each file is copied beside the database at once, so the draft is whole offline. Removing one can't be undone.
+- **Files** are attached with `⇧⌘A`, the paperclip, a drop or a paste (`⌘V`, Edit → Paste or the text's menu, in any field). A pasted image with no file becomes `Image.png`, and a file's path is never pasted. Folders are refused. Each file is copied beside the database at once, so the draft is whole offline. Removing one can't be undone.
 - Files over the server's limits are refused once those are known, and Send is refused until they're removed.
-- A forward carries the message's files and the inline images its text shows, without downloading them.
+- A forward carries the message's files and the inline images its text shows, without downloading them. They're saved with its draft or not at all.
 - A message not sent yet says "Waiting to be sent", or "Not sent" with why and when it's tried again.
 
 ### Languages and spelling
@@ -411,8 +411,10 @@ Paths are under `src/`. Each file's own header says more.
 | `compose/band.rs` | the band under it: language, formatting, Discard, Send |
 | `compose/files.rs` | the files it carries |
 | `pills.rs` | a recipient's pill |
-| `text_field.rs` | the text field: editing, selection, rich text, menus on links and images |
-| `text_field/pictures.rs` | images laid out in text |
+| `text_field.rs` | the text field, and its parts in `text_field/`: |
+| `text_field/{editing,input,movement,keys}.rs` | changes and undo, macOS's text input, the cursor and the selection, key bindings |
+| `text_field/{formatting,links,words,menu}.rs` | styles and lists, the link popup, spelling and diacritics, the right-click menus |
+| `text_field/{layout,element,pictures}.rs` | lines shaped and wrapped, drawing them, images in text |
 | `rich.rs` | rich text, and our subset of HTML and plain text written from it |
 | `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
 | `rich/edit.rs` | rich text kept in step with edits |

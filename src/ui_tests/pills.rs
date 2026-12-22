@@ -5,7 +5,8 @@
 //! wraps (in Bcc, shown by a click on its word). A reply to the lookalike's invoice, whose
 //! Reply-To is at Gmail, has its address in To, a pill as any other (the memo says where it asked
 //! for replies). A reply goes to everyone: the moodboard's has Sarah in Cc, its row showing, and
-//! her × narrows it. A double-click to edit one is the VM's (macOS counts the clicks).
+//! her × narrows it. A double-click takes one out to edit, what was being typed going in as a pill
+//! (macOS counting the clicks is the VM's).
 
 use std::time::Duration;
 
@@ -139,6 +140,27 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("Marek's pill goes", removed)?;
     let to = draft_to(ui);
     ui.equals("the draft has the one left", to.as_str(), "jozef@firma")?;
+
+    ui.step("A double-click takes one out to fix; what was being typed isn't lost to it");
+    ui.type_text("peter@horvath.sk");
+    ui.wait(ms(100));
+    let pill = ui.at("pill jozef@firma in to").expect("Jozef's pill");
+    ui.log_mark();
+    ui.double_click(pill);
+    let added = ui.log_since("added peter@horvath.sk to to");
+    ui.check("what was typed goes in as a pill", added)?;
+    let editing = ui.log_since("editing jozef@firma in to");
+    ui.check("and Jozef's comes out", editing)?;
+    ui.wait(ms(300));
+    ui.shot("editing");
+    ui.type_text(".sk");
+    ui.key_logs("tab", "Tab puts it back", "added jozef@firma.sk to to")?;
+    let to = draft_to(ui);
+    ui.equals(
+        "both kept, each in its place",
+        to.as_str(),
+        "jozef@firma.sk, peter@horvath.sk",
+    )?;
 
     ui.step("A long list wraps onto the lines it needs, in Bcc, shown by a click on its word");
     let word = ui.at("bcc button").expect("Bcc's word at the end of To");
