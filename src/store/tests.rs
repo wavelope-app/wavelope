@@ -2688,6 +2688,55 @@ fn emptying_spam_leaves_mine_in_sent_its_thread_in_no_drawer() {
 }
 
 #[test]
+fn a_spammer_stays_one_once_their_spam_is_deleted_for_good() {
+    let store = Store::open_in_memory().unwrap();
+    let prize = "prize@lottery.example";
+    let won = store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Junk,
+            ..incoming(prize, "You have won", "Claim it", 0)
+        })
+        .unwrap();
+    let contact = store.sender(prize).unwrap().unwrap().contact_id;
+    // Still a spammer, in Spammers with a record on the server (no tombstone), with none of
+    // their mail left.
+    let still_a_spammer = |store: &Store| {
+        let status = store.contact(contact).unwrap().unwrap().status();
+        assert_eq!(status, ContactStatus::Spammer);
+        assert_eq!(store.contacts_in(ContactStatus::Spammer).unwrap(), 1);
+        assert!(store.spammers().unwrap().contains(&contact));
+        let kind: String = store
+            .connection
+            .query_row(
+                "SELECT kind FROM records WHERE contact_id = ?1",
+                [contact],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kind, "contact");
+    };
+    still_a_spammer(&store);
+    // Spam emptied: their mail goes for good, they stay; their next comes in to Spam.
+    let later = Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(store.destroy_spam(later).unwrap(), [won]);
+    assert!(store.email(won).unwrap().is_none());
+    still_a_spammer(&store);
+    let again = store
+        .insert_incoming(&incoming(prize, "Last chance", "Claim it", 1))
+        .unwrap();
+    assert_eq!(place(&store, again), Mailbox::Junk);
+    // Deleted to the Trash and the Trash emptied: the same.
+    move_thread(&store, again, Mailbox::Trash);
+    assert_eq!(store.destroy_trash(Purge::All).unwrap(), [again]);
+    assert!(store.email(again).unwrap().is_none());
+    still_a_spammer(&store);
+    let next = store
+        .insert_incoming(&incoming(prize, "Final notice", "Claim it", 2))
+        .unwrap();
+    assert_eq!(place(&store, next), Mailbox::Junk);
+}
+
+#[test]
 fn a_version_29_database_has_had_its_threads_where_they_are_long_enough() {
     let connection = Connection::open_in_memory().unwrap();
     connection
