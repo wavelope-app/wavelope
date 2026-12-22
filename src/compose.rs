@@ -2033,12 +2033,12 @@ impl ComposeView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so). As it's
-        // sent, under one `-- `.
+        // sent, under one `-- ` or a sign-off without it (`store::signature_block`).
         let signature = cx
             .global::<Store>()
             .signature(self.language)
             .unwrap_or_default();
-        let signature = crate::store::signature_text(&signature).to_string();
+        let signature = crate::store::signature_block(&signature);
         let sheet_bounds = self.sheet_bounds.clone();
         div()
             .id("compose-sheet")
@@ -2108,7 +2108,7 @@ impl ComposeView {
                     })
                     .when(!signature.trim().is_empty(), |this| {
                         let color = theme.signature;
-                        this.child("-- ").children(
+                        this.children(
                             signature
                                 .lines()
                                 .map(|line| div().text_color(color).child(line.to_string())),

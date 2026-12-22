@@ -31,6 +31,10 @@ pub const FORWARD_MARKER: &str = "---------- Forwarded message ----------";
 /// Stands for an image in the text: its chip's icon, drawn over it, with its alt text after it.
 pub const IMAGE: char = '\u{FFFC}';
 
+/// The dashes a sign-off may start with ("—Tom", "- Tom", "~Tom"): `Rich::sign_off`, and a
+/// signature of mine that's one (`store::signature_block`).
+pub const SIGN_OFF_DASHES: [char; 6] = ['-', '‐', '–', '—', '―', '~'];
+
 /// An image smaller than this, in pixels, either way is no picture, not even an icon: a tracking
 /// pixel, a spacer. It's left out where its HTML says its size (`from_html`), and not drawn where
 /// it turns out to be once it's loaded (`text_field/pictures.rs`).
@@ -601,7 +605,7 @@ impl Rich {
         let paragraph = &self.paragraphs[last];
         let signed = line(last)
             .trim()
-            .trim_start_matches(['-', '‐', '–', '—', '―', '~'])
+            .trim_start_matches(SIGN_OFF_DASHES)
             .split_whitespace()
             .map(crate::contacts::fold)
             .collect::<Vec<_>>()
@@ -623,9 +627,9 @@ impl Rich {
         }));
     }
 
-    /// What's sent: this with `signature` at the end, after `-- `, in paragraphs of their own
-    /// (not in a list or a quote the text ends in; a `--` line it starts with not twice:
-    /// `store::signature_text`). Blank lines at the end go.
+    /// What's sent: this with `signature` at the end, after `-- ` (but for a sign-off), in
+    /// paragraphs of their own (not in a list or a quote the text ends in; a `--` line it starts
+    /// with not twice: `store::signature_block`). Blank lines at the end go.
     pub fn with_signature(&self, signature: &str) -> Rich {
         let mut rich = self.clone();
         while rich.paragraphs.len() > 1
@@ -640,9 +644,9 @@ impl Rich {
             rich.paragraphs.pop();
         }
         rich.normalize();
-        let signature = crate::store::signature_text(signature);
+        let signature = crate::store::signature_block(signature);
         if !signature.is_empty() {
-            rich.append(&Rich::plain(&format!("\n-- \n{signature}")));
+            rich.append(&Rich::plain(&format!("\n{signature}")));
         }
         rich
     }

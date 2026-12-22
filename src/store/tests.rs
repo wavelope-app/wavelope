@@ -2664,7 +2664,17 @@ fn signature_separator_only_with_a_signature_and_once() {
     let rich = |signature| Rich::plain("Hi").with_signature(signature).to_text();
     assert_eq!(rich("--\nBob"), rich("Bob"));
     // A dash line further down is the signature's own.
-    assert_eq!(signature_text("Bob\n--\nCEO"), "Bob\n--\nCEO");
+    assert_eq!(signature_block("Bob\n--\nCEO"), "-- \nBob\n--\nCEO");
+    // A sign-off, starting with a dash, needs none; one under a `--` line written into it keeps
+    // the one.
+    assert_eq!(with_signature("Hi", "—Bob Smith\n"), "Hi\n\n—Bob Smith");
+    assert_eq!(with_signature("Hi", "- Bob\nACME"), "Hi\n\n- Bob\nACME");
+    assert_eq!(with_signature("Hi", "-- Bob"), "Hi\n\n-- Bob");
+    assert_eq!(with_signature("Hi", "~Bob"), "Hi\n\n~Bob");
+    assert_eq!(with_signature("Hi", "--\n—Bob"), "Hi\n\n-- \n—Bob");
+    assert_eq!(rich("—Bob"), "Hi\n\n—Bob");
+    assert_eq!(signature_block("—Bob"), "—Bob");
+    assert_eq!(signature_block(" \n"), "");
 }
 
 #[test]

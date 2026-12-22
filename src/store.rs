@@ -38,7 +38,7 @@ mod tests;
 
 pub use mailbox::Mailbox;
 pub use model::*;
-pub use settings::signature_text;
+pub use settings::signature_block;
 pub use sync::{
     Imported, MailHere, Origin, Outgoing, Pending, ServerAttachment, ServerEmail, SyncAccount,
     remote_images,

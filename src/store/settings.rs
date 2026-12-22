@@ -217,7 +217,7 @@ impl Store {
 
 /// A signature as it goes under a message, after the `-- ` separator: without blank lines around
 /// it, and without a `--` line it starts with (the separator, written into it: not twice).
-pub fn signature_text(signature: &str) -> &str {
+fn signature_text(signature: &str) -> &str {
     let signature = signature.trim();
     match signature.split_once('\n') {
         Some((first, rest)) if first.trim_end() == "--" => rest.trim(),
@@ -226,13 +226,32 @@ pub fn signature_text(signature: &str) -> &str {
     }
 }
 
-/// The body with the signature under the usual `-- ` separator (none without a signature).
+/// A signature as it goes under a message, its lines as they're sent and shown while writing:
+/// after the `-- ` separator (`signature_text`), but for a sign-off, which a dash it starts with
+/// sets apart (`—Me`, `- Me`: `rich::SIGN_OFF_DASHES`; a `--` line is the separator). Empty for
+/// none.
+pub fn signature_block(signature: &str) -> String {
+    let first = signature
+        .trim()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end();
+    let signs_off = first != "--" && first.starts_with(crate::rich::SIGN_OFF_DASHES);
+    match signature_text(signature) {
+        "" => String::new(),
+        text if signs_off => text.to_string(),
+        text => format!("-- \n{text}"),
+    }
+}
+
+/// The body with the signature under it (`signature_block`), a blank line apart.
 pub(super) fn with_signature(body: &str, signature: &str) -> String {
     let body = body.trim_end();
-    let signature = signature_text(signature);
+    let signature = signature_block(signature);
     if signature.is_empty() {
         body.to_string()
     } else {
-        format!("{body}\n\n-- \n{signature}")
+        format!("{body}\n\n{signature}")
     }
 }

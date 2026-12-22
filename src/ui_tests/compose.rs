@@ -5,10 +5,11 @@
 //! bold), sent back to Drafts' list; the band's buttons and menus, and the band staying at the
 //! page's bottom while the sheet runs past it, in light and dark; Writings' drawers over the
 //! drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z bringing it back;
-//! a message being written discarded, deleted for good too. Bcc, hidden till asked for, shown
-//! with ⌥⌘B (`copies` has the rest). The keyboard switched to the message's language and back,
-//! typing through macOS's text system, and leaving a field (a blur, which gpui sends only to an
-//! active window: this one never is), are the VM's.
+//! a message being written discarded, deleted for good too; my signature a sign-off (—Ja),
+//! shown and sent without `-- `. Bcc, hidden till asked for, shown with ⌥⌘B (`copies` has the
+//! rest). The keyboard switched to the message's language and back, typing through macOS's text
+//! system, and leaving a field (a blur, which gpui sends only to an active window: this one never
+//! is), are the VM's.
 
 use std::time::Duration;
 
@@ -472,5 +473,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     ));
     ui.equals("as it was", subject.as_str(), "Not this one")?;
     let selected = ui.selected();
-    ui.equals("selected in the drafts' list", selected, Some(discarded))
+    ui.equals("selected in the drafts' list", selected, Some(discarded))?;
+
+    ui.step("A signature that's a sign-off (—Ja) goes without the `-- ` over it, shown and sent");
+    ui.cx.update(|cx| {
+        let store = cx.global::<crate::store::Store>();
+        (store.set_signature(crate::spelling::Language::Slovak, "—Ja"))
+            .expect("set my Slovak signature");
+    });
+    ui.key_logs("w", "w starts a new message", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("nobody@example.com");
+    ui.key("tab");
+    ui.type_text("Signed off");
+    ui.key("tab");
+    ui.type_text("Hi.");
+    ui.wait(ms(300));
+    ui.shot("signed-off");
+    ui.log_mark();
+    ui.key("cmd-enter");
+    ui.wait(ms(500));
+    let signed = ui.sql(&format!(
+        "select id from {MAIL} where subject = 'Signed off'"
+    ));
+    let sent = ui.log_since(&format!("sent email {signed}"));
+    ui.check("⌘Return sends it", sent)?;
+    let body = ui.sql(&format!("select body from emails where id = {signed}"));
+    ui.equals(
+        "the sign-off under what's written, a blank line apart, no `-- ` over it",
+        body.as_str(),
+        "Hi.\n\n—Ja",
+    )
 }
