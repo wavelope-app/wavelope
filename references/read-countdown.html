@@ -33,6 +33,8 @@
   What's real: theme.rs's colours (light, and Warm graphite), as oklch; sizes as points, the
   interface's × 1.05; the window 1280 × 900, the toolbar 56, the drawers' row 56; the column 880;
   the sheet's padding 34 / 44, the text 20/31, the folded corners 24 lined in the accent; 3 seconds.
+  New: a darker green for the pill's words and fill in light (success-ink, 0.480 0.130 150), as
+  today's success is 4.3:1 on the paper and 3.5:1 on the tint; dark keeps success.
   Made up: the mail. Keys: ← → ways, 1 2 3 cases, T light or dark, R what it says when read, B the
   bottom padding, Space pauses, the slider scrubs. What's picked is kept in localStorage and in the
   link (#way=tint&case=thread&theme=dark&read=say&pad=44).
@@ -165,7 +167,7 @@
   .cd {
     position: absolute; left: 50%; bottom: 0; z-index: 2; height: 26px; transform: translate(-50%, 50%);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 13px; border-radius: 999px; overflow: hidden;
-    font-size: 13.65px; line-height: 1; font-weight: 500; white-space: nowrap; color: var(--success);
+    font-size: 13.65px; line-height: 1; font-weight: 500; white-space: nowrap; color: var(--success-ink);
     background: var(--sheet); box-shadow: var(--cd-sh);
     transition: opacity 260ms ease-out, transform 260ms ease-out;
   }
@@ -177,12 +179,12 @@
   .cd.gone { opacity: 0; transform: translate(-50%, 50%) scale(0.92); }
   .cd.hidden { opacity: 0; transition: none; }
   /* 3. Solid: the words over the green in the page's light */
-  .cd.solid { --cd-ring: var(--success); --cd-ring-w: 1.5px; }
-  .cd.solid .over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--success); color: var(--on-success); z-index: 2; }
+  .cd.solid { --cd-ring: var(--success-ink); --cd-ring-w: 1.5px; }
+  .cd.solid .over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--success-ink); color: var(--on-success); z-index: 2; }
   /* 4. Its edge traced */
   .cd.trace { --cd-ring: var(--border); overflow: visible; }
   .cd.trace svg.edge { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
-  .cd.trace svg.edge rect { fill: none; stroke: var(--success); stroke-width: 2; stroke-linecap: round; }
+  .cd.trace svg.edge rect { fill: none; stroke: var(--success-ink); stroke-width: 2; stroke-linecap: round; }
   /* A message's sheet in a thread, after the current one */
   .next .msg { padding-bottom: 30px; }
 </style>
@@ -211,9 +213,9 @@ const WAYS = [
   { id: 'now', name: 'Now', blurb: 'A ring filling in green beside “Marking as read”, in the sheet’s bottom left corner, in the middle of its bottom padding.',
     caption: '<b>Now.</b> <code>render_countdown</code>: the ring (13 across, a 2 line) and “Marking as read” at 13 × 1.05 medium, in <code>success</code>, 44 in from the sheet’s left, centred in its 44 of bottom padding. It makes no room of its own, but it’s in the padding, so the bottom of an unread message reads as a margin kept for it, and the words sit under the text as if they were the message’s last line.' },
   { id: 'tint', name: 'Tint', rec: true, blurb: 'A pill on the paper’s bottom edge, centred, half over the page. A pale green fills it from the left; the words in green over it.',
-    caption: '<b>Tint.</b> A pill 26 high, padded 13, centred on the sheet’s bottom edge (its middle on the edge: 13 over the paper, 13 over the page), on the paper’s colour, a 1 hairline of green (<code>success</code> at 35%) and the list sheets’ close shadow. “Marking as read” at 13 × 1.05 medium in <code>success</code>; behind the words, <code>success</code> at 16% (dark 26%) fills it from the left over the 3 seconds. Read, it says “✓ Read” for 400 ms and fades in 260 ms as the corners unfold (R: it fades at once). Nothing in the sheet is for it: the padding is free (B). It starts when all of the pill is on the page, above the drawers, as the line does today: 13 past the edge.' },
+    caption: '<b>Tint.</b> A pill 26 high, padded 13, centred on the sheet’s bottom edge (its middle on the edge: 13 over the paper, 13 over the page), on the paper’s colour, a 1 hairline of green (<code>success</code> at 35%) and the list sheets’ close shadow. “Marking as read” at 13 × 1.05 medium in <code>success</code>; behind the words, <code>success</code> at 16% (dark 26%) fills it from the left over the 3 seconds. The words are a darker green than today’s in light, <code>oklch(0.480 0.130 150)</code>: today’s <code>success</code> is 4.3:1 on the paper and 3.5:1 on the tint, under the 4.5 text this small needs; the darker one is 6.1:1 and 5.0:1 (dark: 8.4:1 and 4.8:1 as it is). Read, it says “✓ Read” for 400 ms and fades in 260 ms as the corners unfold (R: it fades at once). Nothing in the sheet is for it: the padding is free (B). It starts when all of the pill is on the page, above the drawers, as the line does today: 13 past the edge.' },
   { id: 'solid', name: 'Solid', blurb: 'Outlined in green, filled with it from the left; the words turn white where the green has reached.',
-    caption: '<b>Solid.</b> The same pill outlined 1.5 in <code>success</code>, filled with it from the left; the words in green, and in the page’s light (white; dark: the page’s dark) where the green has reached them, so the fill reads letter by letter. Stronger: the green bar at the foot of every unread message is the brightest thing on the page for 3 seconds.' },
+    caption: '<b>Solid.</b> The same pill outlined 1.5 in <code>success</code>, filled with it from the left; the words in green, and in the page’s light (white; dark: the page’s dark) where the green has reached them, so the fill reads letter by letter; the green the darker one (white on it 6.1:1; today’s would be 4.3:1). Stronger: the green bar at the foot of every unread message is the brightest thing on the page for 3 seconds.' },
   { id: 'trace', name: 'Its edge traced', blurb: 'The paper’s pill in a gray hairline; its outline drawn round in green from the top’s middle, as the ring is now.',
     caption: '<b>Its edge traced.</b> The pill in the paper’s colour and a hairline of <code>border</code>; a 2 line of <code>success</code> drawn round its outline clockwise from the middle of its top, as today’s ring fills, closing at 3 seconds. The words in green. The quietest of the pills: a thin line moving.' },
   { id: 'ringpill', name: 'The ring in a pill', blurb: 'Today’s ring and words, in a pill on the edge: the least change, moved.',
@@ -252,7 +254,7 @@ const THEMES = {
     'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)', 'drawer-field': 'oklch(0.982 0.006 88)',
     'forward-line': 'oklch(0.850 0.014 88)', 'forward-ink': 'oklch(0.520 0.070 80)',
     'sort-front': 'oklch(0.880 0.155 93)', 'sort-text': 'oklch(0.360 0.080 75)', 'back-front': 'oklch(0.635 0.195 27)', 'back-text': 'oklch(0.990 0.010 25)',
-    'cd-ring': 'oklch(0.560 0.140 150 / 0.35)', 'cd-tint': 'oklch(0.560 0.140 150 / 0.16)', 'on-success': 'oklch(0.996 0.002 88)',
+    'success-ink': 'oklch(0.480 0.130 150)', 'cd-ring': 'oklch(0.560 0.140 150 / 0.35)', 'cd-tint': 'oklch(0.560 0.140 150 / 0.16)', 'on-success': 'oklch(0.996 0.002 88)',
     shadowColor: [0.300, 0.040, 88, 0.11],
   },
   dark: {
@@ -262,7 +264,7 @@ const THEMES = {
     'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)', 'drawer-field': 'oklch(0.229 0.005 70)',
     'forward-line': 'oklch(0.405 0.008 70)', 'forward-ink': 'oklch(0.780 0.075 85)',
     'sort-front': 'oklch(0.760 0.125 90)', 'sort-text': 'oklch(0.240 0.045 80)', 'back-front': 'oklch(0.580 0.140 27)', 'back-text': 'oklch(0.950 0.012 25)',
-    'cd-ring': 'oklch(0.780 0.135 155 / 0.40)', 'cd-tint': 'oklch(0.780 0.135 155 / 0.26)', 'on-success': 'oklch(0.215 0.005 70)',
+    'success-ink': 'oklch(0.780 0.135 155)', 'cd-ring': 'oklch(0.780 0.135 155 / 0.40)', 'cd-tint': 'oklch(0.780 0.135 155 / 0.26)', 'on-success': 'oklch(0.215 0.005 70)',
     shadowColor: [0, 0, 0, 0.45],
   },
 };
