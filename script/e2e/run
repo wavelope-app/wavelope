@@ -81,6 +81,10 @@ MAIL="(select e.*, case when e.role = 'received' then coalesce(t.mailbox, 'inbox
   from emails e join threads t on t.id = e.thread_id)"
 id_of() { sql "select id from emails where subject = '$1' order by id limit 1"; } # id_of <subject>
 mailbox_of() { sql "select mailbox from $MAIL where id = $1"; }
+# With the app quit: only read. `sql`, the last to close it, would write what's left in the log into
+# the database, which the archive then takes for one changed without it: a new generation.
+closed_sql() { sqlite3 -readonly "$db" "$1"; }
+closed_mailbox_of() { closed_sql "select mailbox from $MAIL where id = $1"; }
 seen_of() { sql "select seen from emails where id = $1"; }
 # same_thread <id> <id>: the two messages are in one thread.
 same_thread() {
@@ -1831,34 +1835,36 @@ scenario_recovery() {
   "$app" --db "$db" --restore-to "$before" >"$dir/restored.txt" 2>&1
   check "restored" equals "$?" 0
   check "saying to when, and how to undo it" grep -q "^To undo it: --restore-to '" "$dir/restored.txt"
-  check "the message back in the inbox" equals "$(mailbox_of "$build")" inbox
+  check "the message back in the inbox" equals "$(closed_mailbox_of "$build")" inbox
   check "logged" file_log_has " INFO  recovery +restored $db to how it was at "
   undo=$(sed -n "s/^To undo it: --restore-to '\(.*\)'$/\1/p" "$dir/restored.txt")
 
   step "Launched again on it, the message is in the inbox, and the archive goes on"
-  inbox_count=$(sql "select count(*) from threads where mailbox = 'inbox'")
+  inbox_count=$(closed_sql "select count(*) from threads where mailbox = 'inbox'")
   log_mark
   launch
   check "the inbox as it was then" wait_for 5 log_since "loaded $inbox_count emails in inbox"
   check "archiving again" wait_for 5 log_since "recovery: archiving $db"
-  check "the same generation" bash -c "! (tail -n +$log_start '$log' | grep -q 'started generation')"
   key $KEY_G
   check "g: the build, there again" wait_for 3 selected_is "$build"
   shot 19-restored
+  # Time for a pass of the archiver's: it looks each second.
+  sleep 1.5
   key $KEY_Q cmd
   check "⌘Q quits" wait_for 5 app_exited
+  check "the same generation" equals "$(find "$recovery" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" 1
 
   step "Restored to before the restore, it's undone; a copy then never syncs"
   "$app" --db "$db" --restore-to "$undo" >"$dir/undone.txt" 2>&1
   check "restored to before the restore" equals "$?" 0
-  check "the message archived again" equals "$(mailbox_of "$build")" archive
+  check "the message archived again" equals "$(closed_mailbox_of "$build")" archive
   "$app" --db "$db" --restore-to "$before" --into "$dir/copy.sqlite" >"$dir/copy.txt" 2>&1
   check "a copy written" equals "$?" 0
   check "saying it never syncs" grep -q "never syncs" "$dir/copy.txt"
   check "the message in the copy's inbox" equals "$(sqlite3 "$dir/copy.sqlite" \
     "select coalesce(t.mailbox, 'none') from emails e join threads t on t.id = e.thread_id
      where e.id = $build")" inbox
-  check "and still archived in the database" equals "$(mailbox_of "$build")" archive
+  check "and still archived in the database" equals "$(closed_mailbox_of "$build")" archive
 }
 
 # The database vacuumed as the app starts, once a lot of it is free (recovery.rs's vacuum_due): its

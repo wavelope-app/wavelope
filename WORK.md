@@ -6,6 +6,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
+- [ ] **Forged mail from an approved sender loads its images.** `Store::remote_content` asks for a DMARC pass only of mail from my own addresses. Anyone else's address can be written on a message, and an approved one's loads. Asking it of everyone would block the images of approved senders whose domain has no DMARC.
+- [ ] **"Permanently delete" isn't, for 30 to 37 days:** `Recovery/` has the database as it was. Say so in the question, or keep less.
+- [ ] **What asks and what doesn't.** `⌫` to the Trash asks, though `⌘Z` undoes it. Discarding a draft (`⇧⌘⌫`) doesn't ask. `⇧N` asks, and the News switch on the card doesn't. A merge asks, and can't be undone.
+- [ ] **A contact being edited is dropped without a word** by a tab, a menu or a search. A message being written is always kept.
+- [ ] **`⌘Z` in a message's own window undoes the app's last action,** whichever window it was done in.
+- [ ] **A record forged before 2026-12-22's fix stays applied:** new ones are refused, but the operator's database wasn't looked at for old ones.
+- [ ] Phase 7.12 in TASK.md would take approved senders' mail out of Spam by itself. Spam sent under an approved address would then land in the inbox with its images loading, so the DMARC check should come first.
 - [ ] Trash and Spam retention: pick from [doc/trash-retention.md](doc/trash-retention.md#options). Today Waterway empties the Trash after 30 days, and Fastmail empties Spam after about 31 without Waterway saying so.
 - [ ] Files saved or opened from mail have no `com.apple.quarantine` attribute, so Gatekeeper doesn't ask before an app or script from mail first runs. The proposal is in [doc/attachment-security.md](doc/attachment-security.md).
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
@@ -14,6 +21,10 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Sync and Fastmail
 
+- [ ] A refused token is tried again every 5 minutes, and nothing but Settings says so.
+- [ ] A draft whose attached file is gone from the disk is saved on the server without it.
+- [ ] A record of a kind this version doesn't know comes in as mail, on a Mac not updated yet.
+- [ ] The token is read from the Keychain on the main thread as the app starts, so a password question holds the window up.
 - [ ] The News rule hasn't been seen to file a delivery. It takes mail from someone in the News group, with the rule pasted in Fastmail, and shows whether `INBOX.News` is the right folder name.
 - [ ] Fastmail's upload and attachment limits, as its session states them, weren't checked: only Stalwart's.
 - [ ] Mine in a mailbox other than Sent reads as mail that came in from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. `--import` puts mine in Sent; another service's import may not.
@@ -25,6 +36,9 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### App
 
+- [ ] Two databases in one folder share its `Attachments/`, and the sweep at launch could clear the other's files. Seen in the code, not tried.
+- [ ] Search stops at 200 threads and says "200 messages" as if that were all.
+- [ ] The time a message has been read counts down in a window behind another, and under a question.
 - [ ] Bound `MailList::reload` around the selection, and page Sort through and Get back to, or show when the drawer's count is over `INBOX_LIMIT` (2,000).
 - [ ] Sign the app with an identity that stays the same from build to build. `script/bundle` signs ad hoc, so macOS asks for the login password before each new build reads the token.
 - [ ] An empty Sort through with no account says "All sorted.": say where the account goes (Settings) instead.
@@ -33,6 +47,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Reading and writing
 
+- [ ] What's read as mail comes in reaches only new mail: the review's fixes to hidden text, quotes, previews and names don't change mail already here.
+- [ ] A file attached is copied on the main thread: one on a slow disk holds the window up.
 - [ ] A forward's date in another language (`po 29. 9. 2025 o 10:30`) shows as written: read the Slovak and Czech forms.
 - [ ] A forward's own attachments aren't told apart from the message's: all are listed at the end of the last forward.
 - [ ] A forward's inline images are chips while it's written, not drawn ([doc/attachments.md](doc/attachments.md)).
@@ -66,6 +82,20 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-22 — The whole code reviewed: security, bugs, Rust, documentation
+
+- [x] **Security.** Mail can't pass for one of Waterway's records on the server. A chip in the text opens only an image. Nothing blocked loads through a `<link>` in the original. Invisible characters are taken out of names, and an address with one is nobody's. Mail made to take forever opens in about a second. Answers from the server and contact pictures have a limit.
+- [x] **Mail and drafts that could be lost.** Older mail and mine no longer follow a message into the Trash. An old Trash date is forgotten. One failure no longer stops the sync, and nothing is sent twice. What's written is kept as a new draft if its own is gone, its files with it or not at all. A damaged recovery archive starts over and leaves the rest restorable, and a second Waterway on one database is refused.
+- [x] **Crashes and wrong turns.** A no-break space before a link crashed. `⇧N` on marked rows could go both ways. The keyboard is back where it was after a question or a menu. A message left before its 3 seconds isn't marked read. The rest is in the commits.
+- [x] **Large mailboxes.** Migration 32 adds four indexes, and queries by contact, Spam and the Dock's badge use them.
+- [x] **Code in parts:** `sync.rs`, `root.rs`, `text_field.rs` and `email_view.rs` split. One `layout::logged` for where things are drawn.
+- [x] **Documentation:** README from 180 KB to about 42, WORK.md from 262 to about 20, and the documents in `doc/`.
+- Decision: held-out mail isn't put back in a thread that's in the Trash. It's filed on its own.
+- Decision: migration 32 files the spammers' mail in Sort through again, once, in case the app quit between 31 and that. A spammer's thread put back there by hand goes to Spam again.
+- Decision: only `1. ` starts a numbered list (`24. ` starts a date as often).
+- Decision: a contact picture over 8,192 pixels a side, 50 megapixels or 25 MB is refused, large panoramas included.
+- [x] Checks: 604 Rust tests; 2,271 off screen; 22 against Stalwart; 14 for the iPhone. VM full 579 passed, 1 failed (`target/e2e-vm/20261222-154519/`). The one was the `recovery` scenario's own: its `sqlite3` wrote to the database between a restore and the next launch, so the archive rightly started again. The scenario only reads it now, and passes, 28 (`target/e2e-vm/20261222-155125/`). Not tried in the VM: a real dead key, and files pasted from the Edit menu.
 
 ### 2026-12-22 — Moving to the Trash and out of the news asked first (`phase-7.11`, merged)
 
