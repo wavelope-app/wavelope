@@ -406,6 +406,10 @@ Merging contacts should give the user a choice what name and picture to use, if 
 
 Sticky thread title/subject. As content is scrolled past it, it decreases in font size and sticks to the top. When confirmation dialogs, like "delete this thread?" are open, they point to the thread subject.
 
+## Phase 8.3
+
+Review automatic fetching of contact profile pictures, for approved contacts. Gravatar and the DNS standard for this. We want some reasonable periodic check for updated profile pictures.
+
 ## Misc ideas
 
 ### Attachment security
