@@ -374,6 +374,10 @@ First analyze the content in `references/mail`, create the import script and lau
 
 Also compare this solution for migrating from HEY to Fastmail vs importing the HEY archive at Fastmail itself. Would it categorize the stuff as we need it to? In which case the import script here isn't necessary.
 
+## Phase 7.9
+
+Settings page: Integer field, that is populated with a value, to ignore square images equal or smaller than X pixels, with some grace so it doesn't have to be an exact square. Useful to disable displaying such images, together with their parent links and other elements that just include that image, because some emails are polluted with things like social icons. Right click on an image in email should have another option: "Ignore images this size and smaller".
+
 ## Misc ideas
 
 ### Attachment security
