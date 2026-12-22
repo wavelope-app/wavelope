@@ -99,6 +99,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-22 — A spammer stays one once their spam is deleted for good (`main`)
+
+- [x] The operator asked what happens to spammer contacts once all their spam is permanently deleted. They stay spammers. `destroy_spam` and `destroy_trash` both go through `destroy_rows`, which deletes only messages (and threads left empty). The contact, its addresses, its `spam` flag and its record on the server all stay. They're still in Spammers and their next message comes in to Spam. Only approving, blocking or making them a new sender in Contacts takes them out, since there's no mail of theirs left for Not spam.
+- Decision: keep the behaviour, as the README already said ("Deleting their spam leaves them one", now "even for good"). Only deleting to the Trash was tested (`a_new_sender_s_mail_marked_spam_makes_them_a_spammer_till_it_s_not_spam`), so the new store test covers permanent deletion.
+- [x] Tests: `a_spammer_stays_one_once_their_spam_is_deleted_for_good` empties Spam and then the Trash. Each time it checks the contact's status, the Spammers count, `spammers()`, their record (still a contact, no tombstone) and that their next message lands in Spam. Formatting and both Clippy runs are clean. 538 Rust tests passed, 21 ignored. No app code changed, so there was no UI or VM run and no preview (5f446e9).
+
 ### 2026-12-22 — Spam from the server makes a new sender a spammer (`main`)
 
 - [x] The operator's ask: a new sender whose mail is classified as spam belongs in Spammers, not New senders (the installed app had two left in New senders). This reverses 59a52dc's "Only `x` makes a spammer" at the operator's word, having been reminded why it was made: Fastmail's filter alone can now file a legitimate new sender's Sort through in Spam, and tell the server.
