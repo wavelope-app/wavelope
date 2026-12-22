@@ -72,14 +72,12 @@ pub fn long(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     }
 }
 
-/// An attachment's size: 118 bytes, 47 KB, 1.2 MB.
+/// An attachment's size, as the Finder has it: 118 bytes, 48 KB, 1.3 MB.
 pub fn size(bytes: i64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} bytes")
-    } else if bytes < 1024 * 1024 {
-        format!("{} KB", (bytes as f64 / 1024.0).round())
-    } else {
-        format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+    match bytes {
+        ..1_000 => format!("{bytes} bytes"),
+        1_000..1_000_000 => format!("{:.0} KB", bytes as f64 / 1e3),
+        _ => format!("{:.1} MB", bytes as f64 / 1e6),
     }
 }
 
@@ -104,7 +102,7 @@ mod tests {
         assert_eq!(long(now - Duration::hours(50), now), "Thursday");
         assert_eq!(long(now - Duration::hours(288), now), "December 7");
         assert_eq!(size(118), "118 bytes");
-        assert_eq!(size(48_200), "47 KB");
-        assert_eq!(size(1_258_291), "1.2 MB");
+        assert_eq!(size(48_200), "48 KB");
+        assert_eq!(size(1_258_291), "1.3 MB");
     }
 }

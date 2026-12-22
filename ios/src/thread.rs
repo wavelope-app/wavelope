@@ -10,7 +10,7 @@ use crate::art;
 use crate::body::{self, Block};
 use crate::mail::{Email, ME};
 use crate::theme::{Theme, mix};
-use crate::{Arrive, Drawer, EdgeBack, Page, Screen, State, when};
+use crate::{Arrive, Drawer, EdgeBack, Filing, Page, Screen, State, when};
 
 pub fn page(s: &State, id: i64, from: Drawer, key: u64, screen: &Screen, t: &Theme) -> El {
     let all: Vec<&Email> = s.mail.messages(id).collect();
@@ -191,7 +191,14 @@ fn band(s: &State, contact: i64, t: &Theme) -> El {
                     .get(&id_of_last(s, id))
                     .copied()
                     .unwrap_or([12.0, 200.0, 369.0, 400.0]);
-                s.file(id, None, rect, false, Some(from), tx.clock());
+                s.file(
+                    id,
+                    Filing::Blocked(contact),
+                    rect,
+                    false,
+                    Some(from),
+                    tx.clock(),
+                );
                 tx.haptic(Haptic::Impact(rune::ImpactStrength::Medium));
             });
     col()
