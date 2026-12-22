@@ -422,7 +422,9 @@ When running in preview mode, or with different database, the link should carry 
 
 Clicking on such link in macos and from the terminal should open the app on that page.
 
-The first iteration of the CLI
+The first iteration of the CLI should now allow emailing sending, only writing drafts.
+
+The agent should be able to get to all email raw details (headers, etc.) to be able to debug/analyze a spam email, etc.
 
 ### Local AIs
 
