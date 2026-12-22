@@ -1547,9 +1547,33 @@ scenario_window() {
   key $KEY_Z cmd
   sleep 0.5
   check "⌘Z, the question gone, undoes nothing: that's the main window's" not_logged_since "undid"
+
+  step "Edit on the sender's card, from that window: the editor in the main one, and back after"
+  local main="$WX $WY $WW $WH" position sender
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid" front)"
+  check "that window's in front" test "$WX $WY $WW $WH" != "$main"
+  position=$(at "name of email $build")
+  sender=$(sql "select contact_id from contact_addresses
+                where id = (select from_address_id from emails where id = $build)")
+  log_mark
+  move_to "${position%,*}" "${position#*,}"
+  check "their card" wait_for 3 log_since "showed the card of contact $sender"
+  sleep 0.5
+  position=$(at "edit button on the hover card")
+  move_to "${position%,*}" "${position#*,}"
+  click "${position%,*}" "${position#*,}"
+  read -r WX WY WW WH <<<"$main"
+  check "the editor" wait_for 3 log_since "editing contact $sender"
+  sleep 0.6
+  shot window-editor
+  key $KEY_ESCAPE
+  check "Escape leaves it" wait_for 3 log_since "cancelled editing contact $sender"
+  sleep 0.6
+  shot_front window-again
   log_mark
   key $KEY_W cmd
-  check "⌘W closes the window" wait_for 3 log_since "closed the window of email $build"
+  check "that window's in front again: ⌘W closes it" \
+    wait_for 3 log_since "closed the window of email $build"
   check "one window again" wait_for 3 windows_are 1
 }
 

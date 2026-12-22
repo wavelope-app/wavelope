@@ -6,15 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] **Forged mail from an approved sender loads its images.** `Store::remote_content` asks for a DMARC pass only of mail from my own addresses. Anyone else's address can be written on a message, and an approved one's loads. Asking it of everyone would block the images of approved senders whose domain has no DMARC.
-- [ ] **"Permanently delete" isn't, for 30 to 37 days:** `Recovery/` has the database as it was. Say so in the question, or keep less.
-- [ ] **What asks and what doesn't.** `⌫` to the Trash asks, though `⌘Z` undoes it. Discarding a draft (`⇧⌘⌫`) doesn't ask. `⇧N` asks, and the News switch on the card doesn't. A merge asks, and can't be undone.
-- [ ] **A contact being edited is dropped without a word** by a tab, a menu or a search. A message being written is always kept.
-- [ ] **`⌘Z` in a message's own window undoes the app's last action,** whichever window it was done in.
-- [ ] **A record forged before 2026-12-22's fix stays applied:** new ones are refused, but the operator's database wasn't looked at for old ones.
-- [ ] Phase 7.12 in TASK.md would take approved senders' mail out of Spam by itself. Spam sent under an approved address would then land in the inbox with its images loading, so the DMARC check should come first.
-- [ ] Trash and Spam retention: pick from [doc/trash-retention.md](doc/trash-retention.md#options). Today Waterway empties the Trash after 30 days, and Fastmail empties Spam after about 31 without Waterway saying so.
-- [ ] Files saved or opened from mail have no `com.apple.quarantine` attribute, so Gatekeeper doesn't ask before an app or script from mail first runs. The proposal is in [doc/attachment-security.md](doc/attachment-security.md).
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
@@ -82,6 +73,21 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-22 — What the review left to the operator, decided and built
+
+- [x] **Senders checked.** Mail with an approved sender's address that Fastmail delivered and couldn't confirm (DMARC, or the domain's own DKIM or SPF if it has none) has a red band over it and loads nothing, until Load images, for that message alone (`dmarc::theirs`, `Store::trust`, migration 34). Counted on the operator's database, read-only and totals only: of approved senders' mail out of Spam, all 52 messages Fastmail delivered passed, and the other 2,006 were brought in from elsewhere, so nothing there now is held back.
+- [x] **Spam keeps mail 30 days,** as the Trash does, with the same note under its name (migration 33). What was there before arrival dates were kept has its days from the update.
+- [x] **Files from mail are marked as downloaded** (`quarantine.rs`), so macOS checks an app or a script before it first runs. Scanning them is still a proposal ([doc/attachment-security.md](doc/attachment-security.md)).
+- [x] **Discarding a draft asks,** in Drafts and while writing, over the row or the bin. With nothing to lose it doesn't.
+- [x] **`⌘Z` in a message's own window** undoes only what's typed there.
+- [x] **Permanently delete** says a recovery copy stays on this Mac for up to 37 days.
+- [x] **Editing a contact** from their card or an image goes back, saved or not, to the page it was started from, scrolled where it was, and to the window it was in.
+- Decision: Waterway keeps its own purge of the Trash, whatever Fastmail's folder settings say.
+- Decision: what else asks stays as it is, and a contact being edited is still dropped by a tab, a menu or a search.
+- Decision: a record forged before today's fix is an acceptable risk. The operator's database isn't looked at for them.
+- Decision: approved senders' mail isn't taken out of Spam (gone from Phase 7.12).
+- [x] Checks: 609 Rust tests; 2,302 off screen; 22 against Stalwart; VM full 594, 0 failed (`target/e2e-vm/20261222-161820/`). Not tried with real forged mail: the results Fastmail writes are the tests' own.
 
 ### 2026-12-22 — The whole code reviewed: security, bugs, Rust, documentation
 
