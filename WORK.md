@@ -77,6 +77,12 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-22 — A sign-off signature without `-- ` (main)
+
+- [x] Asked: the installed app put `--` over a signature of one line, "—" and the operator's name, while writing. Every signature went after `-- ` unless it started with its own `--` line (`store::signature_text`); the app was doing as built. Fixed (56ecc11): `store::signature_block` decides, for what's sent (`Rich::with_signature`, `store::settings::with_signature`, drafts) and what shows while writing (`compose.rs`) alike. A signature whose first line starts with a dash (`rich::SIGN_OFF_DASHES`, shared with `Rich::sign_off`: `-`, `‐`, `–`, `—`, `―`, `~`) and isn't the `--` line is a sign-off and goes as written; under a `--` line written into it, the one separator stays.
+- [x] Read, mine sent so is faint by `Rich::sign_off` (my card's name), but the list's preview shows it: the pending item under Sign-off covers that.
+- [x] Checks: formatting and both Clippy runs clean. 522 Rust tests (the separator test: a sign-off, `-- Bob`, `~Bob`, one under its own `--`). Off screen, 2021 passed, 0 failed (compose: my Slovak signature "—Ja", shown without `--` and sent as "Hi.\n\n—Ja", `signed-off.png`). `script/vm/e2e core` 232 passed, 0 failed.
+
 ### 2026-12-22 — A signature a little fainter (main)
 
 - [x] Asked: the signature's text a little fainter (2aa1bd2). `Theme::signature`, between `secondary_text` and `placeholder`: light oklch 0.590 (0.520 before; on the sheet 4.1:1, 5.5:1 before), dark 0.635 (0.705 before; 4.7:1, 6.1:1 before). Quotes, image chips and the note that nothing shows as text stay in `secondary_text`.
