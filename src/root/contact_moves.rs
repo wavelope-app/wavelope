@@ -16,7 +16,7 @@ use crate::debug_log;
 use crate::flight::{Cargo, Direction, Flight, Lift};
 use crate::mail::{self, ContactMove, MailAction};
 use crate::navigation::Drawer;
-use crate::store::{ContactId, ContactStatus, Store};
+use crate::store::{ContactId, ContactStatus, StoreContext as _};
 use crate::{LogErr, marks};
 
 /// The drawer `action`'s key moves a contact to: `q` Approved, `s` New senders, `e` Blocked.
@@ -72,7 +72,7 @@ impl Root {
         if ids.is_empty() {
             return;
         }
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let blocking: Vec<_> = (ids.iter())
             .filter_map(|&id| store.contact(id).ok().flatten())
             .filter(|contact| to == ContactStatus::Blocked && !contact.blocked && !contact.me)

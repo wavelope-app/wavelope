@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use crate::LogErr;
-use crate::store::Store;
+use crate::store::StoreContext as _;
 use crate::ui::TOOLBAR_HEIGHT;
 
 const SETTING: &str = "window";
@@ -77,7 +77,7 @@ pub fn restore(cx: &App) -> (Option<DisplayId>, WindowBounds) {
 
 /// The places saved, the one used last first.
 fn saved(cx: &App) -> Vec<Place> {
-    let value = cx.global::<Store>().setting(SETTING);
+    let value = cx.store().setting(SETTING);
     let value = value.log_err("read the window's places").flatten();
     value.as_deref().map(Place::parse_all).unwrap_or_default()
 }
@@ -174,9 +174,7 @@ fn save(keeper: &RefCell<Keeper>, generation: u64, window: &Window, cx: &mut App
     let said = describe(place.window_bounds());
     let mut places = saved(cx);
     keep(&mut places, place);
-    let result = cx
-        .global::<Store>()
-        .set_setting(SETTING, &Place::format_all(&places));
+    let result = cx.store().set_setting(SETTING, &Place::format_all(&places));
     if result.log_err("save the window's place").is_some() {
         log::debug!("window: remembered on display {display}: {said}");
     }

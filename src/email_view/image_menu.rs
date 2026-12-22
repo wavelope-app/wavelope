@@ -25,7 +25,7 @@ use crate::LogErr;
 use crate::attachments;
 use crate::debug_log;
 use crate::images::{self, ImageRequest};
-use crate::store::{EmailId, RemoteContent, Store};
+use crate::store::{EmailId, RemoteContent, StoreContext as _};
 use crate::text_field::ImageChoice;
 
 /// What went wrong doing what an image's menu asked, said under its message's text till the
@@ -50,7 +50,7 @@ pub fn chosen(email_id: EmailId, field: EntityId, notice: &Notice, chosen: Chose
         choice,
         square,
     } = chosen;
-    let store = cx.global::<Store>();
+    let store = cx.store();
     let email = store.email(email_id).log_err("read a message").flatten();
     let Some(email) = email else {
         return;
@@ -69,7 +69,7 @@ pub fn chosen(email_id: EmailId, field: EntityId, notice: &Notice, chosen: Chose
             // Mine, my card; theirs, its sender's.
             let contact = match email.is_outgoing() {
                 true => crate::avatars::me(cx),
-                false => (cx.global::<Store>().sender_of(email_id))
+                false => (cx.store().sender_of(email_id))
                     .log_err("read a sender")
                     .flatten()
                     .map(|sender| sender.contact_id),

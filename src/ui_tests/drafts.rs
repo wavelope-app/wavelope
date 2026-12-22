@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::attachments::{PHOTOS, photo_files, select};
 use super::{Checked, MAIL, Ui};
-use crate::store::{JmapEmailId, Store};
+use crate::store::{JmapEmailId, StoreContext as _};
 
 /// Starts a message to Marek about `subject`, saying `Hello`, saved: its draft.
 fn write(ui: &mut Ui, subject: &str) -> Result<i64, super::Failed> {
@@ -32,7 +32,7 @@ fn delete_on_server(ui: &mut Ui, id: i64) {
     ));
     let gone: JmapEmailId = format!("gone{id}").parse().unwrap();
     ui.cx.update(|cx| {
-        let deleted = cx.global::<Store>().server_destroyed(&gone);
+        let deleted = cx.store().server_destroyed(&gone);
         assert!(deleted.unwrap(), "the draft is still here");
         crate::mail::changed_on_server(cx);
     });

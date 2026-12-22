@@ -13,7 +13,7 @@ use std::time::Duration;
 use super::{Checked, Ui};
 use crate::hover_card::{HIDE_AFTER, SHOW_AFTER};
 use crate::keys::ShowContacts;
-use crate::store::{ContactId, EmailId, Mailbox, Store};
+use crate::store::{ContactId, EmailId, Mailbox, StoreContext as _};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -396,7 +396,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("a new contact for that address", other != jana)?;
     let (id, other_id) = (jana.parse().unwrap(), other.parse().unwrap());
     ui.cx.update(|cx| {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let thread = (store.thread_of(EmailId(dinner)).unwrap()).expect("the dinner's thread");
         store.join_thread(EmailId(work), thread).unwrap();
         crate::mail::mail(cx).update(cx, |mail, cx| {

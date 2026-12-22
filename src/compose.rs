@@ -73,7 +73,9 @@ use crate::rich::Rich;
 use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{Attachment, Contact, Draft, Email, EmailId, Role, Sender, Store};
+use crate::store::{
+    Attachment, Contact, Draft, Email, EmailId, Role, Sender, Store, StoreContext as _,
+};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
@@ -170,7 +172,7 @@ const SUGGESTION_LINE_HEIGHT: f32 = 22.;
 /// picture (`Contact::me`).
 pub fn me(what: &'static str, cx: &App) -> Who {
     let name = cx
-        .global::<Store>()
+        .store()
         .identity()
         .map(|me| me.short().to_string())
         .unwrap_or_default();
@@ -640,7 +642,7 @@ impl ComposeView {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>> {
-        let start = start(cx.global::<Store>(), spelling::default_language(cx), kind)?;
+        let start = start(cx.store(), spelling::default_language(cx), kind)?;
         log::debug!("opened compose ({kind:?})");
         let editor = cx.new(|cx| Self::new(kind, start, place, window, cx));
         let editors = &mut cx.default_global::<Editors>().0;
@@ -682,7 +684,7 @@ impl ComposeView {
         let cc = new_field(Field::Cc, "", window, cx);
         let bcc = new_field(Field::Bcc, "", window, cx);
         let pills = [&draft.to, &draft.cc, &draft.bcc].map(|list| address::parse_list(list));
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let contacts = Rc::new(
             store
                 .contacts()
@@ -1562,7 +1564,7 @@ impl ComposeView {
         if to.is_empty() {
             return;
         }
-        let rules = cx.global::<Store>().language_rules();
+        let rules = cx.store().language_rules();
         let rules = rules.log_err("read the language rules").unwrap_or_default();
         let language =
             (to.iter()).find_map(|recipient| languages::language_for(&recipient.email, &rules));
@@ -1632,7 +1634,7 @@ impl ComposeView {
     /// here (deleted on the server, sent from another window): nothing written is lost.
     fn keep(&mut self, draft: Draft, cx: &mut App) -> Result<EmailId> {
         let (id, files) = cx
-            .global::<Store>()
+            .store()
             .save_draft_with_files(self.draft_id, &draft, &self.files, Utc::now())
             .context("Couldn't save the draft")?;
         if self.draft_id != Some(id) {
@@ -1652,7 +1654,7 @@ impl ComposeView {
     /// next fails, and says so.
     fn still_draft(&self, cx: &App) -> bool {
         self.draft_id.is_some_and(|id| {
-            let in_drafts = cx.global::<Store>().in_drafts(id);
+            let in_drafts = cx.store().in_drafts(id);
             in_drafts.log_err("look for the draft").unwrap_or(true)
         })
     }
@@ -1667,7 +1669,7 @@ impl ComposeView {
         let draft = self.draft(cx);
         if self.is_empty(&draft) {
             if let Some(id) = self.draft_id {
-                cx.global::<Store>()
+                cx.store()
                     .delete_draft(id)
                     .context("Couldn't delete the empty draft")?;
                 self.draft_id = None;
@@ -1803,7 +1805,7 @@ impl ComposeView {
         // The draft deleted meanwhile (on the server, say): kept again, to send. One that's been
         // sent stays as it is, and sending it again is refused.
         let gone = self.draft_id.is_some_and(|id| {
-            let email = cx.global::<Store>().email(id);
+            let email = cx.store().email(id);
             email.is_ok_and(|email| email.is_none())
         });
         if gone {
@@ -1828,7 +1830,7 @@ impl ComposeView {
         }
         // Nothing goes to anyone blocked: `refused sending to blocked A, B`.
         let lists = [draft.to.as_str(), draft.cc.as_str(), draft.bcc.as_str()];
-        let blocked = (cx.global::<Store>().blocked_recipients(&lists))
+        let blocked = (cx.store().blocked_recipients(&lists))
             .log_err("look for blocked recipients")
             .unwrap_or_default();
         if !blocked.is_empty() {
@@ -1841,7 +1843,7 @@ impl ComposeView {
         let Some(id) = self.draft_id else {
             return;
         };
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let sent = store
             .signature(self.language)
             .and_then(|signature| store.send_draft(id, &signature, Utc::now()));
@@ -2081,10 +2083,7 @@ impl ComposeView {
     ) -> AnyElement {
         // Only shown: a failed read shows none (sending reads it again, and says so). As it's
         // sent, under one `-- ` or a sign-off without it (`store::signature_block`).
-        let signature = cx
-            .global::<Store>()
-            .signature(self.language)
-            .unwrap_or_default();
+        let signature = cx.store().signature(self.language).unwrap_or_default();
         let signature = crate::store::signature_block(&signature);
         let sheet_bounds = self.sheet_bounds.clone();
         div()

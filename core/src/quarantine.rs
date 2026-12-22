@@ -6,13 +6,11 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result, anyhow};
-use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2_foundation::{NSDictionary, NSError, NSString, NSURL, NSURLQuarantinePropertiesKey};
+use anyhow::Result;
 
 /// What macOS is told of the file: which app brought it (its question names it), and how. The
 /// keys and the kind are Launch Services' (`LSQuarantine.h`), by their values.
+#[cfg(target_os = "macos")]
 const PROPERTIES: [(&str, &str); 2] = [
     ("LSQuarantineAgentName", "Waterway"),
     ("LSQuarantineType", "LSQuarantineTypeEmailAttachment"),
@@ -20,7 +18,13 @@ const PROPERTIES: [(&str, &str); 2] = [
 
 /// Marks the file at `path` as downloaded, unless it is already: one the operator has let run
 /// since isn't asked about again.
+#[cfg(target_os = "macos")]
 pub fn mark(path: &Path) -> Result<()> {
+    use anyhow::{Context as _, anyhow};
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSDictionary, NSError, NSString, NSURL, NSURLQuarantinePropertiesKey};
+
     let what = || format!("marking {} as downloaded", path.display());
     let failed = |error: Retained<NSError>| anyhow!("{}", error.localizedDescription());
     let text = path.to_str().context("its path isn't text")?;
@@ -45,8 +49,14 @@ pub fn mark(path: &Path) -> Result<()> {
         .with_context(what)
 }
 
+/// Only macOS keeps such a mark: an iPhone runs nothing that came in a file.
+#[cfg(not(target_os = "macos"))]
+pub fn mark(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// The mark on the file at `path`, as it's kept with it (`xattr -p`); none, unmarked.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn read(path: &Path) -> Option<String> {
     let output = std::process::Command::new("/usr/bin/xattr")
         .args(["-p", "com.apple.quarantine"])

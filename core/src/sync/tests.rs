@@ -51,7 +51,7 @@ fn seeded() -> Option<Live> {
     let (server, token) = server()?;
     let status = Command::new("script/stalwart")
         .args(["seed", "test"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .status()
         .expect("script/stalwart");
     assert!(status.success(), "seeding test@example.com");
@@ -1426,7 +1426,7 @@ fn files_attached_here_are_uploaded_once_and_a_forward_refers_to_the_originals()
     let source = dir.path().join("plan.pdf");
     std::fs::write(&source, b"%PDF-1.4 the plan").unwrap();
     let plan = live.store.attach_file(id, &source).unwrap();
-    let png = include_bytes!("../../assets/sample/weekly-byte-logo.png");
+    let png = include_bytes!("../../../assets/sample/weekly-byte-logo.png");
     let site = live
         .store
         .attach_data(id, "site.png", "image/png", png)

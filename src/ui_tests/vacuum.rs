@@ -13,7 +13,7 @@ use gpui::Action;
 
 use super::{Checked, FRAME, Ui};
 use crate::keys::{ShowContacts, ShowSettings};
-use crate::store::Store;
+use crate::store::StoreContext as _;
 use crate::theme::{self, ThemeMode};
 
 /// Makes a lot of the database free, as a lot of mail deleted at once leaves it: 80 MiB written
@@ -42,7 +42,7 @@ fn free(ui: &Ui) -> String {
 /// Whether a vacuum is due, as the app asks as it starts.
 fn due(ui: &mut Ui) -> bool {
     ui.cx.update(|cx| {
-        let due = crate::recovery::vacuum_due(cx.global::<Store>());
+        let due = crate::recovery::vacuum_due(cx.store());
         due.expect("see whether to vacuum").is_some()
     })
 }

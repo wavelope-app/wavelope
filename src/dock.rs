@@ -11,7 +11,7 @@ use objc2_foundation::NSString;
 
 use crate::LogErr;
 use crate::mail::{self, MailEvent};
-use crate::store::Store;
+use crate::store::StoreContext as _;
 
 /// The count on the badge now.
 struct Badge(usize);
@@ -33,7 +33,7 @@ pub fn init(cx: &mut App) {
 /// Counts again, and shows the count if it changed.
 pub fn refresh(cx: &mut App) {
     let Some(count) = cx
-        .global::<Store>()
+        .store()
         .unread_to_sort()
         .log_err("count Sort through's unread mail")
     else {

@@ -369,7 +369,7 @@ mod tests {
     /// wrote reads here as it is.
     #[test]
     fn the_operators_mail_file_loads() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("references/mail/mail.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../references/mail/mail.json");
         if !path.exists() {
             return;
         }

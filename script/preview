@@ -2,9 +2,9 @@
 # Builds Waterway.app and opens it on this Mac for a person to try, on a scratch database with the
 # sample mail (target/preview/mail.sqlite), never the real one. A preview already open is quit
 # first. A fresh database (--preview) has threads at the top of Sort through whose subjects say
-# what they show, who a message went to (src/sample/scenarios.rs), and every other one of their
+# what they show, who a message went to (core/src/sample/scenarios.rs), and every other one of their
 # people and of the known contacts a picture, macOS's own account pictures
-# (src/sample/pictures.rs), so threads show people with one and with their face. Mine is
+# (core/src/sample/pictures.rs), so threads show people with one and with their face. Mine is
 # references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has, and
 # so are the signatures in references/mail/signatures.json ({"en_US": "…", "sk_SK": "…"}). Its
 # log is beside the database, target/preview/Waterway.log: script/watch-log --preview.
@@ -12,13 +12,13 @@
 #   script/preview --keep      the database from the last preview, as it was left
 #   script/preview --no-build  the Waterway.app you have
 #   script/preview --mail FILE a fresh database with the mail in a JSON file instead of the
-#                              sample mail (src/mail_file.rs)
+#                              sample mail (core/src/mail_file.rs)
 #   script/preview --server URL --user NAME
 #                              a fresh database, empty, syncing with that JMAP account (its
 #                              token in the Keychain: script/stalwart's, for one of its own)
 #   script/preview --server URL --user NAME --import FILE
 #                              the same, an mbox FILE (HEY's export) imported into the account
-#                              first (src/sync/import.rs), what it has already left out: the
+#                              first (core/src/sync/import.rs), what it has already left out: the
 #                              local Stalwart's, never a real server's
 set -euo pipefail
 cd "$(dirname "$0")/.."

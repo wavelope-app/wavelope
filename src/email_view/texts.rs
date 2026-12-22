@@ -17,7 +17,7 @@ use crate::images::ImageRequest;
 use crate::memo::ForwardMemo;
 use crate::quote_button;
 use crate::rich::{self, Forward, Rich};
-use crate::store::{Attachment, Email, EmailId, RemoteContent, Store};
+use crate::store::{Attachment, Email, EmailId, RemoteContent, Store, StoreContext as _};
 use crate::text_field::{TextField, TextFieldEvent};
 
 use super::image_menu;
@@ -113,7 +113,7 @@ impl Texts {
             if let TextFieldEvent::OpenLink(url) = event
                 && let Some(address) = url.strip_prefix(CONTACT_LINK)
                 && let Some(id) = cx
-                    .global::<Store>()
+                    .store()
                     .contact_of(address)
                     .log_err("find a contact")
                     .flatten()
@@ -142,7 +142,7 @@ impl Texts {
     /// edited, say), logged as they show first and as they change: `forward 1 of email N: from
     /// Tom Baker; sent …`.
     pub(super) fn read_forward_memos(&mut self, email: &Email, cx: &App) {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         for (index, text) in self.forwards.iter_mut().enumerate() {
             let memo = ForwardMemo::read(&text.forward, &email.subject, store);
             if text.memo.as_ref() != Some(&memo) {
@@ -175,7 +175,7 @@ impl Texts {
         });
         self.address
             .update(cx, |field, cx| field.set_rich_text(&linked, Vec::new(), cx));
-        self.images_load = images_load(cx.global::<Store>(), email);
+        self.images_load = images_load(cx.store(), email);
         self.small_squares = crate::images::small_squares(cx);
         let all = rich::shown(email);
         self.inline = all.inline_images();
@@ -223,7 +223,7 @@ impl Texts {
         // for it, the note says its key, muted.
         let (body, muted, faint, fold) =
             if body.has_text() || !email.has_html || !forwards.is_empty() {
-                let faint = signature(&body, &sender_names(&email.from, cx.global::<Store>()));
+                let faint = signature(&body, &sender_names(&email.from, cx.store()));
                 (body, Vec::new(), faint, fold)
             } else {
                 let note =
@@ -271,7 +271,7 @@ impl Texts {
         for (text, mut forward) in self.forwards.iter_mut().zip(forwards) {
             let body = some_paragraph(std::mem::take(&mut forward.body));
             let names = (address::parse_list(&forward.from).into_iter().next())
-                .map(|from| sender_names(&from, cx.global::<Store>()))
+                .map(|from| sender_names(&from, cx.store()))
                 .unwrap_or_default();
             let faint = signature(&body, &names);
             let drawn = match self.images_load {
@@ -312,7 +312,7 @@ pub(super) fn images_load(store: &Store, email: &Email) -> bool {
 /// Whether message `id`'s images still load, as one downloaded for it comes: its sender may have
 /// been blocked meanwhile.
 pub(super) fn still_load(id: EmailId, cx: &App) -> bool {
-    let store = cx.global::<Store>();
+    let store = cx.store();
     let email = store.email(id).log_err("read a message").flatten();
     email.is_some_and(|email| images_load(store, &email))
 }
@@ -351,7 +351,7 @@ pub(super) fn pictures(
             }
             Some((scheme, content_id)) if scheme == "cid" => {
                 let attachments = attachments.get_or_insert_with(|| {
-                    (cx.global::<Store>().attachments(email.id))
+                    (cx.store().attachments(email.id))
                         .log_err("read the attachments")
                         .unwrap_or_default()
                 });
@@ -466,7 +466,7 @@ pub(super) fn open_inline(
     notice: &image_menu::Notice,
     cx: &mut App,
 ) {
-    let attachments = cx.global::<Store>().attachments(email_id);
+    let attachments = cx.store().attachments(email_id);
     let attachment = (attachments
         .log_err("read the attachments")
         .unwrap_or_default())

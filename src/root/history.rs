@@ -24,7 +24,7 @@ use crate::compose::save_before_leaving;
 use crate::email_view::EmailView;
 use crate::keys::GoBack;
 use crate::mail_list::ListMode;
-use crate::store::{ContactId, ContactStatus, EmailId, Mailbox, Store, ThreadId};
+use crate::store::{ContactId, ContactStatus, EmailId, Mailbox, StoreContext as _, ThreadId};
 use crate::{LogErr, debug_log};
 
 /// How many places the history keeps: past that, the oldest goes.
@@ -335,7 +335,7 @@ impl Root {
 
     /// Shows `place` again, as it was left; false if it's gone.
     fn show_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         if let ListMode::Contact(id) = place.mode
             && store
                 .contact(id)

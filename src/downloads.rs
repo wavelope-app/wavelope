@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global};
 
-use crate::store::{Attachment, Store};
+use crate::store::{Attachment, StoreContext as _};
 
 /// What `fetch` gives back: the file, or why there's none.
 pub type Fetched = Result<PathBuf, String>;
@@ -49,7 +49,7 @@ pub fn fetch(
     cx: &mut App,
     done: impl FnOnce(&Fetched, &mut App) + 'static,
 ) {
-    let store = cx.global::<Store>();
+    let store = cx.store();
     if let Some(path) = store.downloaded(attachment) {
         return done(&Ok(path), cx);
     }
@@ -85,8 +85,7 @@ pub fn fetch(
         let data: Result<Vec<u8>, String> = download.await;
         cx.update(|cx| {
             let result = data.and_then(|data| {
-                (cx.global::<Store>().save_download(&attachment, &data))
-                    .map_err(|error| format!("{error:#}"))
+                (cx.store().save_download(&attachment, &data)).map_err(|error| format!("{error:#}"))
             });
             if let Err(error) = &result {
                 log::warn!("failed to download attachment {}: {error}", attachment.id);

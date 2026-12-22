@@ -67,11 +67,7 @@ use std::{
     io::Read as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::{Mutex, mpsc},
     time::{Duration, Instant},
 };
 
@@ -81,6 +77,7 @@ use gpui::{
     TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
 };
 
+use crate::store::StoreContext as _;
 use crate::{keys, sample, store::Store, theme, window_state};
 
 /// A scenario: its checks, in order, stopping at the first that fails.
@@ -180,7 +177,6 @@ const AT_ONCE: usize = 6;
 /// The longest a scenario may take before it's stopped.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The token the tests' server takes (`check_account`): it may do everything.
@@ -210,16 +206,9 @@ pub fn check_account(server: &str, token: &str) -> anyhow::Result<crate::jmap::A
     })
 }
 
-/// Whether this process runs a scenario: the UI off screen (`crate::off_screen`).
-pub fn running() -> bool {
-    RUNNING.load(Ordering::Relaxed)
-}
-
 /// Keeps a line of the app's log (`crate::debug_log`) for the checks.
 pub fn log(message: std::fmt::Arguments) {
-    if running() {
-        LOG.lock().unwrap().push(message.to_string());
-    }
+    LOG.lock().unwrap().push(message.to_string());
 }
 
 /// `waterway --ui-tests [--list] [scenario…]`: runs the scenarios named (every one, with none),
@@ -398,7 +387,7 @@ fn find(name: &str) -> Option<Scenario> {
 
 /// This process runs scenario `name`, in `dir`: 0 if every check passed.
 fn scenario(name: &str, dir: &Path) -> i32 {
-    RUNNING.store(true, Ordering::Relaxed);
+    waterway_core::go_off_screen(log);
     // The app's lines reach the checks through the logger, and the scenario's log is its own.
     crate::app_log::start(&dir.join("Waterway.log"));
     let run = find(name).expect("a scenario");
@@ -1157,7 +1146,7 @@ impl Ui {
     /// A reply from `from` saying `text` comes in to the inbox, in message `to`'s thread.
     pub fn deliver_reply(&mut self, to: i64, from: &str, subject: &str, text: &str) -> i64 {
         let thread = self.cx.update(|cx| {
-            let store = cx.global::<Store>();
+            let store = cx.store();
             store
                 .thread_of(crate::store::EmailId(to))
                 .expect("its thread")
@@ -1176,7 +1165,7 @@ impl Ui {
     ) -> i64 {
         let id = self.cx.update(|cx| {
             let id = cx
-                .global::<Store>()
+                .store()
                 .insert_incoming(&crate::store::Incoming {
                     mailbox,
                     thread,
@@ -1215,7 +1204,7 @@ impl Ui {
         files: &[(&str, &str, &[u8], Option<&str>)],
     ) -> (i64, Vec<i64>) {
         let (id, attachments) = self.cx.update(|cx| {
-            let store = cx.global::<Store>();
+            let store = cx.store();
             let id = store
                 .insert_incoming(&crate::store::Incoming {
                     mailbox: crate::store::Mailbox::Inbox,

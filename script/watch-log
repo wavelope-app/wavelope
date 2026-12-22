@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Follows Waterway's log as it's written (src/app_log.rs), in color: the time dim, the level
+# Follows Waterway's log as it's written (core/src/app_log.rs), in color: the time dim, the level
 # (DEBUG gray, INFO green, WARN yellow, ERROR red), where in the app (each area its own color),
 # and the message, a warning's or failure's in its level's color, the messages and contacts it
 # names in bold. It goes on across the log's rotation, and waits for a log not written yet.

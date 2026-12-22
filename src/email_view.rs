@@ -80,7 +80,8 @@ use crate::original;
 use crate::quote_button;
 use crate::shake;
 use crate::store::{
-    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, ThreadId, Unsent,
+    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, StoreContext as _, ThreadId,
+    Unsent,
 };
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -169,7 +170,7 @@ const FULL_DATES_SETTING: &str = "full_dates";
 
 pub fn init(cx: &mut App) {
     let full = cx
-        .global::<Store>()
+        .store()
         .setting(FULL_DATES_SETTING)
         .ok()
         .flatten()
@@ -184,7 +185,7 @@ fn full_dates(cx: &App) -> bool {
 fn toggle_full_dates(cx: &mut App) {
     let full = !full_dates(cx);
     cx.set_global(FullDates(full));
-    cx.global::<Store>()
+    cx.store()
         .set_setting(FULL_DATES_SETTING, if full { "1" } else { "0" })
         .log_err("save how dates show");
     if full {
@@ -244,8 +245,8 @@ struct Message {
 
 impl Message {
     fn new(email: Email, cx: &mut App) -> Self {
-        let sender = sender_of(cx.global::<Store>(), &email);
-        let doubt = cx.global::<Store>().doubt(&email);
+        let sender = sender_of(cx.store(), &email);
+        let doubt = cx.store().doubt(&email);
         let memo = read_memo(&email, None, cx);
         log_unsent(&email, None);
         let mut texts = Texts::new(cx);
@@ -269,8 +270,8 @@ impl Message {
     /// The message as it is now, in the fields it had (keeping a selection where the text
     /// hasn't changed).
     fn update(&mut self, email: Email, cx: &mut App) {
-        self.sender = sender_of(cx.global::<Store>(), &email);
-        self.doubt = cx.global::<Store>().doubt(&email);
+        self.sender = sender_of(cx.store(), &email);
+        self.doubt = cx.store().doubt(&email);
         // A contact's name edited, say.
         self.memo = read_memo(&email, self.memo.as_ref(), cx);
         // Sent meanwhile, or refused.
@@ -285,7 +286,7 @@ impl Message {
             && email.body == old.body
             && email.rich == old.rich
             && email.has_html == old.has_html
-            && images_load(cx.global::<Store>(), &email) == self.texts.images_load
+            && images_load(cx.store(), &email) == self.texts.images_load
             && crate::images::small_squares(cx) == self.texts.small_squares;
         if !same {
             self.has_quote = self.texts.show(&email, self.quote_shown, cx);
@@ -298,7 +299,7 @@ impl Message {
 
     /// Its attachments as they are now: opened or saved, one's downloaded.
     fn read_attachments(&mut self, cx: &App) {
-        let read = cx.global::<Store>().attachments(self.email.id);
+        let read = cx.store().attachments(self.email.id);
         if let Some(attachments) = read.log_err("read the attachments") {
             self.email.attachments = attachments;
         }
@@ -311,8 +312,7 @@ impl Message {
             return true;
         }
         let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists())
-            || (attachment.content_id.is_some()
-                && cx.global::<Store>().downloaded(attachment).is_some());
+            || (attachment.content_id.is_some() && cx.store().downloaded(attachment).is_some());
         if downloaded {
             self.downloaded.borrow_mut().insert(attachment.id);
         }
@@ -394,7 +394,7 @@ pub struct EmailView {
 /// Where thread `thread` was written, if it's held out of a thread: the message there to open it
 /// at, and its subject.
 fn written_in(thread: ThreadId, cx: &App) -> Option<(EmailId, SharedString)> {
-    let found = cx.global::<Store>().written_in(thread);
+    let found = cx.store().written_in(thread);
     let (id, subject) = found.log_err("read where a thread was written")??;
     Some((id, subject.into()))
 }
@@ -410,7 +410,7 @@ fn subject_line(email: &Email) -> String {
 /// Who `email` went to (`Memo::read`), logged as it shows first and as it changes from
 /// `before`: `memo of email N: to you, Jana Nováková; …`.
 fn read_memo(email: &Email, before: Option<&Memo>, cx: &App) -> Option<Memo> {
-    let memo = Memo::read(email, cx.global::<Store>());
+    let memo = Memo::read(email, cx.store());
     if let Some(memo) = memo.as_ref().filter(|memo| Some(*memo) != before) {
         debug_log(format_args!(
             "memo of email {}: {}",
@@ -442,7 +442,7 @@ fn log_unsent(email: &Email, before: Option<&Option<Unsent>>) {
 impl EmailView {
     /// A view of the message with `id` in its thread, or `None` if it's gone.
     pub fn open(id: EmailId, cx: &mut App) -> Option<Entity<Self>> {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let thread = store.thread_of(id).and_then(|thread| match thread {
             Some(thread) => Ok(Some((thread, store.thread_emails(thread)?))),
             None => Ok(None),
@@ -594,7 +594,7 @@ impl EmailView {
     /// Reads the thread again (another window may have changed it, or a reply joined it),
     /// keeping the current message. Returns `false` if the thread is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
-        let emails = match cx.global::<Store>().thread_emails(self.thread) {
+        let emails = match cx.store().thread_emails(self.thread) {
             Ok(emails) if emails.is_empty() => return false,
             Ok(emails) => emails,
             Err(error) => {

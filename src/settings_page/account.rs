@@ -11,7 +11,7 @@ use super::{SettingsEvent, SettingsPage, field_box, panel};
 use crate::account::{self, Connecting};
 use crate::debug_log;
 use crate::layout;
-use crate::store::{Store, SyncAccount};
+use crate::store::{StoreContext as _, SyncAccount};
 use crate::text_field;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -158,7 +158,7 @@ impl SettingsPage {
         } else if !access.can_send {
             log::warn!("the token for {} can't send mail", account.username);
         }
-        let connecting = match Connecting::new(cx.global::<Store>(), account, save, access) {
+        let connecting = match Connecting::new(cx.store(), account, save, access) {
             Ok(connecting) => connecting,
             Err(error) => {
                 log::error!("failed to read what's here: {error:#}");
@@ -213,7 +213,7 @@ impl SettingsPage {
         }
         if let Some((_, status)) = crate::sync::status(cx) {
             let mut line = status.describe();
-            let store = cx.global::<Store>();
+            let store = cx.store();
             let waiting = store.changes_to_send().unwrap_or_default();
             if waiting > 0 {
                 let changes = if waiting == 1 { "change" } else { "changes" };
@@ -241,7 +241,7 @@ impl SettingsPage {
             }
             return line;
         }
-        let stored = cx.global::<Store>().sync_account().ok().flatten();
+        let stored = cx.store().sync_account().ok().flatten();
         let mut line = match (stored, account::named(cx)) {
             (Some(stored), Some((named, by))) if stored != named => format!(
                 "Not syncing: this Mac's mail is {}'s at {}, not the account {by} names. \
@@ -366,7 +366,7 @@ impl SettingsPage {
 
 /// Why my file (`config.rs`) isn't gone by, if it can't be read.
 fn config_error(cx: &App) -> Option<String> {
-    let file = cx.try_global::<crate::config::ConfigFile>()?;
+    let file = crate::config::file(cx)?;
     let error = file.error.as_ref()?;
     Some(format!("{} isn't used: {error}", file.path.display()))
 }

@@ -74,7 +74,6 @@ struct Scenario {
 }
 
 /// How many threads `add` adds to Sort through.
-#[cfg_attr(not(feature = "ui-tests"), allow(dead_code))]
 pub const THREADS: usize = SCENARIOS.len();
 
 /// The scenarios, the top of Sort through first.

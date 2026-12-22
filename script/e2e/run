@@ -187,7 +187,7 @@ reply_above_middle() {
 }
 # close_to <y> <y before>: within a pixel of where it was (positions are logged in whole pixels).
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
-# file_log_has <regex>: a line of the app's log file (src/app_log.rs), beside the scenario's
+# file_log_has <regex>: a line of the app's log file (core/src/app_log.rs), beside the scenario's
 # database, matches (grep -E): "INFO  mail +archived email 7".
 file_log_has() { grep -qE "$1" "$(dirname "$db")/Waterway.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
@@ -2089,14 +2089,14 @@ move_on_server() {
 }
 
 scenario_jmap() {
-  # The sync's own tests (src/sync/tests.rs, script/stalwart test) go through what it does with
+  # The sync's own tests (core/src/sync/tests.rs, script/stalwart test) go through what it does with
   # the server. Here, the app on its own: its first sync, the server's push while it runs, and a
   # move each way.
   step "The first sync brings in the server's mail"
   check "a server to sync with (script/vm/e2e starts it, and tunnels it here)" \
     test -n "$jmap_token"
   check "it connects" wait_for 20 log_has "sync: connected to $jmap_server as e2e@example.com"
-  # All of its mail comes in behind the first sync (src/sync/backfill.rs): the front drawers',
+  # All of its mail comes in behind the first sync (core/src/sync/backfill.rs): the front drawers',
   # the rest, then the server's list gone through again, and only then is it up to date.
   check "it says how much there is to bring in" \
     wait_for 20 log_has "sync: the server has 9 messages to bring in"

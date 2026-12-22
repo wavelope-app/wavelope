@@ -699,7 +699,7 @@ impl Client {
 
     /// The server's push stream (RFC 8620 §7.3, EventSource) for changes to `types`
     /// (`Email,Mailbox`), with a ping every `ping` seconds; `None` if the server has none.
-    pub fn events(&self, types: &str, ping: u32) -> Result<Option<Events>> {
+    pub(crate) fn events(&self, types: &str, ping: u32) -> Result<Option<Events>> {
         if self.session.event_source_url.is_empty() {
             return Ok(None);
         }
@@ -767,14 +767,14 @@ impl Responses {
 }
 
 /// The push stream's events, as they come: each a `StateChange` (pings are skipped).
-pub struct Events {
+pub(crate) struct Events {
     lines: BufReader<Box<dyn Read + Send>>,
 }
 
 impl Events {
     /// The next change the server pushes, waiting for it; `None` once the stream has ended.
     /// Pings and other events are `Some(None)`, so the caller can tell the stream's alive.
-    pub fn next(&mut self) -> Result<Option<Option<StateChange>>> {
+    pub(crate) fn next(&mut self) -> Result<Option<Option<StateChange>>> {
         // Bound both a single unterminated line and the sum of all lines in one event.
         const MAX_EVENT: u64 = 1024 * 1024;
         let mut input = self.lines.by_ref().take(MAX_EVENT + 1);

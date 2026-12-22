@@ -16,13 +16,13 @@
 //! rewrote. So it's done only when it gives back a lot (`vacuum_due`), at launch (on a screen of
 //! its own: `vacuuming.rs`), or when asked (`--vacuum`).
 
-pub mod archive;
-pub mod archiver;
-pub mod maintain;
-pub mod restore;
+mod archive;
+mod archiver;
+mod maintain;
+mod restore;
 #[cfg(test)]
 mod tests;
-pub mod wal;
+mod wal;
 
 use std::ffi::c_int;
 use std::fs::{self, File};
@@ -537,6 +537,9 @@ pub fn vacuum_due(store: &crate::store::Store) -> Result<Option<Due>> {
 /// The databases being vacuumed in this process: their archivers wait till it's done, the write
 /// lock being the vacuum's all along (`Archiver::pass`).
 static VACUUMING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// What interrupts a vacuum (`vacuum`): `Connection::get_interrupt_handle`'s.
+pub use rusqlite::InterruptHandle;
 
 /// Whether `database` is being vacuumed (`vacuum`).
 fn vacuuming(database: &Path) -> bool {

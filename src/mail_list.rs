@@ -56,7 +56,8 @@ use crate::marks::{self, Marks};
 use crate::shake;
 use crate::spelling::Language;
 use crate::store::{
-    Contact, ContactId, EmailId, EmailSummary, Mailbox, Store, TRASH_DAYS, ThreadId,
+    Contact, ContactId, EmailId, EmailSummary, Mailbox, Store, StoreContext as _, TRASH_DAYS,
+    ThreadId,
 };
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, icon};
@@ -410,7 +411,7 @@ impl MailList {
         let selected_index = self.selected_index();
         let selected_thread = selected_index.map(|index| self.emails[index].thread_id);
         let scroll_top = self.list_state.logical_scroll_top();
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let (emails, rows, has_more) = match &self.mode {
             ListMode::Mailbox(mailbox @ (Mailbox::Inbox | Mailbox::Later | Mailbox::ReadLater)) => {
                 let (emails, rows) = whole_list(store, *mailbox);
@@ -546,7 +547,7 @@ impl MailList {
     /// message).
     pub fn first_of(&self, ids: &[EmailId], cx: &App) -> Option<EmailId> {
         let threads: Vec<ThreadId> = (ids.iter())
-            .filter_map(|&id| cx.global::<Store>().thread_of(id).ok().flatten())
+            .filter_map(|&id| cx.store().thread_of(id).ok().flatten())
             .collect();
         (self.emails.iter())
             .find(|email| threads.contains(&email.thread_id))
@@ -737,7 +738,7 @@ impl MailList {
         if self.emails.iter().any(|email| email.id == id) {
             return Some(id);
         }
-        let thread = cx.global::<Store>().thread_of(id).ok().flatten()?;
+        let thread = cx.store().thread_of(id).ok().flatten()?;
         self.row_of_thread(thread)
     }
 
@@ -868,7 +869,7 @@ impl MailList {
         if !self.has_more {
             return;
         }
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let more = load(store, &self.mode, self.emails.last(), PAGE);
         self.has_more = more.len() == PAGE;
         self.emails.extend(more);
@@ -894,7 +895,7 @@ impl MailList {
         if !self.has_more {
             return;
         }
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let rest = load(store, &self.mode, self.emails.last(), ALL);
         self.has_more = false;
         self.loading_more = false;

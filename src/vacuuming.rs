@@ -55,7 +55,7 @@ struct Running {
     window: AnyWindowHandle,
     due: Due,
     /// Its connection's, to interrupt it, once it has one.
-    interrupt: Arc<Mutex<Option<rusqlite::InterruptHandle>>>,
+    interrupt: Arc<Mutex<Option<recovery::InterruptHandle>>>,
     /// Asked to stop: the thread doesn't begin the VACUUM if it hasn't yet.
     stopping: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<Vacuumed>>>,
@@ -119,7 +119,7 @@ pub fn start(due: Due, path: PathBuf, options: WindowOptions, cx: &mut App) -> A
 fn vacuum(
     path: &Path,
     due: Due,
-    interrupt: &Mutex<Option<rusqlite::InterruptHandle>>,
+    interrupt: &Mutex<Option<recovery::InterruptHandle>>,
     stopping: &AtomicBool,
 ) -> Result<Vacuumed> {
     let connection = crate::store::connect(path)?;

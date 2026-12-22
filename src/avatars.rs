@@ -16,7 +16,7 @@ use gpui::{App, Global, Image, ImageFormat};
 use crate::LogErr;
 use crate::debug_log;
 use crate::faces;
-use crate::store::{ContactId, Store};
+use crate::store::{ContactId, StoreContext as _};
 
 /// A spammer's picture: a steaming pile, brown in a dark outline under gray steam, on a
 /// transparent ground so the picture's circle (`Theme::picture`) shows round it, light or
@@ -54,7 +54,7 @@ pub fn init(cx: &mut App) {
 pub fn me(cx: &App) -> Option<ContactId> {
     let avatars = cx.try_global::<Avatars>()?;
     *avatars.me.borrow_mut().get_or_insert_with(|| {
-        let me = cx.global::<Store>().me().log_err("read my card").flatten();
+        let me = cx.store().me().log_err("read my card").flatten();
         me.map(|me| me.id)
     })
 }
@@ -68,7 +68,7 @@ pub fn of(id: ContactId, cx: &App) -> Option<Arc<Image>> {
         Some(own) => own,
         None => {
             let own = cx
-                .global::<Store>()
+                .store()
                 .contact_picture(id)
                 .log_err(format_args!("read the picture of contact {id}"))
                 .flatten()
@@ -91,7 +91,7 @@ pub fn stand_in(id: ContactId, cx: &App) -> Option<Arc<Image>> {
     let spammer = {
         let mut spammers = avatars.spammers.borrow_mut();
         let spammers = spammers.get_or_insert_with(|| {
-            (cx.global::<Store>().spammers())
+            (cx.store().spammers())
                 .log_err("read the spammers")
                 .unwrap_or_default()
         });
@@ -116,7 +116,7 @@ fn face(id: ContactId, cx: &App) -> Option<Arc<Image>> {
         return kept.clone();
     }
     let face = cx
-        .global::<Store>()
+        .store()
         .contact_face(id)
         .log_err(format_args!("read the face of contact {id}"))
         .flatten()

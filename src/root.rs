@@ -53,6 +53,7 @@ use crate::navigation::{Drawer, Tab};
 use crate::settings_page::SettingsPage;
 use crate::store::{
     ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
+    StoreContext as _,
 };
 use crate::tab_pill::Slide;
 use crate::text_field::{self, TextField, TextFieldEvent};
@@ -597,7 +598,7 @@ impl Root {
     /// (not the archive), and News's latest news and Read later the same; Drafts its drafts, and
     /// Contacts' each of its groups. `drawer CODE holds N`, as one changes.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let counts: Vec<(Drawer, usize)> = Drawer::all()
             .filter(|drawer| drawer.counted())
             .map(|drawer| {
@@ -623,7 +624,7 @@ impl Root {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        if let Ok(true) = cx.global::<Store>().in_drafts(id) {
+        if let Ok(true) = cx.store().in_drafts(id) {
             return self.write(ComposeKind::Draft(id), window, cx);
         }
         let Some(view) = EmailView::open(id, cx) else {
@@ -784,7 +785,7 @@ impl Root {
     /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good
     /// (`Store::destroy_trash`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = cx.global::<Store>().to_destroy(Purge::All);
+        let count = cx.store().to_destroy(Purge::All);
         let Some(count) = count.log_err("count the trash") else {
             return;
         };
@@ -807,7 +808,7 @@ impl Root {
     /// why nothing goes, beside the button.
     fn ask_empty_spam(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let before = chrono::Utc::now() - chrono::Duration::seconds(SPAM_GRACE_SECONDS);
-        let count = cx.global::<Store>().spam_to_destroy(before);
+        let count = cx.store().spam_to_destroy(before);
         let Some(count) = count.log_err("count the spam") else {
             return;
         };
@@ -842,7 +843,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let contact = |id: ContactId| {
             (store.contact(id)?).ok_or_else(|| anyhow::anyhow!("contact {id} is gone"))
         };
@@ -1004,7 +1005,7 @@ impl Root {
         let back_in_page = done.held_out
             && match &self.page {
                 Page::Email(view) => {
-                    let thread = cx.global::<Store>().thread_of(id).ok().flatten();
+                    let thread = cx.store().thread_of(id).ok().flatten();
                     thread == Some(view.read(cx).thread_id())
                 }
                 _ => false,
@@ -1063,7 +1064,7 @@ impl Root {
     /// already or opened for it; anything else on a page of its own.
     pub fn write(&mut self, kind: ComposeKind, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
-        match answered(kind, cx.global::<Store>()) {
+        match answered(kind, cx.store()) {
             Some(original) => self.reply_in_thread(original, kind, window, cx),
             None if matches!(kind, ComposeKind::Reply(_)) => (),
             None => self.show_compose_page(kind, window, cx),

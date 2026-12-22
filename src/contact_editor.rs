@@ -37,7 +37,7 @@ use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::picture_crop::{PictureCrop, PictureCropEvent};
 use crate::spelling::{self, Language};
-use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, Store};
+use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, StoreContext as _};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -177,7 +177,7 @@ impl ContactEditor {
             cx,
         );
         let scroll = ScrollHandle::new();
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let rules = store.language_rules().unwrap_or_default();
         // Mine: my signatures, each spellchecked in its language.
         let signatures: Vec<(Language, String)> = match &contact {
@@ -625,7 +625,7 @@ impl ContactEditor {
         if !address::is_valid(address) {
             return None;
         }
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let theirs = store.contact_of(address).ok().flatten()?;
         if Some(theirs) == self.id() {
             return None;

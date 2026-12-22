@@ -20,8 +20,8 @@ use gpui::ClipboardItem;
 use chrono::{Local, Utc};
 
 use super::{Checked, GOOD_TOKEN, NO_MAIL_TOKEN, READ_ONLY_TOKEN, UNSENDING_TOKEN, Ui};
-use crate::account::Overrides;
-use crate::store::{Change, Store};
+use crate::account::{self, Overrides};
+use crate::store::{Change, StoreContext as _};
 use crate::sync::Status;
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -79,9 +79,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("One it takes, but what's here can't be read: said, and Connect can be tried again");
     let change = |ui: &Ui, sql: &str| {
-        let path = ui
-            .cx
-            .read(|cx| cx.global::<Store>().path().map(Path::to_path_buf));
+        let path = ui.cx.read(|cx| cx.store().path().map(Path::to_path_buf));
         let connection = crate::store::connect(&path.expect("a database's file"));
         connection.and_then(|connection| Ok(connection.execute_batch(sql)?))
     };
@@ -262,7 +260,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Refused (as the sync does with a token that can't send): not sent, why, and when it's tried again, as it happens",
     );
     let retry = ui.cx.update(|cx| {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
         let send = due
             .into_iter()
@@ -347,7 +345,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return opens it", &format!("opened email {plans}"))?;
     ui.log_mark();
     ui.cx.update(|cx| {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
         for pending in due.iter().filter(|pending| pending.email.0 == plans) {
             store.acknowledge(pending.id).expect("acknowledged");
@@ -389,7 +387,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("moved email {second} to trash"),
     )?;
     let held = ui.cx.update(|cx| {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let due = store.due_changes(Utc::now(), 10).unwrap_or_default();
         !due.iter()
             .any(|pending| pending.email.0 == second && pending.change == Change::Send)
@@ -482,7 +480,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )
     .unwrap();
     let read = crate::config::read(&file);
-    ui.cx.update(|cx| cx.set_global(read));
+    ui.cx.update(|cx| crate::config::set_file(read, cx));
     ui.log_mark();
     ui.key_logs("cmd-,", "⌘, reads it again", "showed settings")?;
     ui.wait(ms(400));
@@ -516,11 +514,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("What the environment gives is shown, and can't be typed in");
     ui.key_logs("escape", "Escape leaves Settings", "showed list")?;
     ui.cx.update(|cx| {
-        cx.set_global(Overrides {
+        let given = Overrides {
             server: Some("https://api.fastmail.com".into()),
             user: Some("me@example.com".into()),
             token: Some("fmu1-from-the-environment".into()),
-        })
+        };
+        account::set_overrides(given, cx);
     });
     ui.key_logs(
         "cmd-,",

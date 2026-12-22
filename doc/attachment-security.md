@@ -1,6 +1,6 @@
 # Opening and saving email attachments safely
 
-Recommendations for Waterway, December 20, 2026. The quarantine mark is built (`src/quarantine.rs`, 2026-12-22): every attachment downloaded and every copy saved has it. The scan and the rules about what may open are proposed.
+Recommendations for Waterway, December 20, 2026. The quarantine mark is built (`core/src/quarantine.rs`, 2026-12-22): every attachment downloaded and every copy saved has it. The scan and the rules about what may open are proposed.
 
 Keep attachments on demand. A double-click on an ordinary PDF should download it, scan it and open it without another Waterway confirmation. Apply the same checks to every sender, including approved contacts. Someone who trusts a sender to show pictures hasn't agreed to run code from them.
 
@@ -19,7 +19,7 @@ For Save all, save the files that pass and list each skipped file with its reaso
 
 ## Where to scan
 
-[The download worker](../src/downloads.rs) already receives the JMAP attachment as bytes in memory. Scan those bytes in the background before calling [`Store::save_download`](../src/store/cache.rs). The private attachment cache is the first file Waterway writes, even when the user only wants to open the attachment. Write exactly the bytes that passed.
+[The download worker](../src/downloads.rs) already receives the JMAP attachment as bytes in memory. Scan those bytes in the background before calling [`Store::save_download`](../core/src/store/cache.rs). The private attachment cache is the first file Waterway writes, even when the user only wants to open the attachment. Write exactly the bytes that passed.
 
 Cover single saves, Save all, double-clicks and inline attachments in both the [message view](../src/email_view.rs) and [original HTML view](../src/original.rs). Keep the existing remote-content checks. Verify previously cached files before reuse if they lack a scan result, have changed or need a fresh scan. A cache hit currently bypasses the download worker.
 

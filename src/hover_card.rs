@@ -31,7 +31,7 @@ use crate::LogErr;
 use crate::contact_card::ContactCard;
 use crate::debug_log;
 use crate::mail::{self, MailEvent};
-use crate::store::{ContactId, Store};
+use crate::store::{ContactId, StoreContext as _};
 use crate::ui;
 
 /// How long the mouse rests on a name before its card shows.
@@ -230,7 +230,7 @@ impl HoverCard {
     }
 
     fn show(&mut self, of: Of, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let Some(contact) = (store.contact(of.contact).log_err("read a contact")).flatten() else {
             return;
         };
@@ -283,12 +283,7 @@ impl HoverCard {
         };
         let card = shown.card.clone();
         let id = shown.of.contact;
-        match cx
-            .global::<Store>()
-            .contact(id)
-            .log_err("read a contact")
-            .flatten()
-        {
+        match cx.store().contact(id).log_err("read a contact").flatten() {
             Some(contact) => card.update(cx, |card, cx| card.set(contact, cx)),
             None => self.hide(cx),
         }
@@ -409,7 +404,7 @@ pub fn over(whose: Of, hovered: bool, window: &mut Window, cx: &mut App) {
 
 /// The same, for an address: its contact's, if it has one.
 pub fn over_address(address: &str, hovered: bool, window: &mut Window, cx: &mut App) {
-    let store = cx.global::<Store>();
+    let store = cx.store();
     if let Some(id) = store
         .contact_of(address)
         .log_err("find a contact")

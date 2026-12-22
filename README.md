@@ -162,7 +162,7 @@ A build run from the checkout needs `--db`. One Waterway at a time has a databas
 ```sh
 cargo run -- --db /tmp/mail.db                 # a new database starts with sample mail
 cargo run -- --db /tmp/mail.db --empty         # a new one without it
-cargo run -- --db /tmp/mail.db --mail FILE.json  # a new one with a JSON file's mail (src/mail_file.rs)
+cargo run -- --db /tmp/mail.db --mail FILE.json  # a new one with a JSON file's mail (core/src/mail_file.rs)
 cargo run -- --db /tmp/mail.db --preview       # a new one, with the preview's threads and pictures
 cargo run -- --db /tmp/mail.db --my-picture FILE --my-signatures FILE.json  # a new one, with mine
 cargo run -- --db /tmp/mail.db --server URL --user NAME  # a new one, syncing with a JMAP account
@@ -375,13 +375,72 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 
 ## Code
 
-Paths are under `src/`. Each file's own header says more.
+Two crates. Each file's own header says more.
+
+- **`core/`** (`waterway-core`) is everything but the screens. It has no gpui in it, so an iPhone app or another framework could be built on it. `script/check-core` makes sure of that, and that it builds for an iPhone.
+- **`src/`** (`waterway`) is the Mac app, in gpui. It draws what the core has and passes on what's done.
+
+A module in both, like `mail.rs`, is the core's logic there, and what gpui needs of it here: a global, events, a background task. The app calls the core's modules as its own (`crate::rich`), and the open database is `cx.store()`. What the core has to say comes back as a value, or through a channel the app drains on its main thread (`sync::start`).
+
+### The core
+
+Paths are under `core/src/`.
 
 | File | |
 |---|---|
-| `main.rs` | arguments, globals, menus, the main window closing and opening again, `off_screen`, `place_window` |
+| `lib.rs` | `LogErr`, the debug log, and the switch that keeps the front end's tests off the network |
+| `mail.rs` | what the keys do to mail and contacts, what asks first, and undo (`Actions`) |
+| `navigation.rs` | the tabs, their drawers and keys |
+| `store.rs` | the database: opening it, mail coming in, senders, remote content, search |
+| `store/schema.rs` | the tables and their migrations |
+| `store/model.rs`, `store/mailbox.rs`, `store/rows.rs` | what the app reads and writes, the mailboxes, rows read into structs |
+| `store/changes.rs` | moves, read state, deleting for good, the queue's changes |
+| `store/drafts.rs`, `store/attaching.rs` | drafts, and their files |
+| `store/cache.rs` | downloaded attachments |
+| `store/contacts.rs`, `store/held.rs` | contacts, messages held out of a thread |
+| `store/settings.rs` | signatures, language rules, words, settings |
+| `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
+| `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
+| `sync/outgoing.rs` | the queue sent: moves, drafts, mail |
+| `sync/backfill.rs` | all of the server's mail brought in |
+| `sync/records.rs`, `sync/cards.rs` | the records and the address book, read and written |
+| `sync/import.rs`, `import.rs` | an mbox imported into the account; read and planned |
+| `recovery.rs` | point-in-time recovery: the hook, the archiving thread, the command line |
+| `recovery/wal.rs`, `recovery/archive.rs`, `recovery/archiver.rs` | SQLite's log read, the archive's files, commits copied into it |
+| `recovery/restore.rs`, `recovery/maintain.rs` | restoring, and keeping the archive to 30 days |
+| `jmap.rs` | the JMAP client |
+| `account.rs`, `config.rs` | the account, its token in the Keychain, connecting; `config.toml` |
+| `headers.rs`, `dmarc.rs` | a message's header section; whether it's from who it says |
+| `address.rs`, `query.rs` | addresses parsed and written, a search's words parsed |
+| `contacts.rs` | contacts in order, found and suggested |
+| `contact_picture.rs` | a contact's picture read, cropped and kept |
+| `faces.rs` | the faces drawn for contacts with no picture |
+| `memo.rs` | who a message went to, and a forward's header |
+| `rich.rs` | rich text, and our subset of HTML and plain text written from it |
+| `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
+| `rich/edit.rs` | rich text kept in step with edits |
+| `rich/forward.rs` | forwards found in a message's text |
+| `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
+| `format.rs` | dates, sizes, quoting and forwarding |
+| `find.rs` | words found in a text |
+| `images.rs` | images in mail: fetched, checked, made pixels |
+| `spelling.rs` | spellchecking, suggestions and diacritics |
+| `languages.rs` | language rules |
+| `quarantine.rs` | files from mail marked as downloaded |
+| `uploads.rs` | how far each file being sent has got |
+| `color.rs` | colors in OKLCH, in Display P3's values |
+| `app_log.rs` | the log file |
+| `sample.rs`, `sample/scenarios.rs`, `sample/pictures.rs`, `mail_file.rs` | sample mail, the preview's threads and pictures, mail from a JSON file |
+
+### The Mac app
+
+Paths are under `src/`.
+
+| File | |
+|---|---|
+| `main.rs` | arguments, globals, menus, the main window closing and opening again, `place_window` |
 | `keys.rs` | the mail actions, their bindings, the number row by position |
-| `mail.rs` | what the keys do to mail and contacts, what asks first, undo, the events windows listen to |
+| `mail.rs` | the core's `mail.rs` for every window: the one `Mail`, the events windows listen to, what shakes |
 | `root.rs` | the main window: the page shown, search, actions on mail |
 | `root/toolbar.rs` | the toolbar: tabs, the search field, its menus |
 | `root/pages.rs` | Contacts and a contact's page, the editor, Settings, writing, and the ways back |
@@ -391,7 +450,6 @@ Paths are under `src/`. Each file's own header says more.
 | `root/contact_moves.rs` | contacts moved between drawers |
 | `root/drawers.rs` | the drawers along the bottom, and one coming up for a flight |
 | `root/find.rs` | the find field in the toolbar |
-| `navigation.rs` | the tabs, their drawers and keys |
 | `tab_pill.rs` | the open tab's pill, sliding |
 | `email_window.rs` | a message in its own window |
 | `mail_list.rs` | the list of messages: a mailbox's, a search's, a contact's |
@@ -405,16 +463,14 @@ Paths are under `src/`. Each file's own header says more.
 | `email_view/band.rs` | the band over a new or blocked sender's mail, and in Spam |
 | `email_view/image_menu.rs` | the menu on an image |
 | `email_view/finding.rs` | finding in the open thread |
-| `find.rs` | words found in a text |
-| `memo.rs` | who a message went to, and a forward's header |
+| `memo.rs` | who a message went to, and a forward's header, drawn |
 | `margin.rs` | who wrote a message, beside its sheet |
 | `quote_button.rs` | the button that shows and hides a quote |
 | `original.rs` | the original in a private web view |
 | `opening.rs` | links and files opened with macOS's `open`; nothing off screen |
-| `images.rs` | images in mail: loaded, checked, scaled, kept |
-| `attachments.rs`, `quarantine.rs` | attachments opened, and saved to Downloads; marked as downloaded |
+| `images.rs` | images in mail as gpui draws them: loaded in the background, kept while they're shown |
+| `attachments.rs` | attachments opened, and saved to Downloads |
 | `downloads.rs` | attachments downloaded in the background |
-| `uploads.rs` | how far each file being sent has got |
 | `compose.rs` | writing a message: fields, recipients, draft, sending |
 | `compose/band.rs` | the band under it: language, formatting, Discard, Send |
 | `compose/files.rs` | the files it carries |
@@ -423,51 +479,23 @@ Paths are under `src/`. Each file's own header says more.
 | `text_field/{editing,input,movement,keys}.rs` | changes and undo, macOS's text input, the cursor and the selection, key bindings |
 | `text_field/{formatting,links,words,menu}.rs` | styles and lists, the link popup, spelling and diacritics, the right-click menus |
 | `text_field/{layout,element,pictures}.rs` | lines shaped and wrapped, drawing them, images in text |
-| `rich.rs` | rich text, and our subset of HTML and plain text written from it |
-| `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
-| `rich/edit.rs` | rich text kept in step with edits |
-| `rich/forward.rs` | forwards found in a message's text |
-| `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
-| `format.rs` | dates, sizes, quoting and forwarding |
-| `spelling.rs`, `spelling_walk.rs` | spellchecking and diacritics, `⌘S` through the misspellings |
-| `languages.rs`, `input_source.rs` | language rules, the keyboard following the language |
-| `address.rs`, `query.rs` | addresses parsed and written, a search's words parsed |
-| `contacts.rs` | contacts in order, found and suggested |
+| `spelling.rs`, `spelling_walk.rs` | the dictionaries loaded in the background, `⌘S` through the misspellings |
+| `input_source.rs` | the keyboard following the language |
 | `contact_list.rs` | the contacts' index |
 | `contact_card.rs`, `hover_card.rs` | a contact's card, on their page and over any page |
 | `contact_editor.rs` | editing and adding a contact |
-| `contact_picture.rs`, `picture_crop.rs` | a contact's picture read and cropped |
-| `avatars.rs`, `faces.rs`, `feather.rs` | pictures as drawn, drawn faces, soft edges |
+| `avatars.rs`, `feather.rs` | pictures as drawn, soft edges |
 | `confirm.rs`, `confirm/bubble.rs` | questions, and where their bubble goes |
+| `picture_crop.rs` | cropping a contact's picture |
 | `settings_page.rs`, `settings_page/account.rs`, `secret_field.rs` | Settings, its Account, and the token's field |
 | `help.rs`, `empty.rs` | the shortcuts panel, empty lists' drawings |
 | `flight.rs`, `glide.rs`, `shake.rs`, `wheel.rs` | motion: envelopes, gliding columns, a refused move, a smooth mouse wheel |
 | `fold.rs`, `fold/paper.rs`, `underline.rs` | the folded corner, its outline and shadow, the line under a name |
 | `theme.rs`, `color.rs`, `ui.rs`, `fonts.rs`, `layout.rs` | colors, shared pieces and buttons, fonts, the columns |
 | `window_state.rs`, `dock.rs`, `pasteboard.rs` | the window's place, the Dock's badge, HTML on the pasteboard |
-| `account.rs`, `config.rs` | the account, its token in the Keychain, connecting; `config.toml` |
-| `jmap.rs` | the JMAP client |
-| `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
-| `sync/outgoing.rs` | the queue sent: moves, drafts, mail |
-| `sync/backfill.rs` | all of the server's mail brought in |
-| `sync/records.rs`, `sync/cards.rs` | the records and the address book, read and written |
-| `sync/import.rs`, `import.rs` | an mbox imported into the account; read and planned |
-| `headers.rs`, `dmarc.rs` | a message's header section; whether it's from who it says |
-| `store.rs` | the database: opening it, mail coming in, senders, remote content, search |
-| `store/schema.rs` | the tables and their migrations |
-| `store/model.rs`, `store/mailbox.rs`, `store/rows.rs` | what the app reads and writes, the mailboxes, rows read into structs |
-| `store/changes.rs` | moves, read state, deleting for good, the queue's changes |
-| `store/drafts.rs`, `store/attaching.rs` | drafts, and their files |
-| `store/cache.rs` | downloaded attachments |
-| `store/contacts.rs`, `store/held.rs` | contacts, messages held out of a thread |
-| `store/settings.rs` | signatures, language rules, words, settings |
-| `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
-| `recovery.rs` | point-in-time recovery: the hook, the archiving thread, the command line |
-| `recovery/wal.rs`, `recovery/archive.rs`, `recovery/archiver.rs` | SQLite's log read, the archive's files, commits copied into it |
-| `recovery/restore.rs`, `recovery/maintain.rs` | restoring, and keeping the archive to 30 days |
+| `store.rs`, `sync.rs`, `account.rs`, `config.rs` | what gpui needs of the core's: the database open, the sync running, the account being connected |
 | `vacuuming.rs` | the vacuum's screen as the app starts |
-| `app_log.rs`, `input_log.rs` | the log file, and the input events the VM's driver waits for |
-| `sample.rs`, `sample/scenarios.rs`, `sample/pictures.rs`, `mail_file.rs` | sample mail, the preview's threads and pictures, mail from a JSON file |
+| `input_log.rs` | the input events the VM's driver waits for |
 | `ui_tests.rs`, `ui_tests/` | the UI tested off screen |
 
 ## Storage
@@ -487,7 +515,8 @@ Paths are under `src/`. Each file's own header says more.
 ```sh
 cargo fmt --check
 cargo clippy --all-targets        # and again with --features ui-tests
-cargo test                        # storage, actions and undo, sync logic, recovery, parsing, formatting
+cargo test                        # both crates: storage, actions and undo, sync logic, recovery, parsing, formatting
+script/check-core                 # the core on its own: no UI framework, and it builds for an iPhone
 script/ui-test [scenario...]      # the UI off screen on this Mac (--list names the scenarios)
 script/stalwart test              # the sync against the local Stalwart
 script/vm/e2e core                # the app in a macOS VM, its core tier
@@ -496,7 +525,7 @@ script/cargo-link-test            # script/cargo-link, on fixtures and real buil
 script/prune-e2e-runs-test        # script/prune-e2e-runs, on fixtures
 ```
 
-Before each commit: formatting, both Clippy runs and `cargo test`. After a UI change: `script/ui-test`, `script/vm/e2e core` and the scenarios it touches. After a change to the sync: `script/stalwart test`. Before merging a phase: `script/vm/e2e full`.
+Before each commit: formatting, both Clippy runs, `cargo test`, and after a change in `core/` `script/check-core`. From the root, Cargo goes over both crates. `cargo test -p waterway-core` runs the core's tests alone. After a UI change: `script/ui-test`, `script/vm/e2e core` and the scenarios it touches. After a change to the sync: `script/stalwart test`. Before merging a phase: `script/vm/e2e full`.
 
 **Off screen.** `script/ui-test` runs each scenario (`src/ui_tests/`) in a process of its own, on a new database, in the app's own window at -10000,-10000. Keys go straight to gpui, time is gpui's test clock, and checks read the log, the database and the test clipboard. Nothing shows on screen or reaches past the app. The window is never active, so focus and blur, macOS's text system, keyboard layouts and real windows are the VM's to test. Logs, databases and pictures are in `target/ui-tests/<scenario>/`.
 

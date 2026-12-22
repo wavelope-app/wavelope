@@ -10,7 +10,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::color::oklch;
-use crate::store::{ContactStatus, Mailbox, Store};
+use crate::store::{ContactStatus, Mailbox, StoreContext as _};
 
 /// The font for everything: Atkinson Hyperlegible Next, compiled in (`fonts.rs`).
 pub const SANS: &str = crate::fonts::FAMILY;
@@ -632,7 +632,7 @@ pub fn theme(cx: &App) -> &Theme {
 /// Reads the saved mode and sets the theme before the first window opens.
 pub fn init(cx: &mut App) {
     let mode = cx
-        .global::<Store>()
+        .store()
         .setting("theme")
         .ok()
         .flatten()
@@ -645,7 +645,7 @@ pub fn init(cx: &mut App) {
 
 /// Switches the mode, remembers it, and makes the native window chrome follow along.
 pub fn set_mode(mode: ThemeMode, window: &mut Window, cx: &mut App) {
-    let result = cx.global::<Store>().set_setting("theme", mode.code());
+    let result = cx.store().set_setting("theme", mode.code());
     result.log_err("save the appearance");
     cx.set_window_appearance(native_appearance(mode));
     let theme = Theme::resolve(mode, window.appearance());

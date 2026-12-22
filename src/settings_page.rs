@@ -22,7 +22,7 @@ use crate::layout::{self, Layout};
 use crate::mail_list;
 use crate::secret_field::{SecretField, SecretFieldEvent};
 use crate::spelling::{self, Language};
-use crate::store::Store;
+use crate::store::StoreContext as _;
 use crate::store::cards::news_rule;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -86,7 +86,7 @@ impl SettingsPage {
         let scroll = ScrollHandle::new();
         // My file read again: what it names now (`config.rs`), never watched.
         crate::config::reload(cx);
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let rules = store.language_rules().unwrap_or_default();
         let stored = (crate::config::named(cx))
             .or_else(|| store.sync_account().log_err("read the account").flatten());
@@ -327,7 +327,7 @@ impl SettingsPage {
     }
 
     fn reload_rules(&mut self, cx: &mut Context<Self>) {
-        self.rules = cx.global::<Store>().language_rules().unwrap_or_default();
+        self.rules = cx.store().language_rules().unwrap_or_default();
         cx.notify();
     }
 
@@ -343,7 +343,7 @@ impl SettingsPage {
             return;
         };
         let language = self.new_language;
-        if let Err(error) = cx.global::<Store>().set_language_rule(&pattern, language) {
+        if let Err(error) = cx.store().set_language_rule(&pattern, language) {
             self.error = Some(format!("Couldn't save it: {error:#}").into());
             cx.notify();
             return;
@@ -356,14 +356,14 @@ impl SettingsPage {
     }
 
     fn set_rule_language(&mut self, pattern: String, language: Language, cx: &mut Context<Self>) {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let result = store.set_language_rule(&pattern, language);
         result.log_err(format_args!("change the rule for {pattern}"));
         self.reload_rules(cx);
     }
 
     fn remove_rule(&mut self, pattern: String, cx: &mut Context<Self>) {
-        let result = cx.global::<Store>().remove_language_rule(&pattern);
+        let result = cx.store().remove_language_rule(&pattern);
         result.log_err(format_args!("remove the rule for {pattern}"));
         log::info!("removed language rule {pattern}");
         self.reload_rules(cx);

@@ -1150,7 +1150,7 @@ fn spans_from(spans: &[Span], range: Range<usize>) -> &[Span] {
 
 /// The number the numbered list item `index` shows: one more than the item before it at its
 /// depth, in the same list.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn item_number(paragraphs: &[Paragraph], index: usize) -> usize {
     let Some(Kind::Item { depth, .. }) = paragraphs.get(index).map(|p| &p.kind) else {
         return 0;

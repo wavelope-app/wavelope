@@ -11,7 +11,7 @@ use crate::keys::{ApproveSender, Block};
 use crate::layout;
 use crate::mail;
 use crate::root;
-use crate::store::{Mailbox, RemoteContent, Store};
+use crate::store::{Mailbox, RemoteContent, StoreContext as _};
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
 
@@ -165,7 +165,7 @@ impl EmailView {
                 .child("Load images")
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.select(index, false, cx);
-                    let loaded = cx.global::<Store>().load_remote(id);
+                    let loaded = cx.store().load_remote(id);
                     if loaded.log_err("load a message's images").is_some() {
                         log::info!("loading the images of email {id}, not confirmed as theirs");
                         mail::message_changed(cx);

@@ -5,8 +5,6 @@
 //! for trying the app and for its tests, and starts with sample mail.
 
 mod account;
-mod address;
-mod app_log;
 mod attachments;
 mod avatars;
 mod color;
@@ -16,53 +14,36 @@ mod confirm;
 mod contact_card;
 mod contact_editor;
 mod contact_list;
-mod contact_picture;
-mod contacts;
-mod dmarc;
 mod dock;
 mod downloads;
 mod email_view;
 mod email_window;
 mod empty;
-mod faces;
 mod feather;
-mod find;
 mod flight;
 mod fold;
 mod fonts;
-mod format;
 mod glide;
-mod headers;
 mod help;
 mod hover_card;
 mod images;
-mod import;
 mod input_log;
 mod input_source;
-mod jmap;
 mod keys;
-mod languages;
 mod layout;
 mod list_scroll;
 mod mail;
-mod mail_file;
 mod mail_list;
 mod margin;
 mod marks;
 mod memo;
-mod navigation;
 mod opening;
 mod original;
 mod pasteboard;
 mod picture_crop;
 mod pills;
-mod quarantine;
-mod query;
 mod quote_button;
-mod recovery;
-mod rich;
 mod root;
-mod sample;
 mod secret_field;
 mod settings_page;
 mod shake;
@@ -77,14 +58,20 @@ mod ui;
 #[cfg(feature = "ui-tests")]
 mod ui_tests;
 mod underline;
-mod uploads;
 mod vacuuming;
 mod wheel;
 mod window_state;
 
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::time::Instant;
+
+// The core (`core/`), its modules called as if they were the app's. One that's in both crates
+// is the app's here (`store`, `mail`, `sync`…): the core's, and what gpui needs of it.
+use waterway_core::{
+    LogErr, address, app_log, contact_picture, contacts, debug_log, debugging, faces, find, format,
+    jmap, languages, mail_file, navigation, off_screen, quarantine, recovery, resolved, rich,
+    sample, uploads,
+};
 
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, DisplayId, Menu, MenuItem, OsAction, Render,
@@ -94,7 +81,7 @@ use gpui::{
 use keys::{CloseWindow, Minimize, Quit, Zoom};
 use root::Root;
 use spelling::Spelling;
-use store::Store;
+use store::{Store, StoreContext as _};
 
 struct Args {
     database: PathBuf,
@@ -436,29 +423,6 @@ impl Args {
     }
 }
 
-/// `path` as the file system has it, whether or not it's there yet: absolute, and through what
-/// there is of it (its symbolic links, each name's own capitals), `..` taken out.
-fn resolved(path: &Path) -> PathBuf {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut real = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::CurDir => {}
-            // What's before it is real by now, or isn't there: either way its parent is this.
-            std::path::Component::ParentDir => {
-                real.pop();
-            }
-            part => {
-                real.push(part);
-                if let Ok(there) = real.canonicalize() {
-                    real = there;
-                }
-            }
-        }
-    }
-    real
-}
-
 /// Whether `database` is in the folder `mine` is in, or under it, however its path is written.
 /// Capitals don't tell two apart (they don't on a Mac's disk, usually): when in doubt, it is.
 fn within_folder_of(database: &Path, mine: &Path) -> bool {
@@ -496,18 +460,6 @@ fn installed() -> bool {
     installed_at(&exe, &home.canonicalize().unwrap_or(home))
 }
 
-/// Whether the UI runs off screen, under its tests (`ui_tests.rs`): then nothing reaches past the
-/// app on the Mac they run on (the pasteboard, the browser, Finder, the keyboard's input source,
-/// the network), and its windows open off screen, not taking the keyboard (`place_window`).
-#[cfg(feature = "ui-tests")]
-pub use ui_tests::running as off_screen;
-
-/// Whether the UI runs off screen, under its tests: never without the `ui-tests` feature.
-#[cfg(not(feature = "ui-tests"))]
-pub fn off_screen() -> bool {
-    false
-}
-
 /// A window's options, as it opens: off screen while the UI's tested (`off_screen`), where it
 /// doesn't take the keyboard either.
 pub fn place_window(mut options: WindowOptions) -> WindowOptions {
@@ -525,46 +477,6 @@ pub fn place_window(mut options: WindowOptions) -> WindowOptions {
 /// waiting (`ui_tests.rs`). Never `Instant::now` for those (clippy.toml disallows it).
 pub fn now(cx: &App) -> Instant {
     cx.background_executor().now()
-}
-
-/// Whether `WATERWAY_DEBUG` is set, as the app starts: the log goes to stderr.
-pub fn debugging() -> bool {
-    static SET: LazyLock<bool> = LazyLock::new(|| std::env::var_os("WATERWAY_DEBUG").is_some());
-    *SET
-}
-
-/// A failure there's nothing to do about but go on: `result.log_err("save the draft")` prints
-/// `failed to save the draft: …` (with what caused it) to stderr, and the log (`app_log`) has
-/// it, of the caller's module; it gives `None`.
-pub trait LogErr<T> {
-    #[track_caller]
-    fn log_err(self, what: impl std::fmt::Display) -> Option<T>;
-}
-
-impl<T, E: std::fmt::Display> LogErr<T> for Result<T, E> {
-    #[track_caller]
-    fn log_err(self, what: impl std::fmt::Display) -> Option<T> {
-        let caller = std::panic::Location::caller();
-        self.map_err(|error| {
-            eprintln!("failed to {what}: {error:#}");
-            app_log::write(
-                log::Level::Error,
-                app_log::area_of_file(caller.file()),
-                &format_args!("failed to {what}: {error:#}"),
-            );
-        })
-        .ok()
-    }
-}
-
-/// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
-/// these lines).
-pub fn debug_log(message: std::fmt::Arguments) {
-    #[cfg(feature = "ui-tests")]
-    ui_tests::log(message);
-    if debugging() {
-        eprintln!("[waterway] {message}");
-    }
 }
 
 fn main() {
@@ -644,9 +556,9 @@ fn main() {
     // window, again, as Mail's viewer comes back.
     app.on_reopen(root::show_main_window);
     app.run(move |cx: &mut App| {
-        cx.set_global(overrides);
+        account::set_overrides(overrides, cx);
         if let Some(config) = config {
-            cx.set_global(config);
+            config::set_file(config, cx);
         }
         init(store, cx);
         keys::let_shift_option_tab_through();
@@ -712,7 +624,7 @@ fn main() {
 /// due, the window shows it first (`vacuuming.rs`), and the rest waits till it's done. The
 /// off-screen tests start so too (`ui_tests.rs`).
 fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -> AnyWindowHandle {
-    let path = cx.global::<Store>().path().map(Path::to_path_buf);
+    let path = cx.store().path().map(Path::to_path_buf);
     if let (Some(due), Some(path)) = (vacuum, path) {
         return vacuuming::start(due, path, options, cx);
     }
@@ -724,8 +636,8 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
 /// database's written there, `config::on_start`), what's left in `Attachments/` that no message
 /// names cleared, the sync, and the Trash's purge.
 pub fn started(cx: &mut App) {
-    if let Some(file) = cx.try_global::<config::ConfigFile>() {
-        let done = config::on_start(file, cx.global::<Store>());
+    if let Some(file) = config::file(cx) {
+        let done = config::on_start(file, cx.store());
         if let Some(said) = done
             .log_err("take up the account in the config file")
             .flatten()
@@ -735,8 +647,8 @@ pub fn started(cx: &mut App) {
         config::reload(cx);
     }
     // Before the sync downloads anything, or anything's attached.
-    (cx.global::<Store>().sweep_attachments()).log_err("clear the attachments no message names");
-    if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
+    (cx.store().sweep_attachments()).log_err("clear the attachments no message names");
+    if let Some(path) = cx.store().path().map(Path::to_path_buf) {
         sync::start(path, cx);
     }
     mail::purge_hourly(cx);
@@ -745,7 +657,7 @@ pub fn started(cx: &mut App) {
 /// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the
 /// database, the fonts and theme, and the key bindings.
 fn init(store: Store, cx: &mut App) {
-    cx.set_global(store);
+    cx.set_store(store);
     fonts::load(cx);
     theme::init(cx);
     avatars::init(cx);

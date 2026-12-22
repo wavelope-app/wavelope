@@ -134,7 +134,7 @@ const LONGEST_NAME: usize = 240;
 /// A name that stays inside its folder and says what it is: no path separators, not empty, not
 /// hidden, no invisible marks that turn it around, and not too long to be written (cut before its
 /// extension, which says what opens it).
-pub(crate) fn file_name(name: &str) -> String {
+pub fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| {

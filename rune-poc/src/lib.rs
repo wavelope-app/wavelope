@@ -1,9 +1,9 @@
 //! Waterway's message editor and its animations in Rune, to hold against the Mac app's gpui ones
 //! (`doc/rune-vs-gpui.md` does). `README.md` says how to run it.
 //!
-//! The domain modules under `#[path]` are the Mac app's own files, compiled as they are.
+//! The domain modules under `#[path]` are Waterway's own files, compiled as they are.
 
-#[path = "../../src/address.rs"]
+#[path = "../../core/src/address.rs"]
 #[allow(dead_code)]
 mod address;
 mod compose;
@@ -11,7 +11,7 @@ mod flight;
 mod fold;
 #[allow(dead_code)]
 mod icons;
-#[path = "../../src/languages.rs"]
+#[path = "../../core/src/languages.rs"]
 #[allow(dead_code)]
 mod languages;
 mod links;

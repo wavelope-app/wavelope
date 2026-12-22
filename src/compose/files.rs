@@ -48,7 +48,7 @@ use crate::layout;
 use crate::mail;
 use crate::memo;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailId, Store};
+use crate::store::{Attachment, Email, EmailId, Store, StoreContext as _};
 use crate::text_field::Paste;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
@@ -106,7 +106,7 @@ pub(super) struct Limits {
 
 impl Limits {
     fn read(cx: &App) -> Limits {
-        let store = cx.global::<Store>();
+        let store = cx.store();
         let read = |key: &str| {
             (store.sync_value(key).ok().flatten()).and_then(|value| value.parse::<u64>().ok())
         };
@@ -250,7 +250,7 @@ impl ComposeView {
         let Some(id) = self.draft_id else {
             return;
         };
-        let store = cx.global::<Store>();
+        let store = cx.store();
         if let Some(files) = store
             .attachments(id)
             .log_err("read the draft's attachments")
@@ -425,9 +425,7 @@ impl ComposeView {
         cx: &mut Context<Self>,
         attach: impl FnOnce(&Store, EmailId) -> Result<Attachment>,
     ) {
-        let attached = self
-            .ensure_saved(cx)
-            .and_then(|id| attach(cx.global::<Store>(), id));
+        let attached = self.ensure_saved(cx).and_then(|id| attach(cx.store(), id));
         match attached {
             Ok(file) => {
                 debug_log(format_args!("compose: attached attachment {}", file.id));
@@ -459,7 +457,7 @@ impl ComposeView {
             debug_log(format_args!("compose: left out attachment {}", file.id));
             self.edited(cx);
         } else if let Some(id) = self.draft_id {
-            match cx.global::<Store>().remove_attachment(id, file.id) {
+            match cx.store().remove_attachment(id, file.id) {
                 Ok(()) => {
                     debug_log(format_args!("compose: removed attachment {}", file.id));
                     self.reload_files(cx);

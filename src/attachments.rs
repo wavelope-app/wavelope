@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use gpui::App;
 
-use crate::store::{Attachment, Store};
+use crate::store::{Attachment, StoreContext as _};
 
 /// How many names `unique` tries before it gives up (`faktura-999.pdf`).
 const MOST_NAMES: usize = 999;
@@ -146,10 +146,7 @@ pub fn kind_icon(attachment: &Attachment) -> &'static str {
 /// database, so they never reach the Mac's).
 pub fn downloads_dir(cx: &App) -> PathBuf {
     if crate::off_screen() {
-        return cx
-            .global::<Store>()
-            .attachments_dir()
-            .with_file_name("Downloads");
+        return cx.store().attachments_dir().with_file_name("Downloads");
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     home.join("Downloads")

@@ -1,4 +1,4 @@
-//! Where each mailbox is in the window: a drawer along the bottom of a tab's pages. The toolbar's
+//! Where each mailbox is in the app: a drawer along the bottom of a tab's pages. The toolbar's
 //! tabs are the Inbox, whose drawers are the archive, Sort through (the inbox itself), Get back
 //! to, Blocked, Spam and the Trash; Writings, whose drawers are Sent and Drafts; News, whose
 //! drawers are its archive, the latest news (News itself) and Read later; and Contacts, no

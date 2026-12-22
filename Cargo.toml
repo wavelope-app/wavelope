@@ -9,39 +9,28 @@ description = "Waterway: a JMAP email client for macOS"
 name = "waterway"
 path = "src/main.rs"
 
+[workspace]
+members = [".", "core"]
+# What `cargo build`, `test` and `clippy` go over from here: both. (ios/ and rune-poc/ are
+# workspaces of their own.)
+default-members = [".", "core"]
+
 [dependencies]
+# Everything but the screens: the store, the sync, parsing, rich text, spelling.
+waterway-core = { path = "core" }
 # gpui from git master (zed-industries/zed default branch). Cargo.lock pins the exact commit,
 # the same one Self uses.
 gpui = { git = "https://github.com/zed-industries/zed" }
 # `runtime_shaders` compiles the Metal shaders at launch, so the Command Line Tools are enough
 # (no full Xcode with the `metal` compiler needed).
 gpui_platform = { git = "https://github.com/zed-industries/zed", features = ["font-kit", "runtime_shaders"] }
-spellbook = "0.4"
 unicode-segmentation = "1.12"
-# `bundled` builds SQLite with FTS5, used for search (BM25 ranking). `hooks`: the WAL hook that
-# wakes the archive (recovery.rs) after each commit; `backup`: a restore written into the live
-# database in one transaction.
-rusqlite = { version = "0.37", features = ["bundled", "hooks", "backup"] }
-# `serde`: dates in the JSON mail file (`--mail`).
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 anyhow = "1"
-# Reading mail from a JSON file into a new database (`--mail`, mail_file.rs).
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-# My account's server and username in a file of mine (config.rs), edited as it's written: its
-# comments and the rest of it kept. The version gpui already builds.
-toml_edit = "0.25"
-# A message's HTML part, parsed as a browser does and walked as a tree (rich/from_html.rs):
-# html5ever inside, with Servo's CSS selectors. `html5ever` itself for its table of named
-# characters, which text parts have left in them (rich/from_text.rs).
-scraper = "0.29"
-html5ever = "0.40"
-ego-tree = "0.11"
 # The keyboard follows the message's language (input_source.rs): the window's
-# NSTextInputContext and the list of enabled input sources; NSImage reads a picture the image
-# crate can't (HEIC: contact_picture.rs); the Dock's badge (dock.rs); the default browser, for
-# an image in a message's text, and the Downloads stack bouncing for one saved there
-# (email_view/image_menu.rs). The same versions gpui builds.
+# NSTextInputContext and the list of enabled input sources; the Dock's badge (dock.rs); the
+# default browser, for an image in a message's text, and the Downloads stack bouncing for one
+# saved there (email_view/image_menu.rs). The same versions gpui builds.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSApplication", "NSDockTile", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
 # With `WATERWAY_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
@@ -53,36 +42,33 @@ block2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKWebpagePreferences", "WKNavigationDelegate", "WKNavigationAction", "WKNavigation"] }
 core-foundation = "0.10"
 raw-window-handle = "0.6"
-ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
-# An image in a message's HTML written into it, a `data:` URL (images.rs): decoded as a browser
-# does. The version gpui's SVG renderer (usvg) already builds.
-data-url = "0.3"
-# A contact's picture, made small and square (contact_picture.rs), and the off-screen tests'
-# pictures, saved with the Display P3 profile their pixels are in: the version and the formats
-# gpui builds.
+# Pixels handed to gpui (images.rs, picture_crop.rs), and the off-screen tests' pictures, saved
+# with the Display P3 profile their pixels are in: the version and the formats gpui builds.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 
-# The JMAP account's token, in the Keychain (account.rs): the version native-tls already builds.
-security-framework = "3"
-# The sync's news for the main thread (`sync.rs`): gpui's own dependency.
-async-channel = "2"
-
-# The app's log (app_log.rs): the logger gpui and its crates log to as well, the version they
+# The log (the core's app_log.rs): the logger gpui and its crates log to as well, the version they
 # build.
 log = "0.4"
+# The vacuum's thread telling the main one it's done (vacuuming.rs): gpui's own dependency.
+async-channel = "2"
+# `--records`' output (main.rs).
+serde_json = "1"
 
-# The recovery archive's files, gzipped (recovery.rs): the version ureq's gzip already builds.
-flate2 = "1"
-
-# Private directories for downloaded mail attachments.
+# A private directory for an image opened in the browser (email_view/image_menu.rs).
 tempfile = "3"
 
-# Render mail SVGs with external image resolvers disabled.
+# The feathered pictures' SVGs drawn (feather.rs).
 resvg = { version = "0.49", default-features = false }
+
+# The database looked into by the UI's tests, as the app doesn't.
+rusqlite = { version = "0.37", optional = true }
+
+[dev-dependencies]
+waterway-core = { path = "core", features = ["test-support"] }
 
 [features]
 # The UI tested off screen on this Mac (ui_tests.rs, script/ui-test): gpui's test platform.
-ui-tests = ["gpui/test-support", "gpui_platform/test-support"]
+ui-tests = ["gpui/test-support", "gpui_platform/test-support", "dep:rusqlite"]
 
 [profile.dev.package."*"]
 opt-level = 2

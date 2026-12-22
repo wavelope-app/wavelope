@@ -463,12 +463,12 @@ case "$command" in
     import "$1" "$2" "${3:-inbox}" "" "${@:4}"
     ;;
   test)
-    # The sync's tests against the server (src/sync/tests.rs), as test@example.com, one at a
+    # The sync's tests against the server (core/src/sync/tests.rs), as test@example.com, one at a
     # time: they share the account.
     up
     WATERWAY_JMAP_SERVER=$url WATERWAY_JMAP_TOKEN=$(key test) \
       WATERWAY_JMAP_FRIEND_TOKEN=$(key friend) \
-      exec cargo test --bin waterway sync::tests -- --ignored --test-threads=1 "$@"
+      exec cargo test -p waterway-core sync::tests -- --ignored --test-threads=1 "$@"
     ;;
   run)
     user=${1:?which user?}

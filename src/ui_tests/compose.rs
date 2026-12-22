@@ -16,6 +16,7 @@ use std::time::Duration;
 use gpui::{Font, FontStyle, FontWeight};
 
 use super::{Checked, MAIL, Ui};
+use crate::store::StoreContext as _;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -508,7 +509,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("A signature that's a sign-off (—Ja) goes without the `-- ` over it, shown and sent");
     ui.cx.update(|cx| {
-        let store = cx.global::<crate::store::Store>();
+        let store = cx.store();
         (store.set_signature(crate::spelling::Language::Slovak, "—Ja"))
             .expect("set my Slovak signature");
     });

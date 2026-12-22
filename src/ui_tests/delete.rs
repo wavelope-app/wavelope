@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::{Checked, MAIL, Ui};
 use crate::mail::{self, MailAction};
+use crate::store::StoreContext as _;
 use crate::text_field;
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -237,7 +238,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(400));
     let build_id = crate::store::EmailId(build);
     ui.cx.update(|cx| {
-        let store = cx.global::<crate::store::Store>();
+        let store = cx.store();
         mail::apply(store, MailAction::Archive, build_id).expect("archive it");
         mail::changed_on_server(cx);
     });

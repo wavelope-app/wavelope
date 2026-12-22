@@ -28,7 +28,7 @@ use objc2_web_kit::{
 use crate::LogErr;
 use crate::debug_log;
 use crate::keys::CloseWindow;
-use crate::store::{Attachment, Email, EmailId, RemoteContent, Store};
+use crate::store::{Attachment, Email, EmailId, RemoteContent, Store, StoreContext as _};
 use crate::theme::theme;
 
 /// The window's size when it opens: about as wide as mail is laid out for.
@@ -45,7 +45,7 @@ pub fn open(email: &Email, cx: &mut App) {
         return;
     }
     // Its inline images first, from the server if they aren't here (in the background).
-    let store = cx.global::<Store>();
+    let store = cx.store();
     if store.remote_content(email) == RemoteContent::Allowed {
         let wanted = inline_attachments(store, email.id);
         if wanted
@@ -61,7 +61,7 @@ pub fn open(email: &Email, cx: &mut App) {
 }
 
 fn show(email: &Email, cx: &mut App) {
-    let store = cx.global::<Store>();
+    let store = cx.store();
     let html = store.html(email.id).log_err("read the original");
     let Some(html) = html.flatten() else {
         return;

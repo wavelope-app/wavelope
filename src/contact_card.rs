@@ -26,7 +26,7 @@ use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::spelling::{self, Language};
-use crate::store::{Contact, ContactStatus, Store};
+use crate::store::{Contact, ContactStatus, StoreContext as _};
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -306,7 +306,7 @@ impl ContactCard {
                 }
             }
         }
-        let store = cx.global::<Store>();
+        let store = cx.store();
         self.signatures = match (&self.kind, contact.me) {
             (Kind::Page, true) => store
                 .signatures()

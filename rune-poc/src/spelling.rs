@@ -1,4 +1,4 @@
-//! Spelling, as the Mac app has it (`src/spelling.rs`, `src/text_field/words.rs`): English and
+//! Spelling, as the Mac app has it (`core/src/spelling.rs`, `src/text_field/words.rs`): English and
 //! Slovak Hunspell dictionaries compiled in, words learned or ignored, and the diacritics put on
 //! a Slovak word typed without them. The logic is the Mac app's, line for line; only the engine
 //! differs (`rune-hunspell` for `spellbook`), and what was a gpui global is a plain value here.

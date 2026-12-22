@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use super::{Checked, Ui};
+use crate::store::StoreContext as _;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let partnership = ui.id_of("Partnership opportunity");
@@ -199,7 +200,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let together = ui.same_thread(written, dinner);
     ui.check("a stranger writes in Jana's thread", together)?;
     let blocked = ui.cx.update(|cx| {
-        let store = cx.global::<crate::store::Store>();
+        let store = cx.store();
         let id = crate::store::EmailId(written);
         let done = crate::mail::apply(store, crate::mail::MailAction::Block, id);
         crate::mail::changed_on_server(cx);

@@ -5844,12 +5844,8 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "core-foundation",
- "data-url",
- "ego-tree",
- "flate2",
  "gpui",
  "gpui_platform",
- "html5ever",
  "image",
  "log",
  "objc2 0.6.5",
@@ -5858,6 +5854,30 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
  "raw-window-handle",
+ "resvg",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "unicode-segmentation",
+ "waterway-core",
+]
+
+[[package]]
+name = "waterway-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "chrono",
+ "data-url",
+ "ego-tree",
+ "flate2",
+ "html5ever",
+ "image",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "resvg",
  "rusqlite",
  "scraper",

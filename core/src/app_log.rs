@@ -77,13 +77,16 @@ pub fn write(level: Level, area: &str, message: &Arguments) {
     }
 }
 
-/// The area a line is of: the module of the app it's from (`waterway::sync` → `sync`, the
-/// crate's root `app`), or the crate, another's.
+/// The crates whose lines are the app's: the Mac app, and this one. A module in both is one area.
+const OURS: [&str; 2] = ["waterway", "waterway_core"];
+
+/// The area a line is of: the module of the app it's from (`waterway::sync` and
+/// `waterway_core::sync` → `sync`, a crate's root `app`), or the crate, another's.
 pub fn area(target: &str) -> &str {
     let mut parts = target.split("::");
     match (parts.next(), parts.next()) {
-        (Some("waterway"), Some(module)) => short(module),
-        (Some("waterway"), None) => "app",
+        (Some(krate), Some(module)) if OURS.contains(&krate) => short(module),
+        (Some(krate), None) if OURS.contains(&krate) => "app",
         (Some(krate), _) => krate,
         _ => target,
     }
@@ -98,12 +101,13 @@ fn short(module: &str) -> &str {
 }
 
 /// The area of the file a caller is in (`src/compose.rs` → `compose`, `src/root/drawers.rs` →
-/// `root`): a failure's, through `LogErr`.
+/// `root`, `core/src/store.rs` → `store`): a failure's, through `LogErr`.
 pub fn area_of_file(file: &str) -> &str {
+    let file = file.strip_prefix("core/").unwrap_or(file);
     let file = file.strip_prefix("src/").unwrap_or(file);
     let module = file.split('/').next().unwrap_or(file);
     match module.strip_suffix(".rs").unwrap_or(module) {
-        "main" => "app",
+        "main" | "lib" => "app",
         module => short(module),
     }
 }
@@ -192,7 +196,8 @@ impl Log for Logger {
 }
 
 fn ours(target: &str) -> bool {
-    target == "waterway" || target.starts_with("waterway::")
+    let krate = target.split_once("::").map_or(target, |(krate, _)| krate);
+    OURS.contains(&krate)
 }
 
 /// A panic in the log, where it was and how it got there, then as Rust says it on stderr.
@@ -344,6 +349,7 @@ mod tests {
     fn the_crates_reading_mail_say_nothing_of_its_flaws() {
         let at = |target, level| Metadata::builder().target(target).level(level).build();
         assert!(LOGGER.enabled(&at("waterway::sync", Level::Debug)));
+        assert!(LOGGER.enabled(&at("waterway_core::sync", Level::Debug)));
         assert!(LOGGER.enabled(&at("gpui::window", Level::Warn)));
         assert!(!LOGGER.enabled(&at("gpui::window", Level::Info)));
         assert!(!LOGGER.enabled(&at("html5ever::tree_builder", Level::Warn)));
@@ -353,13 +359,17 @@ mod tests {
     #[test]
     fn a_line_is_of_the_module_it_came_from() {
         assert_eq!(area("waterway::sync"), "sync");
+        assert_eq!(area("waterway_core::sync::outgoing"), "sync");
         assert_eq!(area("waterway::root::drawers"), "root");
         assert_eq!(area("waterway"), "app");
+        assert_eq!(area("waterway_core"), "app");
         assert_eq!(area("gpui::window"), "gpui");
         assert_eq!(area("waterway::settings_page"), "settings");
         assert_eq!(area_of_file("src/compose.rs"), "compose");
         assert_eq!(area_of_file("src/root/drawers.rs"), "root");
         assert_eq!(area_of_file("src/main.rs"), "app");
+        assert_eq!(area_of_file("core/src/store/drafts.rs"), "store");
+        assert_eq!(area_of_file("core/src/lib.rs"), "app");
     }
 
     #[test]

@@ -99,10 +99,7 @@ pub fn give_me(store: &Store, path: &Path) -> Result<()> {
 /// The picture in the file at `path` as a contact's is kept: its middle, square, small, a PNG.
 fn kept(path: &Path) -> Result<Vec<u8>> {
     let bytes = std::fs::read(path)?;
-    // What macOS reads (HEIC) it reads with NSImage, which leaves objects to an autorelease pool:
-    // before the app runs, there's none but this one.
-    let image =
-        objc2::rc::autoreleasepool(|_| contact_picture::load(&bytes)).map_err(|e| anyhow!(e))?;
+    let image = contact_picture::load(&bytes).map_err(|e| anyhow!(e))?;
     let crop = Crop::middle(image.dimensions());
     let (png, _) = contact_picture::cropped(&image, crop).map_err(|e| anyhow!(e))?;
     Ok(png)

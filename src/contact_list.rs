@@ -47,7 +47,7 @@ use crate::mail_list::{
 };
 use crate::margin;
 use crate::marks::{self, Marks};
-use crate::store::{Contact, ContactId, ContactStatus, Store};
+use crate::store::{Contact, ContactId, ContactStatus, StoreContext as _};
 use crate::theme::{self, Theme, UI_SCALE, theme};
 use crate::ui::{self, ButtonKind};
 
@@ -243,7 +243,7 @@ impl ContactList {
         let index = self.selected_index();
         let scroll_top = self.list_state.logical_scroll_top();
         self.contacts = cx
-            .global::<Store>()
+            .store()
             .contacts()
             .log_err("load the contacts")
             .unwrap_or_default();

@@ -1,0 +1,62 @@
+[package]
+name = "waterway-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Waterway without its screens: the store, the sync, parsing, rich text and spelling"
+
+# Nothing here draws or knows who does: no gpui, no Rune. script/check-core makes sure of it, and
+# that it still builds for an iPhone.
+[dependencies]
+spellbook = "0.4"
+unicode-segmentation = "1.12"
+# `bundled` builds SQLite with FTS5, used for search (BM25 ranking). `hooks`: the WAL hook that
+# wakes the archive (recovery.rs) after each commit; `backup`: a restore written into the live
+# database in one transaction.
+rusqlite = { version = "0.37", features = ["bundled", "hooks", "backup"] }
+# `serde`: dates in the JSON mail file (`--mail`).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+anyhow = "1"
+# Reading mail from a JSON file into a new database (`--mail`, mail_file.rs), and JMAP.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# My account's server and username in a file of mine (config.rs), edited as it's written: its
+# comments and the rest of it kept. The version gpui already builds.
+toml_edit = "0.25"
+# A message's HTML part, parsed as a browser does and walked as a tree (rich/from_html.rs):
+# html5ever inside, with Servo's CSS selectors. `html5ever` itself for its table of named
+# characters, which text parts have left in them (rich/from_text.rs).
+scraper = "0.29"
+html5ever = "0.40"
+ego-tree = "0.11"
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"] }
+# An image in a message's HTML written into it, a `data:` URL (images.rs): decoded as a browser
+# does. The version gpui's SVG renderer (usvg) already builds.
+data-url = "0.3"
+# Images in mail decoded (images.rs), and a contact's picture made small and square
+# (contact_picture.rs): the version and the formats gpui builds.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
+# Render mail SVGs with external image resolvers disabled.
+resvg = { version = "0.49", default-features = false }
+# The JMAP account's token, in the Keychain (account.rs): the version native-tls already builds.
+security-framework = "3"
+# The sync's news for whoever shows it (`sync.rs`): no runtime of its own. gpui's own dependency.
+async-channel = "2"
+# The log (app_log.rs): the logger gpui and its crates log to as well, the version they build.
+log = "0.4"
+# The recovery archive's files, gzipped (recovery.rs): the version ureq's gzip already builds.
+flate2 = "1"
+# Private directories for downloaded mail attachments.
+tempfile = "3"
+
+# What only a Mac has: NSImage reads a picture the image crate can't (HEIC: contact_picture.rs),
+# and files from mail are marked as downloaded (quarantine.rs). The same versions gpui builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSData", "NSError", "NSURL", "NSGeometry", "NSDictionary"] }
+
+[features]
+# What only tests call, for those of the crates built on this one: a database in memory, a
+# message's row.
+test-support = []

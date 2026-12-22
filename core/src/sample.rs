@@ -295,7 +295,7 @@ const SAMPLES: &[Sample] = &[
             "talenthub-logo.png",
             "image/png",
             Content::Inline(
-                include_bytes!("../assets/sample/talenthub-logo.png"),
+                include_bytes!("../../assets/sample/talenthub-logo.png"),
                 "logo@talenthub.io",
             ),
         )],
@@ -386,7 +386,7 @@ const SAMPLES: &[Sample] = &[
                 "logo.png",
                 "image/png",
                 Content::Inline(
-                    include_bytes!("../assets/sample/weekly-byte-logo.png"),
+                    include_bytes!("../../assets/sample/weekly-byte-logo.png"),
                     "logo@weeklybyte.news",
                 ),
             ),
@@ -394,7 +394,7 @@ const SAMPLES: &[Sample] = &[
                 "hero.png",
                 "image/png",
                 Content::Inline(
-                    include_bytes!("../assets/sample/weekly-byte-hero.png"),
+                    include_bytes!("../../assets/sample/weekly-byte-hero.png"),
                     "hero@weeklybyte.news",
                 ),
             ),
@@ -402,7 +402,7 @@ const SAMPLES: &[Sample] = &[
                 "mastodon.png",
                 "image/png",
                 Content::Inline(
-                    include_bytes!("../assets/sample/weekly-byte-mastodon.png"),
+                    include_bytes!("../../assets/sample/weekly-byte-mastodon.png"),
                     "mastodon@weeklybyte.news",
                 ),
             ),
@@ -411,7 +411,7 @@ const SAMPLES: &[Sample] = &[
                 "open.gif",
                 "image/gif",
                 Content::Inline(
-                    include_bytes!("../assets/sample/weekly-byte-open.gif"),
+                    include_bytes!("../../assets/sample/weekly-byte-open.gif"),
                     "open@weeklybyte.news",
                 ),
             ),

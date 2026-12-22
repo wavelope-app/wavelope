@@ -38,8 +38,8 @@ use crate::debug_log;
 use crate::layout::log_position;
 use crate::mail::{self, Ask, MailAction};
 use crate::store::{
-    Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, Store, SyncAccount,
-    TRASH_DAYS,
+    Contact, EmailId, MailHere, Purge, SPAM_GRACE_SECONDS, SpamCount, StoreContext as _,
+    SyncAccount, TRASH_DAYS,
 };
 use crate::theme::{self, theme, ui_px};
 use crate::ui::{self, ButtonKind};
@@ -345,7 +345,7 @@ pub fn act<T: Asks>(
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
-    let asks = mail::asks_first(cx.global::<Store>(), action, id);
+    let asks = mail::asks_first(cx.store(), action, id);
     let Some(asks) = asks.log_err(CANT_ASK) else {
         return;
     };
@@ -375,7 +375,7 @@ pub fn act_all<T: Asks>(
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
-    let asks = mail::any_asks_first(cx.global::<Store>(), action, &ids);
+    let asks = mail::any_asks_first(cx.store(), action, &ids);
     let Some(asks) = asks.log_err(CANT_ASK) else {
         return;
     };
@@ -504,7 +504,7 @@ pub fn delete_thread<T: Asks>(
     cx: &mut Context<T>,
     yes: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) {
-    let store = cx.global::<Store>();
+    let store = cx.store();
     let count = (|| {
         let thread = store.thread_of(id)?.context("the message is gone")?;
         store.to_destroy(Purge::Thread(thread))

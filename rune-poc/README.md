@@ -11,7 +11,7 @@ cargo run -- --scene written                       # or list, message, compose, 
 cargo run -- --scene written --snap /tmp/page.png  # a picture, with no window (--theme dark or light)
 ```
 
-It's a workspace of its own: the Mac app's builds and checks don't include it. It compiles three files from outside its folder (`src/address.rs`, `src/languages.rs` and `ios/src/theme.rs`), so a change to them can stop it building, and never the other way round. It can be left to break, or deleted, without touching the app. The first build takes a couple of minutes. Pictures and scripts work in debug builds only.
+It's a workspace of its own: the Mac app's builds and checks don't include it. It compiles three files from outside its folder (`core/src/address.rs`, `core/src/languages.rs` and `ios/src/theme.rs`), so a change to them can stop it building, and never the other way round. It can be left to break, or deleted, without touching the app. The first build takes a couple of minutes. Pictures and scripts work in debug builds only.
 
 ## What to try
 

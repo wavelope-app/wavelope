@@ -16,7 +16,7 @@ use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail_list::ListMode;
 use crate::settings_page::{SettingsEvent, SettingsPage};
-use crate::store::{Contact, ContactId, ContactStatus, EmailId, Mailbox, Store};
+use crate::store::{Contact, ContactId, ContactStatus, EmailId, Mailbox, StoreContext as _};
 
 impl Root {
     /// The Contacts tab (`⇧4`): its first drawer's index, the approved, in alphabetical order.
@@ -99,7 +99,7 @@ impl Root {
             Page::List => self.list.read(cx).contact().cloned(),
             Page::Contacts => {
                 let selected = self.contacts.read(cx).selected();
-                let store = cx.global::<Store>();
+                let store = cx.store();
                 selected.and_then(|id| store.contact(id).log_err("read a contact").flatten())
             }
             _ => None,
@@ -119,7 +119,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let contact = cx.global::<Store>().contact(id);
+        let contact = cx.store().contact(id);
         let Some(contact) = contact.log_err("read a contact").flatten() else {
             return;
         };
@@ -316,7 +316,7 @@ impl Root {
                 contacts.neighbor(&contact, forward)
             })
         } else {
-            let mut theirs = (cx.global::<Store>().contacts())
+            let mut theirs = (cx.store().contacts())
                 .log_err("load the contacts")
                 .unwrap_or_default();
             theirs.retain(|other| other.status() == contact.status());

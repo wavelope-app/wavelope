@@ -274,7 +274,14 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage, Unread> {
 
 /// A picture macOS reads (HEIC, say), as a TIFF, which the image crate reads. Its size is checked
 /// before it's decoded: a TIFF has every pixel.
+#[cfg(target_os = "macos")]
 fn read_with_macos(bytes: &[u8]) -> Result<Vec<u8>, Unread> {
+    // NSImage leaves objects to an autorelease pool, and not every thread that comes here has one.
+    objc2::rc::autoreleasepool(|_| read_with_nsimage(bytes))
+}
+
+#[cfg(target_os = "macos")]
+fn read_with_nsimage(bytes: &[u8]) -> Result<Vec<u8>, Unread> {
     use objc2::AnyThread;
     use objc2_app_kit::NSImage;
     use objc2_foundation::NSData;
@@ -294,6 +301,12 @@ fn read_with_macos(bytes: &[u8]) -> Result<Vec<u8>, Unread> {
     }
     let tiff = image.TIFFRepresentation().ok_or(Unread::Unknown)?;
     Ok(tiff.to_vec())
+}
+
+/// Elsewhere there's no NSImage: a picture the image crate can't read isn't read.
+#[cfg(not(target_os = "macos"))]
+fn read_with_macos(_bytes: &[u8]) -> Result<Vec<u8>, Unread> {
+    Err(Unread::Unknown)
 }
 
 #[cfg(test)]
