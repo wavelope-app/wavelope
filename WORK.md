@@ -67,7 +67,10 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 - [ ] A picture drawn in a link has the image's menu alone: nothing there copies its link's URL (Safari's menu has Copy Link beside the image's items). A newsletter's buttons and banners are often such pictures.
 - [ ] A link in a message being written (compose) has no Copy URL: a right-click there opens the editing menu (Cut, Copy, Paste), as before.
-- [ ] A link in a message being written (compose) shows no URL under the mouse either (`LinkTip` is read-only text's).
+- [ ] A link in a message being written (compose) shows no URL under the mouse (`LinkTip` is read-only text's). A click on it opens the link popup with its URL instead.
+- [ ] ⌘K with nothing selected, and the cursor not in a link, does nothing: no popup to type a link's words and its URL together.
+- [ ] While the link popup's field has the keyboard, the band's formatting buttons are dimmed, as they are for the subject (`ComposeView::text_in_use` asks for the text itself to be focused).
+- [ ] The link popup's field types in the message's keyboard (Slovak for a Slovak message), as To and Subject do, where a URL might want U.S.
 - [ ] Going straight from one link onto the next, whose URL shows at once, isn't checked by a test: the sample has no two links side by side, and only a message's first link logs where it is.
 
 ### Sign-off (2026-12-22)
@@ -85,6 +88,15 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] Marked contacts without the gold dot among them still merge into the first, in the list's order.
 
 ## Done
+
+### 2026-12-22 — Links written in a popup: ⌘K, or a click on a link (branch `link-url-popup`)
+
+- [x] Asked: ⌘K opens a popup to type the URL in; a click on a link already written opens the same popup to change it; an X in it takes the link off, leaving the words (7b65e6e). ⌘K used to link the selection to the URL on the clipboard, or take a link off.
+- [x] `LinkPopup`, kept by the rich `TextField`, has a field of its own (a single-line `TextField`) and the X, under the words it links. It flips over them at the window's bottom and shakes (`shake::at`) at what isn't a URL. ⌘K and the band's link button (tooltip now "Link") open it with the keyboard in its field, all of it selected. It opens for the selection, taking any link it's in or over whole, or for the link the cursor's in. The field has the link's URL. For new words it has the clipboard's URL or the one they are, so ⌘K and Return still link them to the URL copied. Return links them (`typed_url` puts `https://` before `example.com/plans`, `mailto:` before an address; words, `localhost` and anything with a colon but a scheme are refused) and puts the cursor after them. A link doesn't go on as typed, so typing goes on unlinked. Return with the field emptied takes the link off. `Rich::set_link` replaces the links over the range (one covered in part keeps its rest), or with no URL takes them off whole. ⌘Z undoes it. Escape, a click elsewhere (`on_mouse_down_out`) or the keyboard leaving the field for anything but the text (a blur) leaves the words as they were, and the keyboard goes back to the text.
+- [x] A click on a link being written (not a drag, not ⇧) opens the popup with the keyboard staying in the text. It follows the cursor from link to link (`follow_link_popup`, after edits, moves, undo and redo) and goes when the cursor leaves them, a selection is made, or the keyboard leaves the text. Escape in the text closes it, not the message. While the field has the keyboard, the words it links stay marked in the selection's color.
+- [x] The field sits inside the text as gpui dispatches, so the popup (`LinkPopup` key context) takes Return and Escape itself. It stops what its field doesn't take before the text gets it: ⌘K, ⌘B, ⌘I, ⌘E, ⌘⇧X, Tab and ⇧Tab, and any ⌘ key-down (the number row's headings and lists). ⌘↩ still sends.
+- [x] Compose logs where the text's first link is (`link in compose at X,Y`), for the tests' clicks. Logged: `opened the link popup on N..M[, a link]`, `linked N..M to URL`, `took the link off N..M`, `the link popup refused …`, `closed the link popup` (debug log alone).
+- [x] Checks: formatting and both Clippy runs clean. 528 Rust tests (new: `Rich::set_link` over, across and off links, keeping bold; `typed_url`). Off screen, 2,077 passed (new `link-editor`, 22: ⌘K over a word, "plans" refused and the popup staying, `example.com/plans` linked as `https://…`, typing on after it unlinked, Escape linking nothing and leaving the message open, a click opening it with the link's URL, the X taking it off, ⌘Z bringing it back, ⇧⌘Z closing the popup with the link, Escape in the text, the sent HTML; `link-popup.png`, `link-popup-clicked.png`, `linked.png`). VM: `compose` gained 8 checks (⌘K by key code on the Slovak keyboard, `mapy.cz/chata` typed through macOS's text system, Return, a real click on the link, ⌥⌘B taking the keyboard to Bcc and the popup going with it, the link in the sent HTML; `08h-link-popup.png`, `08i-link-clicked.png`). Core, 241 passed, 0 failed (`target/e2e-vm/20261222-101433/`). No other scenario opened the popup.
 
 ### 2026-12-22 — A link's URL under the mouse (branch `link-url-popup`)
 
