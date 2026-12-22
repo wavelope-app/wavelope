@@ -104,6 +104,11 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 
 ## Done
 
+### 2026-12-22 — Moving to the Trash and out of the news asked first (branch `phase-7.11`)
+
+- [x] The operator asked for questions before moving messages to the Trash, and before `⇧N` takes a sender out of the news, as moving them in asks (96b8b33). `mail::asks_first` asks `Ask::Trash` for any thread `⌫` would put in the Trash, mine too; not a draft (`⌫` deletes it, ⌘Z bringing it back, and that's unchanged), nor a thread there already (it shakes). `Ask::OutOfNews` on a news sender's newsletter in News's drawers. "Move to Trash?" says the Trash keeps it 30 days, its answer red; "Move Denník Ráno out of News?" says where their mail goes from now on, Move to Inbox in blue (`Ask::loses`). Marked rows are asked once for all ("Move 3 messages to Trash?"). The compose band's bin (⇧⌘⌫) still discards without asking.
+- [x] Checks: formatting and both Clippy runs clean; `cargo test` 540 passed (a new one on the Trash's words, and `asks_first` for the Trash and out of the news); `script/ui-test` 2137 passed (`Ui::key_asked` for each ⌫ in `account`, `delete`, `drawers` and `news`; `delete` cancels one first and shows it under the row, `news` shows ⇧N's under the newsletter's row); VM core 243 passed (`target/e2e-vm/20261222-141113/`, `news` and `relaunch` answering ⌫'s question).
+
 ### 2026-12-22 — Phase 7.11: questions in a bubble by what they're about, pill buttons, marking as read on the sheet's edge (branch `phase-7.11`)
 
 - [x] The operator's picks: Marking as read, way 2 Tint, going at once, the bottom padding 34 as the top's; the buttons, way 4 Pills raised, the key at the right as the drawers', the reviewed colours; the questions, way 4 Bubble by what it's about, pointing at it, the page dimmed around it.
