@@ -13,7 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use super::{Client, Engine, call};
+use super::{Client, Engine, call, ends_the_pass};
 use crate::import::{self, Kind, Known, Mbox, Plan};
 use crate::jmap;
 use crate::store::{Mailbox, Store, SyncAccount};
@@ -22,7 +22,8 @@ use crate::store::{Mailbox, Store, SyncAccount};
 const IMPORTING: usize = 50;
 /// How many ids one `Email/query` lists, going through the account's mail.
 const LISTING: usize = 1000;
-/// How many times an upload is tried before the import stops (run it again to go on).
+/// How many times an upload is tried before the import goes on without it, or, with the server
+/// not reached, stops (run it again to go on).
 const UPLOAD_TRIES: u32 = 4;
 
 /// The mailboxes an import puts mail in, in the order `Report` says them.
@@ -293,7 +294,17 @@ impl Engine {
                     ));
                     continue;
                 }
-                let blob = upload(&client, &raw)?;
+                let blob = match upload(&client, &raw) {
+                    Ok(blob) => blob,
+                    Err(error) if ends_the_pass(&error) => return Err(error),
+                    Err(error) => {
+                        log::warn!("import: message {} not uploaded: {error:#}", placed.message);
+                        report
+                            .failed
+                            .push(format!("{}: {error:#}", described(message)));
+                        continue;
+                    }
+                };
                 let mut keywords = serde_json::Map::new();
                 if placed.seen {
                     keywords.insert("$seen".into(), json!(true));
@@ -338,11 +349,11 @@ impl Engine {
                 if error.kind == "alreadyExists" {
                     report.on_server += 1;
                 } else {
-                    let message = &mbox.messages[index];
+                    let message = mbox.messages.get(index).context("the server's answer")?;
                     report
                         .failed
                         .push(format!("{}: {error}", described(message)));
-                    log::warn!("import: the server refused {}: {error}", described(message));
+                    log::warn!("import: the server refused message {index}: {error}");
                 }
             }
             progress(&format!("imported {done} of {}", plan.placed.len()));
@@ -469,7 +480,8 @@ fn message_ids(client: &Client) -> Result<HashMap<String, String>> {
     Ok(found)
 }
 
-/// Uploads a message, trying again after a moment (longer each time) unless the token's refused.
+/// Uploads a message, trying again after a moment (longer each time) unless the token or the
+/// message is refused.
 fn upload(client: &Client, raw: &[u8]) -> Result<String> {
     let mut wait = Duration::from_secs(1);
     let mut tries = 0;
@@ -477,7 +489,7 @@ fn upload(client: &Client, raw: &[u8]) -> Result<String> {
         tries += 1;
         match client.upload(raw, "message/rfc822") {
             Ok(blob) => return Ok(blob),
-            Err(error) if tries < UPLOAD_TRIES && !error.is::<jmap::Unauthorized>() => {
+            Err(error) if tries < UPLOAD_TRIES && !refused(&error) => {
                 log::warn!("import: uploading a message failed ({error:#}): trying again");
                 std::thread::sleep(wait);
                 wait *= 4;
@@ -485,6 +497,13 @@ fn upload(client: &Client, raw: &[u8]) -> Result<String> {
             Err(error) => return Err(error).context("uploading a message"),
         }
     }
+}
+
+/// Whether an upload failed for good: the token refused, or the message (400, 413, …).
+fn refused(error: &anyhow::Error) -> bool {
+    let status = error.downcast_ref::<jmap::HttpStatus>();
+    error.is::<jmap::Unauthorized>()
+        || status.is_some_and(|it| (400..500).contains(&it.status) && it.status != 429)
 }
 
 /// A message as a line of `--import`'s says it: when, from whom, its subject.
