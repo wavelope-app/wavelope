@@ -54,10 +54,10 @@ How to read it:
 
 ## Where gpui is better, or Rune falls short
 
-- **Rich text is flatter in Rune.** A block is one of a paragraph, a heading, a list item or a quote. So there are no quotes in quotes, no lists in quotes, no tables and no alignment, and lists go three levels under the first rather than our four. Mail has all of these. The reply's quote would lose them, or need our own editor again.
+- **Rich text is flatter in Rune.** A block is one of a paragraph, a heading, a list item or a quote. So there are no quotes in quotes, no lists in quotes, no tables and no alignment, and lists go three levels under the first rather than our four. Mail has all of these. The reply's quote would lose them, or need our own editor again. A table is damaged, not only flattened: its cells run together, so `Item`, `Price`, `Chair`, `40` come back as `ItemPriceChair40` (tried at `cdd4e5f`).
 - **Spellchecking had to be ours.** Rune's own uses macOS's checker and can't be told a field's language. Ours goes over its engine, as in the Mac app.
 - **A few suggestions rank lower.** `stretnute` has the word meant 8th, where `spellbook` has it 3rd.
-- **No place for a range of text.** Only the focused field says where its selection is drawn, so the link popup remembers where its words were.
+- **No place for a range of text.** Only the focused field says where its selection is drawn, so the link popup remembers where its words were. A function for it is proposed, with a patch, in [#9625](https://github.com/anomalyco/rune/issues/9625), where we said what we need.
 - **Shortcuts on the number row** go by the character typed, not the key. `⌘⇧8` on a Slovak layout isn't sure to arrive. The Mac app handles this in `keys.rs`.
 - **It moves fast and much of what's needed is hidden from its docs** (`#[doc(hidden)]`), so names are found by reading its source. In a release build `--snap` is silently ignored and the app opens a window.
 
@@ -69,10 +69,16 @@ gpui's own backend, `gpui_ios`, is 3,500 lines in Zed's repository: touch, UIKit
 
 What the framework doesn't decide: background sync, notifications and signing are native work with either.
 
+## What Rune's makers say
+
+Rune takes no pull requests, only issues. A full document editor, with nested quotes and tables, was asked for in [#7435](https://github.com/anomalyco/rune/issues/7435) and turned down on 15 December 2026: `TextEdit` is meant to stay flat, and a richer editor belongs in a crate of its own on top of Rune. They do welcome small requests for what an app can't add from outside.
+
+Ours is [#11725](https://github.com/anomalyco/rune/issues/11725), opened on 22 December 2026, in three parts that don't depend on each other: a table's cells kept apart as it's read, a quote depth for each line, and simple table rows. If the last two are turned down as well, moving the Mac app means writing our own editor on Rune, and most of what `TextEdit` saves is gone.
+
 ## What to do next
 
 1. **Make the core a crate of its own:** the store, sync, parsing, rich text, spelling and addresses. It's needed for any iPhone app, it changes nothing on the Mac, and it commits to neither framework. Three of the project's files compiled in the proof of concept unchanged: `address.rs`, `languages.rs` and the iPhone's `theme.rs`.
 2. **Write mail on the phone in Rune.** Put this editor in `ios/` and try it on a real iPhone: the keyboard, autocorrect, dictation, selecting by touch, VoiceOver. It's still the biggest unknown.
 3. **If that disappoints, try the same screen in `gpui_ios`** before choosing. The Mac's own text field might come along.
 
-Look at moving the Mac app again when all of these hold: Rune has releases, two or three updates of the pinned commit have gone by without trouble, its rich text can hold a real reply's quote, and the iPhone app has made keeping two sets of screens a cost that's felt.
+Look at moving the Mac app again when all of these hold: Rune has releases, two or three updates of the pinned commit have gone by without trouble, its rich text can hold a real reply's quote (#11725, or an editor crate someone else keeps up), and the iPhone app has made keeping two sets of screens a cost that's felt.
