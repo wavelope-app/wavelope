@@ -12,6 +12,7 @@
 //! address book kept there without asking, and the rule for the News group copied. The log file
 //! (`app_log.rs`) has what happened, and no token.
 
+use std::path::Path;
 use std::time::Duration;
 
 use gpui::ClipboardItem;
@@ -54,6 +55,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs("tab", "Tab: the token again", "settings field: token")?;
 
+    ui.step("No token typed, and none kept: asked for one");
+    ui.key_logs("enter", "Return says so", "no token to sign in with")?;
+    ui.shot("no-token");
+
     ui.step("A token the server refuses");
     ui.type_text("fmu1-wrong");
     ui.key_logs(
@@ -71,6 +76,21 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌘C copies nothing out of it",
         copied.as_deref() != Some("fmu1-wrong"),
     )?;
+
+    ui.step("One it takes, but what's here can't be read: said, and Connect can be tried again");
+    let change = |ui: &Ui, sql: &str| {
+        let path = ui
+            .cx
+            .read(|cx| cx.global::<Store>().path().map(Path::to_path_buf));
+        let connection = crate::store::connect(&path.expect("a database's file"));
+        connection.and_then(|connection| Ok(connection.execute_batch(sql)?))
+    };
+    ui.key("cmd-a backspace");
+    ui.type_text(GOOD_TOKEN);
+    change(ui, "ALTER TABLE sync_state RENAME TO away").expect("take the account's table away");
+    ui.key_logs("enter", "Return fails", "failed to read what's here: ")?;
+    change(ui, "ALTER TABLE away RENAME TO sync_state").expect("put it back");
+    ui.shot("unread");
 
     ui.step("A pasted one it takes: asked first, Escape keeps the sample mail");
     ui.key("cmd-a backspace");

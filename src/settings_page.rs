@@ -12,6 +12,7 @@
 
 use std::time::Instant;
 
+use anyhow::Context as _;
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, ClipboardItem, Context, Entity, EventEmitter,
     FocusHandle, Focusable, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription,
@@ -60,6 +61,16 @@ enum Progress {
     Checking,
     /// The sync stopping, and starting with the account.
     Connecting,
+}
+
+/// There's no token to check, neither typed nor kept, nor the environment's.
+#[derive(Debug)]
+struct NoToken;
+
+impl std::fmt::Display for NoToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "no token to sign in with")
+    }
 }
 
 pub struct SettingsPage {
@@ -247,24 +258,10 @@ impl SettingsPage {
             cx.notify();
             return;
         }
+        let overrides = account::overrides(cx).clone();
         let typed = self.token.read(cx).text().trim().to_string();
-        let overridden = account::overrides(cx).token.is_some();
-        // The token to try: the environment's, the one typed, or one kept for that account.
-        let (token, save) = if overridden {
-            (account::token(&account, cx).ok(), None)
-        } else if !typed.is_empty() {
-            (Some(typed.clone()), Some(typed))
-        } else {
-            (account::token(&account, cx).ok(), None)
-        };
-        let Some(token) = token else {
-            self.account_error = Some(
-                "Paste an API token: Fastmail makes them under Settings → Privacy & Security."
-                    .into(),
-            );
-            cx.notify();
-            return;
-        };
+        // The token typed, to keep; or the environment's, or one kept for that account.
+        let save = (overrides.token.is_none() && !typed.is_empty()).then_some(typed);
         log::info!(
             "checking the token for {} at {}",
             account.username,
@@ -272,8 +269,15 @@ impl SettingsPage {
         );
         self.progress = Progress::Checking;
         self.account_error = None;
-        let server = account.server.clone();
-        let checked = cx.background_spawn(async move { account::check(&server, &token) });
+        let (trying, typed) = (account.clone(), save.clone());
+        // The Keychain off the main thread too: it may stop to ask me first.
+        let checked = cx.background_spawn(async move {
+            let token = match typed {
+                Some(token) => token,
+                None => account::token_for(&trying, &overrides).context(NoToken)?,
+            };
+            account::check(&trying.server, &token)
+        });
         self._connecting = Some(cx.spawn(async move |this, cx| {
             let result = checked.await;
             this.update(cx, |this, cx| this.checked(account, save, result, cx))
@@ -309,6 +313,15 @@ impl SettingsPage {
         self.progress = Progress::Idle;
         let access = match result {
             Ok(access) => access,
+            Err(error) if error.is::<NoToken>() => {
+                log::warn!("{error:#}");
+                self.account_error = Some(
+                    "Paste an API token: Fastmail makes them under Settings → Privacy & Security."
+                        .into(),
+                );
+                cx.notify();
+                return;
+            }
             Err(error) => {
                 log::warn!(
                     "the server didn't take the token for {}: {error:#}",
@@ -331,9 +344,13 @@ impl SettingsPage {
         } else if !access.can_send {
             log::warn!("the token for {} can't send mail", account.username);
         }
-        let connecting = Connecting::new(cx.global::<Store>(), account, save, access);
-        let Some(connecting) = connecting.log_err("read what's here") else {
-            return;
+        let connecting = match Connecting::new(cx.global::<Store>(), account, save, access) {
+            Ok(connecting) => connecting,
+            Err(error) => {
+                log::error!("failed to read what's here: {error:#}");
+                self.failed(&error, cx);
+                return;
+            }
         };
         if connecting.replaces.is_some() {
             cx.emit(SettingsEvent::Replace(connecting));
