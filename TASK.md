@@ -394,13 +394,15 @@ Redesign the "Marking as read" count down. It should not make the email paper ha
 
 Scan attachments before they're opened or saved, refuse to open what could run code, and keep macOS's quarantine on what's saved, as [doc/attachment-security.md](doc/attachment-security.md) recommends.
 
-### CLI (for agents)
+### CLI (for agents) and URI scheme
 
 Out of the box CLI support, with a skill so that agents can use the mail fully, like for example telling my agent "find me an email that mentions Vitamin C".
 
 With that it would be useful to have a waterway:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft. A link icon can be in the top right corner of the app, upon clicking it, the waterway:// link for the current screen is copied to the clipboard.
 
-Some basic permissions, to deny sending email for example would be useful.
+When running in preview mode, or with different database, the link should carry that information, maybe as URL parameters, so agents can clearly identify exactly what it refers to.
+
+Clicking on such link in macos and from the terminal should open the app on that page.
 
 ### DMARC (an other sender checks)
 
