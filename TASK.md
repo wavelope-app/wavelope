@@ -394,7 +394,11 @@ With that, let's also come up with unified style for all the buttons. I want mor
 
 Redesign the "Marking as read" count down. It should not make the email paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and in center bottom, vertically centered and floating over the paper edge.
 
-## Phase 7.12
+## Phase 8
+
+**Make the core a crate of its own:** the store, sync, parsing, rich text, spelling and addresses. It's needed for any iPhone app, it changes nothing on the Mac, and it commits to neither framework (GPUI/Rune?). Adjust agent instructions to build in this way going forward. The frontend is decoupled, so that functionality can be shared in the future between iOS app, or possibly a refactoring to [Rune](https://github.com/anomalyco/rune).
+
+## Phase 8.1
 
 Merging contacts should give the user a choice what name and picture to use, if merged contacts have different ones and any other conflicting fields.
 
