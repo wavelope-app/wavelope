@@ -476,7 +476,7 @@ pub fn render(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
 }
 
 /// The memo of a message with nothing written in it but what it forwards: its rows alone, no
-/// line under them (the crease is).
+/// line under them (the forward's box is).
 pub fn render_alone(memo: &Memo, email: EmailId, theme: &Theme) -> AnyElement {
     frame(rows(memo, email, theme), false, theme)
 }

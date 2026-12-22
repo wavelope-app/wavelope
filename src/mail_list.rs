@@ -21,8 +21,7 @@
 //! The other mailboxes load a page at a time as they scroll, under headings by date: Today,
 //! Yesterday, Last week, October 2025.
 //!
-//! The column is as wide as a message's sheet (`layout::Layout`), with room on its right for
-//! the buttons, as beside a message.
+//! The column is as wide as a message's sheet (`layout::Layout`), who wrote each in its margin.
 //!
 //! As in Vim (`marks.rs`): a count before j, k, g or G goes that far (`3j`, `5G` to the fifth);
 //! `v` marks rows from the cursor as it moves, `v` again keeps them, another stretch can follow,

@@ -10,7 +10,8 @@ use std::ops::Range;
 
 use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, canvas, div, prelude::*, px};
 
-use super::{Destination, EmailView, GAP, offset_to_show};
+use super::scrolling::{Destination, offset_to_show};
+use super::{EmailView, GAP};
 use crate::debug_log;
 use crate::find;
 use crate::layout;
