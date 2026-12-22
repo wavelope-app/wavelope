@@ -56,6 +56,7 @@ mod original;
 mod pasteboard;
 mod picture_crop;
 mod pills;
+mod quarantine;
 mod query;
 mod quote_button;
 mod recovery;

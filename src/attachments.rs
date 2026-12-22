@@ -7,7 +7,8 @@
 //!
 //! One can be saved to the Downloads folder too (`save_copy`), or all of a message's, in a folder
 //! there named after its subject (`make_folder`): a copy each, under a name that isn't taken
-//! (`faktura.pdf`, then `faktura-2.pdf`, as Safari names them).
+//! (`faktura.pdf`, then `faktura-2.pdf`, as Safari names them). Each file is marked as downloaded
+//! (`quarantine.rs`), so macOS checks what could run before it does.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -37,6 +38,8 @@ pub fn open(
         let opening = (fetched.clone())
             .map_err(anyhow::Error::msg)
             .and_then(|path| Ok(path.canonicalize()?))
+            // Downloaded by an older Waterway, it isn't marked yet.
+            .and_then(|path| crate::quarantine::mark(&path).map(|()| path))
             .map(|path| crate::opening::file(&path, None, cx));
         cx.spawn(async move |cx| {
             let opened = match opening {
@@ -187,10 +190,13 @@ fn save(mut source: impl io::Read, dir: &Path, name: &str) -> Result<PathBuf> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error).with_context(|| format!("writing {}", path.display())),
         };
-        if let Err(error) = io::copy(&mut source, &mut file) {
-            // Not half a file.
+        let written = (io::copy(&mut source, &mut file))
+            .with_context(|| format!("writing {}", path.display()))
+            .and_then(|_| crate::quarantine::mark(&path));
+        if let Err(error) = written {
+            // Not half a file, nor one macOS wouldn't check.
             let _ = fs::remove_file(&path);
-            return Err(error).with_context(|| format!("writing {}", path.display()));
+            return Err(error);
         }
         return Ok(path);
     }
@@ -250,6 +256,7 @@ mod tests {
         assert_eq!(store.downloaded(&attachment), None);
         let path = store.download(&attachment).unwrap();
         assert_eq!(store.downloaded(&attachment), Some(path.clone()));
+        assert!(crate::quarantine::read(&path).is_some(), "marked");
         assert!(path.starts_with(dir.path().canonicalize().unwrap().join("Attachments")));
         assert_eq!(std::fs::metadata(&path).unwrap().len(), attachment.size);
         let stored = store.attachment(attachment.id).unwrap().unwrap();
@@ -364,6 +371,7 @@ mod tests {
         assert_eq!(first, downloads.join("faktura.pdf"));
         assert_eq!(second, downloads.join("faktura-2.pdf"));
         assert_eq!(fs::read(&second).unwrap(), b"pdf");
+        assert!(crate::quarantine::read(&second).is_some(), "marked");
         // No extension, and one that only starts with a dot (hidden, kept inside).
         assert_eq!(
             save_copy(&from, &downloads, "README").unwrap(),

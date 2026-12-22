@@ -722,6 +722,7 @@ scenario_attachment() {
   check "a nonempty download" test -s "$downloaded"
   check "into the Attachments folder" equals "$(dirname "$(dirname "$downloaded")")" "$(cd "$dir" && pwd -P)/Attachments"
   check "with its filename" equals "$(basename "$downloaded")" "faktura-2026-11.pdf"
+  check "marked as downloaded" xattr -p com.apple.quarantine "$downloaded"
   check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
   # It opened in the background (WATERWAY_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
   # sure: next to the traffic lights is the back button.)
@@ -738,6 +739,7 @@ scenario_attachment() {
   saved=$(grep -o "saved attachment $attachment as .*" "$log" | tail -1 | sed 's/^.* as //')
   check "a copy, in Downloads" equals "$(dirname "$saved")" "$HOME/Downloads"
   check "the file's" cmp -s "$saved" "$downloaded"
+  check "marked as downloaded too" xattr -p com.apple.quarantine "$saved"
   check "still in front" app_in_front
 }
 

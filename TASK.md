@@ -396,15 +396,13 @@ Redesign the "Marking as read" count down. It should not make the email paper ha
 
 ## Phase 7.12
 
-Approved senders protection: Their messages can't be moved to spam. If Fastmail lands one of their messages in spam, the sync removes it automatically from Spam.
-
 Merging contacts should give the user a choice what name and picture to use, if merged contacts have different ones and any other conflicting fields.
 
 ## Misc ideas
 
 ### Attachment security
 
-Scan attachments before they're opened or saved, refuse to open what could run code, and keep macOS's quarantine on what's saved, as [doc/attachment-security.md](doc/attachment-security.md) recommends.
+Scan attachments before they're opened or saved, and refuse to open what could run code, as [doc/attachment-security.md](doc/attachment-security.md) recommends.
 
 ### CLI (for agents) and URI scheme
 
@@ -417,10 +415,6 @@ When running in preview mode, or with different database, the link should carry 
 Clicking on such link in macos and from the terminal should open the app on that page.
 
 The first iteration of the CLI
-
-### DMARC (an other sender checks)
-
-Review whether we should perform additional checks on senders, depending on what Fastmail supports, and render a warning sign if a sender fails some.
 
 ### Local AIs
 

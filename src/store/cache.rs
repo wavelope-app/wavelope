@@ -84,6 +84,8 @@ impl Store {
             .tempdir_in(&root)?;
         let path = dir.path().join(file_name(&current.name));
         fs::File::create_new(&path)?.write_all(data)?;
+        // Not opened or saved unmarked: failing, the folder goes with it.
+        crate::quarantine::mark(&path)?;
         self.connection.execute(
             "UPDATE attachments SET path = ?2 WHERE id = ?1",
             params![

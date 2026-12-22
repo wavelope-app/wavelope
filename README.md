@@ -53,6 +53,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - Mail that came in from one of my own addresses loads nothing unless Fastmail's own `Authentication-Results` say it passed DMARC for its domain. No other server's word is taken.
 - For anyone else, an image is a chip in the text. A click opens its link in the browser, or a picture that came with the message in its app. An attachment that isn't a picture by its type and its name is never opened from a chip, only from its row.
 - The original's web view follows the same rule. When remote content is blocked, it makes no connection at all.
+- Files opened or saved from a message are marked as downloaded (`com.apple.quarantine`), so macOS checks an app or a script among them, and asks, before it first runs.
 - Tracking pixels (smaller than 8 pixels either way) and decoration (no alt text) are left out.
 - Square images up to a set size are left out too, with a link around them: 32 pixels to start with, 0 to 128 in Settings' Reading. "Square" allows a shorter side of ¾ of the longer.
 - An image may be up to 25 MiB and 50 megapixels, 8,192 pixels a side. SVGs can't load anything else.
@@ -408,7 +409,7 @@ Paths are under `src/`. Each file's own header says more.
 | `original.rs` | the original in a private web view |
 | `opening.rs` | links and files opened with macOS's `open`; nothing off screen |
 | `images.rs` | images in mail: loaded, checked, scaled, kept |
-| `attachments.rs` | attachments opened, and saved to Downloads |
+| `attachments.rs`, `quarantine.rs` | attachments opened, and saved to Downloads; marked as downloaded |
 | `downloads.rs` | attachments downloaded in the background |
 | `uploads.rs` | how far each file being sent has got |
 | `compose.rs` | writing a message: fields, recipients, draft, sending |

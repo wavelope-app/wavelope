@@ -1,6 +1,6 @@
 # Opening and saving email attachments safely
 
-Recommendations for Waterway, December 20, 2026. These protections are proposed.
+Recommendations for Waterway, December 20, 2026. The quarantine mark is built (`src/quarantine.rs`, 2026-12-22): every attachment downloaded and every copy saved has it. The scan and the rules about what may open are proposed.
 
 Keep attachments on demand. A double-click on an ordinary PDF should download it, scan it and open it without another Waterway confirmation. Apply the same checks to every sender, including approved contacts. Someone who trusts a sender to show pictures hasn't agreed to run code from them.
 
