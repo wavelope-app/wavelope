@@ -92,12 +92,19 @@ Waterway from Phase 5.4 onward. See [TASK.md](TASK.md) for the brief and Git his
 - [ ] The Trash's "Permanently delete all" keeps nothing back: a thread put there a moment before goes with the rest. Only Spam's was asked for.
 - [ ] A thread in Spam that something new came in to stays whole, its older messages too, and they're counted among those that stay.
 - [ ] With nothing in Spam from before the last 30 seconds, the button shakes its head and says nothing of why. Phase 7.11's questions could say it.
-- [ ] Spam isn't emptied by itself after some days, as the Trash is (Fastmail may empty its Junk on the server).
+- [ ] Spam isn't emptied by itself after some days, as the Trash is. Fastmail empties it on the server (about 31 days), and Waterway follows without saying so. For the operator to pick, from [doc/trash-retention.md](doc/trash-retention.md#options): A, keep Waterway's purge (recommended), giving Spam the same 30 days and a note under its heading, and perhaps making both 31; B, let Fastmail empty both, its days unknown to the app; C, a setting copying Fastmail's days.
 - [ ] `threads.arrived_at` goes by this Mac's clock: set back, what came since stays longer; set forward, it goes sooner.
 - [ ] `x` done from my own message's row stays on ⌘Z's stack once its thread's spam is deleted for good: undone, it moves the thread, mine alone now, back where it was.
 - [ ] A picture's background is one color: a gradient or a photo behind someone goes on as the color most of its edges are, so zoomed out a seam can show where its edges vary.
 
 ## Done
+
+### 2026-12-22 — Trash and Spam retention against Fastmail's: not in its API (`main`)
+
+- [x] The operator asked whether Waterway could rely on Fastmail emptying the Trash and Spam (about 31 days in its settings) instead of its own 30-day purge, and whether the API says how long, for a note in the app. Written up in [doc/trash-retention.md](doc/trash-retention.md).
+- [x] Checked on the operator's account with the API token, read-only (session and `Mailbox/get`): Fastmail doesn't give `autoPurge` or `purgeOlderThanDays`. `properties: null` leaves them out, naming them is `invalidArguments`, and `https://www.fastmail.com/dev/mail` is refused (403, "Disallowed capabilities for this type/client"). Only Fastmail's own clients see them.
+- [x] Today, Waterway's 30 days go first for the Trash (it destroys the mail on the server), and Fastmail empties Spam unannounced. Waterway doesn't know the operator's Fastmail setting (never, or fewer days) and destroys mail pinned there, which Fastmail would keep. Fastmail's own purge already reaches Waterway (`Email/changes` `destroyed`, `Store::server_destroyed`).
+- Decision: nothing built yet. The operator picks an option (Pending, After Phase 7.10). Should Fastmail ever expose the setting, Waterway follows it, a purge turned off there included (operator's choice); the doc says what to build then.
 
 ### 2026-12-22 — A spammer stays one once their spam is deleted for good (`main`)
 
