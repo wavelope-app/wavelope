@@ -615,6 +615,48 @@ fn the_trashs_dates_go_with_the_threads_on_the_server() {
 }
 
 #[test]
+fn the_trashs_dates_read_go_once_the_record_written_hasnt_them() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .connection
+        .execute_batch(
+            "INSERT INTO trash_dates (jmap_thread_id, trashed_at)
+             VALUES ('T1', '2026-01-02T00:00:00.000Z'), ('T2', '2026-01-03T00:00:00.000Z');",
+        )
+        .unwrap();
+    // T1's mail comes in, out of the Trash by now; T2's hasn't yet.
+    mail_from(&store, "jana@example.com", 0);
+    store
+        .connection
+        .execute("UPDATE emails SET jmap_thread_id = 'T1'", [])
+        .unwrap();
+    let mut server = Vec::new();
+    write_all(&store, &mut server, at(1));
+    let trash = &the_contact(&server, "trash").fields;
+    assert_eq!(
+        trash,
+        &json!({"threads": {"T2": "2026-01-03T00:00:00.000Z"}})
+    );
+    assert_eq!(store.trash_date_of("T1").unwrap(), None);
+    assert!(store.trash_date_of("T2").unwrap().is_some());
+}
+
+#[test]
+fn a_record_says_when_it_was_written_as_exactly_as_the_database_keeps_it() {
+    let store = Store::open_in_memory().unwrap();
+    let mut server = Vec::new();
+    write_all(
+        &store,
+        &mut server,
+        at(0) + Duration::nanoseconds(1_234_567),
+    );
+    let (file, _) = &server[0];
+    assert_eq!(file.updated, at(0) + Duration::milliseconds(1));
+    let row = store.record_row(&file.uid).unwrap().unwrap();
+    assert_eq!(row.updated_at, Some(file.updated));
+}
+
+#[test]
 fn a_database_given_another_account_writes_its_records_anew_with_no_tombstones() {
     let store = Store::open_in_memory().unwrap();
     let mut server = Vec::new();

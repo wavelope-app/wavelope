@@ -30,6 +30,14 @@ use crate::rich::TextFormat;
 const HELD: &str = "(p.change = 'send' AND EXISTS (SELECT 1 FROM emails e
      JOIN threads t ON t.id = e.thread_id WHERE e.id = p.email_id AND t.mailbox IS 'trash'))";
 
+/// `Store::without_headers`: on every sync, so by the index of the few there are.
+pub(super) const WITHOUT_HEADERS: &str = "SELECT e.id, e.jmap_id
+     FROM emails e INDEXED BY emails_without_headers
+     LEFT JOIN contact_addresses a ON a.id = e.from_address_id
+     LEFT JOIN contacts c ON c.id = a.contact_id
+     WHERE e.jmap_id IS NOT NULL AND e.headers IS NULL
+     ORDER BY coalesce(c.me, 0) DESC, e.received_at DESC, e.id DESC LIMIT ?1";
+
 /// The account a database syncs with: one, for good (another needs another database).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncAccount {
@@ -461,26 +469,59 @@ impl Store {
 
     /// The thread here for the server's `thread`: the one that's its, or the one its messages
     /// here are in (not a draft's, or one held out of another: those are threads of their own).
+    /// One in the Trash only if there's no other: a message deleted alone is a thread of its own.
     fn local_thread_for(&self, thread: &str) -> Result<Option<ThreadId>> {
-        let named = self
-            .connection
-            .prepare_cached("SELECT id FROM threads WHERE jmap_id = ?1")?
-            .query_row([thread], |row| row.get(0))
-            .optional()?;
-        if named.is_some() {
-            return Ok(named);
-        }
         Ok(self
             .connection
             .prepare_cached(
-                "SELECT e.thread_id FROM emails e JOIN threads t ON t.id = e.thread_id
-                 WHERE e.jmap_thread_id = ?1 AND e.role <> 'draft' AND t.held_out_of IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM emails d
-                                   WHERE d.thread_id = t.id AND d.role = 'draft')
-                 ORDER BY e.id LIMIT 1",
+                "SELECT t.id FROM threads t
+                 WHERE t.id IN (
+                     SELECT id FROM threads WHERE jmap_id = ?1
+                     UNION ALL
+                     SELECT e.thread_id FROM emails e JOIN threads h ON h.id = e.thread_id
+                     WHERE e.jmap_thread_id = ?1 AND e.role <> 'draft' AND h.held_out_of IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM emails d
+                                       WHERE d.thread_id = h.id AND d.role = 'draft'))
+                 ORDER BY t.mailbox IS 'trash', t.jmap_id IS NOT ?1, t.id LIMIT 1",
             )?
             .query_row([thread], |row| row.get(0))
             .optional()?)
+    }
+
+    /// Whether `thread` is in the Trash and stays there as a message the server has elsewhere
+    /// comes in to it: mine, or mail older than what came in it. Joining it would take that
+    /// message to the Trash with it, on the server too, so it doesn't.
+    fn stays_in_trash(&self, thread: ThreadId, role: Role, at: DateTime<Utc>) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND mailbox = 'trash')
+                    AND (?2 = 'sent'
+                         OR EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1
+                                      AND role = 'received' AND received_at > ?3))",
+            )?
+            .query_row(params![thread, role, timestamp(at)], |row| row.get(0))?)
+    }
+
+    /// `thread` is the server's `jmap_id` from now on, unless it's another's already, held out of
+    /// one, or another here is that one. One in the Trash gives it up to one that isn't.
+    fn name_thread(&self, thread: ThreadId, jmap_id: &str) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE threads SET jmap_id = NULL
+                 WHERE jmap_id = ?2 AND id <> ?1 AND mailbox = 'trash'
+                   AND EXISTS (SELECT 1 FROM threads t WHERE t.id = ?1 AND t.jmap_id IS NULL
+                                 AND t.held_out_of IS NULL AND t.mailbox IS NOT 'trash')",
+            )?
+            .execute(params![thread, jmap_id])?;
+        self.connection
+            .prepare_cached(
+                "UPDATE threads SET jmap_id = ?2
+                 WHERE id = ?1 AND jmap_id IS NULL AND held_out_of IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM threads WHERE jmap_id = ?2)",
+            )?
+            .execute(params![thread, jmap_id])?;
+        Ok(())
     }
 
     /// Brings in a message the server has: new here, it comes in as mail does
@@ -542,7 +583,15 @@ impl Store {
         }
         let thread = match role {
             Role::Draft => None,
-            _ => self.local_thread_for(&email.thread)?,
+            _ => match self.local_thread_for(&email.thread)? {
+                Some(thread)
+                    if place != Mailbox::Trash
+                        && self.stays_in_trash(thread, role, email.received_at)? =>
+                {
+                    None
+                }
+                thread => thread,
+            },
         };
         let sender_was_known = self.contact_of(&email.from.email)?.is_some();
         let id = self.insert_incoming_now(&Incoming {
@@ -591,13 +640,8 @@ impl Store {
             }
         } else {
             // The thread here is the server's, unless it's someone's held out of it.
-            self.connection.execute(
-                "UPDATE threads SET jmap_id = ?2
-                 WHERE id = (SELECT thread_id FROM emails WHERE id = ?1)
-                   AND jmap_id IS NULL AND held_out_of IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM threads WHERE jmap_id = ?2)",
-                params![id, email.thread],
-            )?;
+            let thread = self.thread_of(id)?.context("the message is gone")?;
+            self.name_thread(thread, &email.thread)?;
         }
         for attachment in &email.attachments {
             let attachment_id = self.add_attachment(
@@ -627,6 +671,9 @@ impl Store {
                         ..ThreadState::at(Mailbox::Trash)
                     };
                     self.set_thread_state_except(thread, trash, Some(id))?;
+                } else if place == Mailbox::Trash && state.mailbox != Some(Mailbox::Trash) {
+                    // In a thread with others' mail, it's put back in Sent (`reconcile`).
+                    self.record_change(id, Change::Mailbox(Mailbox::Sent))?;
                 }
             }
             Role::Received if !sender_was_known && self.wrote_to(&email.from.email)? => {
@@ -677,11 +724,14 @@ impl Store {
 
     /// Message `id`, mine sent from here, is in the server's `thread`: its thread here is that
     /// one, or, if another thread here is the server's already, it joins that one (a thread of
-    /// only mine merged into it; one with mail from others stays as it is).
+    /// only mine merged into it; one with mail from others stays as it is). Not one in the Trash,
+    /// which would take mine there with it.
     fn adopt_thread(&self, id: EmailId, thread: &str) -> Result<()> {
         let here = self.thread_of(id)?.context("the message is gone")?;
         match self.local_thread_for(thread)? {
-            Some(theirs) if theirs != here => {
+            Some(theirs)
+                if theirs != here && (self.in_trash(here)? || !self.in_trash(theirs)?) =>
+            {
                 let others: bool = self.connection.query_row(
                     "SELECT EXISTS (SELECT 1 FROM emails WHERE thread_id = ?1 AND role <> 'sent')",
                     [here],
@@ -692,16 +742,13 @@ impl Store {
                     self.move_emails(&mine, theirs)?;
                 }
             }
-            _ => {
-                self.connection.execute(
-                    "UPDATE threads SET jmap_id = ?2
-                     WHERE id = ?1 AND jmap_id IS NULL AND held_out_of IS NULL
-                       AND NOT EXISTS (SELECT 1 FROM threads WHERE jmap_id = ?2)",
-                    params![here, thread],
-                )?;
-            }
+            _ => self.name_thread(here, thread)?,
         }
         Ok(())
+    }
+
+    fn in_trash(&self, thread: ThreadId) -> Result<bool> {
+        Ok((self.thread_state(thread)?).is_some_and(|state| state.mailbox == Some(Mailbox::Trash)))
     }
 
     /// Message `id`, mine sent from here, is in the server's `thread` there, as the server said
@@ -769,8 +816,8 @@ impl Store {
         }
         let mut statement = self.connection.prepare_cached(
             "SELECT to_addresses, cc_addresses, bcc_addresses FROM emails
-             WHERE role = 'sent' AND lower(to_addresses || ' ' || cc_addresses || ' '
-                                         || bcc_addresses) LIKE '%' || ?1 || '%'",
+             WHERE role = 'sent' AND instr(lower(to_addresses || ' ' || cc_addresses || ' '
+                                               || bcc_addresses), ?1) > 0",
         )?;
         let rows = statement.query_map([&address], |row| {
             Ok([row.get::<_, String>(0)?, row.get(1)?, row.get(2)?])
@@ -838,13 +885,7 @@ impl Store {
     /// before it was kept), by their ids here and there: mail that came in from an address of
     /// mine first (what loads in it waits for it), then the rest, the newest first.
     pub fn without_headers(&self, limit: usize) -> Result<Vec<(EmailId, JmapEmailId)>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT e.id, e.jmap_id FROM emails e
-             LEFT JOIN contact_addresses a ON a.id = e.from_address_id
-             LEFT JOIN contacts c ON c.id = a.contact_id
-             WHERE e.jmap_id IS NOT NULL AND e.headers IS NULL
-             ORDER BY coalesce(c.me, 0) DESC, e.received_at DESC, e.id DESC LIMIT ?1",
-        )?;
+        let mut statement = self.connection.prepare_cached(WITHOUT_HEADERS)?;
         let rows = statement.query_map([limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -970,8 +1011,8 @@ impl Store {
 
     /// The server deleted `jmap_id`: gone here too, with what was noted for the server about it
     /// (and its downloads). A deletion of it noted here is done. A draft with changes the server
-    /// hasn't had yet stays: it's no longer the server's, and they go as a new one. Returns
-    /// whether it was deleted here.
+    /// hasn't had yet stays: it's no longer the server's, and they go as a new one. A thread left
+    /// with only mine is in no drawer. Returns whether it was deleted here.
     pub fn server_destroyed(&self, jmap_id: &JmapEmailId) -> Result<bool> {
         let gone = self.in_transaction(|store| {
             store.connection.execute(
@@ -989,11 +1030,14 @@ impl Store {
                 store.forget_server_copy(id)?;
                 return Ok(Some(None));
             }
+            let thread = store.thread_of(id)?.context("the message is gone")?;
             let attachments = store.attachments(id)?;
             store.discard_edits(id)?;
+            store.forget_trash_date(id)?;
             store
                 .connection
                 .execute("DELETE FROM emails WHERE id = ?1", [id])?;
+            store.leave_drawer(thread)?;
             Ok(Some(Some(attachments)))
         })?;
         let Some(Some(attachments)) = gone else {
