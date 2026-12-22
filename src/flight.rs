@@ -10,6 +10,11 @@
 //! shows again (in a list, the rows parting to make room for it), and grows back into it. Spam
 //! turns the letter red as it shrinks.
 //!
+//! Several rows going together (marked, or a count's) each shrink into an envelope of their own,
+//! and these gather into the one that flies as it lifts off (`Flight::others`, `GATHER_END`).
+//! Undone, the one that comes back out of the drawer splits into them on its way, and each grows
+//! back into its row.
+//!
 //! Sending (or keeping a draft) shrinks the sheet written on the same way, and its envelope flies
 //! to the Sent (or Drafts) drawer. A reply, written at the bottom of its thread, stays there: the
 //! message sent shows in its place at once (`EmailView`), with nothing flying.
@@ -43,6 +48,8 @@ use crate::ui::icon;
 pub const SHRINK_END: f32 = 340.;
 /// The room a row took in a list has closed up (`room`).
 const CLOSE_END: f32 = 640.;
+/// The envelopes of rows going together are one, on its way (`Flight::gathering`).
+const GATHER_END: f32 = 560.;
 /// The envelope is in the drawer.
 const FLY_END: f32 = 820.;
 /// Back, the message's sheet shows again on the paper the envelope grew back into, its text
@@ -170,6 +177,9 @@ pub struct Flight {
     /// A row in a list (or a contact's card), which draws it shrinking (or growing back) and says
     /// where the envelope (or picture) is; otherwise its paper shrinks on the page, from `from`.
     pub in_list: Option<Lift>,
+    /// Where the envelopes of the other rows going (or coming back) with it are: they gather into
+    /// its envelope as it lifts off, or split from it as it comes back.
+    pub others: Vec<Lift>,
     /// The drawer (or its tab) it flies to (or back from).
     pub to: Drawer,
     pub cargo: Cargo,
@@ -291,6 +301,31 @@ impl Flight {
             picture,
             ..frame
         })
+    }
+
+    /// The envelopes of the other rows going with it at `now`, `lead` its own (`frame`): from where
+    /// each is in the list into the lead's as that lifts off (back, out of it and to their
+    /// places). None before, while the list draws them, nor once they're one. A row the list
+    /// hasn't drawn has none.
+    pub fn gathering(&self, lead: Frame, now: Instant) -> Vec<Frame> {
+        let Some(t) = (self.away(now)).filter(|t| (SHRINK_END..GATHER_END).contains(t)) else {
+            return Vec::new();
+        };
+        let gathered = ease_in_out((t - SHRINK_END) / (GATHER_END - SHRINK_END));
+        let to = lead.bounds.center();
+        (self.others.iter())
+            .filter_map(|lift| lift.get())
+            .map(|from| {
+                let middle = point(
+                    px(lerp(from.x.as_f32(), to.x.as_f32(), gathered)),
+                    px(lerp(from.y.as_f32(), to.y.as_f32(), gathered)),
+                );
+                Frame {
+                    bounds: Bounds::centered_at(middle, lead.bounds.size),
+                    ..lead
+                }
+            })
+            .collect()
     }
 
     /// How big the drawer is at `now`: it swallows the envelope as it arrives, or spits it out
@@ -673,6 +708,7 @@ mod tests {
         Flight {
             from,
             in_list,
+            others: Vec::new(),
             to: Drawer::Mail(Mailbox::Archive),
             cargo: Cargo::Envelope,
             started: Instant::now(),
@@ -738,6 +774,66 @@ mod tests {
         let lifted = away.frame(drawer, at(&away, SHRINK_END)).unwrap();
         assert!(lifted.in_air);
         assert!(close(lifted.bounds.center().y, 222.));
+    }
+
+    #[test]
+    fn rows_going_together_gather_into_one_envelope_and_split_from_it_as_they_come_back() {
+        let drawer = point(px(500.), px(900.));
+        let lift = |y: f32| Lift::new(Cell::new(Some(point(px(450.), px(y)))));
+        let several = |direction| Flight {
+            // The last one's row was never drawn: it has no envelope.
+            others: vec![lift(300.), lift(400.), Lift::default()],
+            ..flight(bounds(100., 170., 700., 60.), Some(lift(200.)), direction)
+        };
+        // Where the lead's envelope and the others' are, `ms` in: their middles, down the window.
+        let middles = |flight: &Flight, ms: f32| -> Option<(f32, Vec<f32>)> {
+            let now = at(flight, ms);
+            let lead = flight.frame(drawer, now)?;
+            let others = flight.gathering(lead, now);
+            assert!(
+                others
+                    .iter()
+                    .all(|other| other.in_air && other.shrunk == 1.)
+            );
+            let y = |frame: &Frame| frame.bounds.center().y.as_f32();
+            Some((y(&lead), others.iter().map(y).collect()))
+        };
+
+        let away = several(Direction::Away);
+        // The list draws them shrinking; then each lifts off from its row.
+        assert_eq!(middles(&away, SHRINK_END - 1.), None);
+        let (lead, others) = middles(&away, SHRINK_END).unwrap();
+        assert!((lead - 200.).abs() < 0.5, "{lead}");
+        assert_eq!(others, [300., 400.]);
+        // Closer and closer to the lead's, then only that one.
+        let mut apart = f32::MAX;
+        for ms in (SHRINK_END as usize..GATHER_END as usize).step_by(10) {
+            let (lead, others) = middles(&away, ms as f32).unwrap();
+            let farthest = (others.iter()).fold(0_f32, |far, y| far.max((y - lead).abs()));
+            assert!(farthest <= apart, "{farthest} after {apart}, {ms} ms in");
+            apart = farthest;
+        }
+        assert!(apart < 1., "{apart}");
+        assert!(middles(&away, GATHER_END).unwrap().1.is_empty());
+
+        // Back: the same, last first.
+        let back = several(Direction::Back);
+        assert!(
+            middles(&back, FLY_END - GATHER_END - 1.)
+                .unwrap()
+                .1
+                .is_empty()
+        );
+        for ms in [350., 450., 550.] {
+            let (there, back) = (middles(&away, ms), middles(&back, FLY_END - ms));
+            let ((a, others), (b, returning)) = (there.unwrap(), back.unwrap());
+            assert!((a - b).abs() < 0.5, "{a} and {b}, {ms} ms in");
+            assert_eq!(others.len(), returning.len());
+            for (a, b) in others.iter().zip(&returning) {
+                assert!((a - b).abs() < 0.5, "{a} and {b}, {ms} ms in");
+            }
+        }
+        assert_eq!(middles(&back, FLY_END - SHRINK_END + 1.), None);
     }
 
     #[test]

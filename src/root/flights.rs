@@ -34,6 +34,8 @@ pub(super) type Gulp = (Anchor, f32, Bounds<Pixels>);
 pub(super) struct InFlight {
     /// The envelope, or the picture; none yet, back out of a drawer coming up for it.
     pub frame: Option<flight::Frame>,
+    /// The envelopes of the rows going (or coming back) with it, while they're apart from it.
+    pub others: Vec<flight::Frame>,
     /// It's drawn under what the page shows: back to a message whose sheet is hidden till it
     /// lands, its paper grows under it.
     pub under: bool,
@@ -73,6 +75,7 @@ impl Root {
             Flight {
                 from,
                 in_list: None,
+                others: Vec::new(),
                 to: Drawer::Mail(to),
                 cargo: Cargo::Envelope,
                 started,
@@ -85,12 +88,30 @@ impl Root {
         Some(started)
     }
 
+    /// The flight just started takes its envelopes from the list, where it draws them (`lifts`,
+    /// `MailList::send_off`): the first is the one that flies, the others gather into it.
+    pub(super) fn lift_off(&mut self, lifts: Vec<Lift>) {
+        if let Some(flight) = &mut self.flight {
+            let mut lifts = lifts.into_iter();
+            flight.in_list = lifts.next();
+            flight.others = lifts.collect();
+        }
+    }
+
     /// After an undo: the envelope comes back out of `from`'s tab to the message, once it
     /// shows again (where, `resolve_return` finds out in the next frames). Hidden until it lands.
-    pub(super) fn fly_back(&mut self, id: EmailId, from: Mailbox, cx: &mut Context<Self>) {
+    /// The rows of messages `others` are back in the list with it: their envelopes split from it.
+    pub(super) fn fly_back(
+        &mut self,
+        id: EmailId,
+        others: &[EmailId],
+        from: Mailbox,
+        cx: &mut Context<Self>,
+    ) {
         if cx.reduce_motion() {
             return;
         }
+        self.list.update(cx, |list, _| list.land_with(others));
         self.flight = None;
         self.decide_visit = true;
         self.returning = Some(Returning {
@@ -157,11 +178,16 @@ impl Root {
                         ..arrival
                     }));
                 }
+                let others = match in_list {
+                    Some(_) => self.list.read(cx).landing_lifts(),
+                    None => Vec::new(),
+                };
                 self.returning = None;
                 self.start_flight(
                     Flight {
                         from: place,
                         in_list,
+                        others,
                         to: Drawer::Mail(to),
                         cargo: Cargo::Envelope,
                         started,
@@ -205,8 +231,10 @@ impl Root {
         // Back out of a drawer coming up for it: nothing till it's up.
         let waiting = now < flight.started;
         let back = flight.direction == Direction::Back;
+        let frame = flight.frame(to, now).filter(|_| !waiting);
         let drawn = InFlight {
-            frame: flight.frame(to, now).filter(|_| !waiting),
+            frame,
+            others: frame.map_or_else(Vec::new, |lead| flight.gathering(lead, now)),
             under: back && self.landing.get().is_some(),
             gulp: (flight.gulp(now).filter(|_| !waiting))
                 .zip(target)

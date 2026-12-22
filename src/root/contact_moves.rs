@@ -219,6 +219,7 @@ impl Root {
             Flight {
                 from: page_middle(window),
                 in_list: Some(lift),
+                others: Vec::new(),
                 to: Drawer::Contacts(group),
                 cargo: Cargo::Picture { contact: id, size },
                 started: crate::now(cx),

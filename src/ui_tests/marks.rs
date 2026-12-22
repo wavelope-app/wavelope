@@ -3,7 +3,8 @@
 //! marks rows as the cursor moves (the mouse with a click alone, ⇧ taking those between too), `v`
 //! again keeps them for another stretch, `⇧V` unmarks the row
 //! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every
-//! row marked, and ⌘Z undoes all of it at once; a question asked once for all of them (Escape
+//! row marked, and ⌘Z undoes all of it at once, their envelopes gathering into the one that flies
+//! and splitting from it as it comes back; a question asked once for all of them (Escape
 //! keeping them marked), two of one sender's going the same way; refused for all, they stay
 //! marked. In the Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
 
@@ -248,6 +249,82 @@ pub fn run(ui: &mut Ui) -> Checked {
         .count();
     ui.equals("all three with one ⌘Z", once, 3)?;
     ui.wait(ms(1500));
+
+    ui.step(
+        "Rows marked and deleted fold into envelopes that gather into one, which flies to the \
+         Trash; ⌘Z has it come back out, split into theirs, and each unfold in its place",
+    );
+    // Where each row is, from the top: the cursor's (the last marked) and the two others.
+    ui.key("g");
+    ui.wait(ms(300));
+    let row = |id: i64| format!("email {id} in the list");
+    let homes: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
+    // How far envelope `n` was from the one that flies, frame by frame: that one's logged first.
+    let apart = |ui: &Ui, n: usize| -> Vec<i32> {
+        let y_of = |line: &str, what: &str| -> Option<i32> {
+            let (_, y) = line.strip_prefix(what)?.split_once(',')?;
+            y.parse().ok()
+        };
+        let mut lead = None;
+        let mut apart = Vec::new();
+        for line in ui.lines_since() {
+            lead = y_of(&line, "envelope flying at ").or(lead);
+            let other = y_of(&line, &format!("envelope {n} flying at "));
+            apart.extend(lead.zip(other).map(|(lead, other)| (lead - other).abs()));
+        }
+        apart
+    };
+    ui.key("v j v j j v v");
+    ui.key("backspace");
+    ui.log_mark();
+    ui.key("enter");
+    for &id in &picked {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("deleted", mailbox.as_str(), "trash")?;
+    }
+    ui.wait(ms(200));
+    ui.shot("deleting-folding");
+    ui.wait(ms(200));
+    ui.shot("deleting-gathering");
+    ui.wait(ms(200));
+    ui.shot("deleting-one");
+    ui.wait(ms(900));
+    for n in [2, 3] {
+        let gathered = apart(ui, n);
+        let closer = gathered.first() > gathered.last() && gathered.len() >= 4;
+        ui.check(
+            &format!("envelope {n} gathers into the one flying: {gathered:?} apart"),
+            closer,
+        )?;
+    }
+    ui.log_mark();
+    ui.key("cmd-z");
+    for shot in ["one", "splitting", "unfolding"] {
+        ui.wait(ms(200));
+        ui.shot(&format!("undeleting-{shot}"));
+    }
+    ui.wait(ms(800));
+    for n in [2, 3] {
+        let split = apart(ui, n);
+        let farther = split.first() < split.last() && split.len() >= 4;
+        ui.check(
+            &format!("⌘Z: envelope {n} splits from the one that's back: {split:?} apart"),
+            farther,
+        )?;
+    }
+    ui.wait(ms(500));
+    let back: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
+    ui.equals("each row where it was", back, homes.clone())?;
+
+    ui.step("⌘Z while they're still folding: each row is there once, where it was");
+    ui.key("g v j v j j v v backspace enter");
+    ui.wait(ms(150));
+    ui.key("cmd-z");
+    ui.wait(ms(200));
+    ui.shot("undone-early");
+    ui.wait(ms(1500));
+    let back: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
+    ui.equals("each row where it was", back, homes)?;
 
     ui.step("v on one row, then a: only that row leaves, the one under it rising into its room");
     ui.key("g j");

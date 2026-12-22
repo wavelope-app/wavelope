@@ -301,6 +301,9 @@ pub struct MailList {
     /// A message an undone action is flying back to: its row grows out of the envelope as it
     /// lands, its room opening as it comes, and closed until then.
     pub landing: flight::Landing,
+    /// The rows landing with it, undone together (`land_with`), and where each one's envelope is
+    /// to land: they move as it does, as long as there's one landing.
+    landing_with: Vec<(EmailId, Lift)>,
     /// The message under the mouse (which selected it as it moved over it).
     hovered: Option<EmailId>,
     /// ⌃D or ⌃U: the list on its way half a page down or up, to that far down (`scroll_of`).
@@ -342,6 +345,7 @@ impl MailList {
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
             landing: Default::default(),
+            landing_with: Vec::new(),
             hovered: None,
             glide: None,
             still_mouse: StillMouse::default(),
@@ -443,6 +447,10 @@ impl MailList {
         self.emails = emails;
         self.listed = rows;
         self.has_more = has_more;
+        // Undone before it had left: it isn't leaving any more, it's back.
+        let listed: HashSet<ThreadId> = self.emails.iter().map(|email| email.thread_id).collect();
+        self.leaving
+            .retain(|leaving| !listed.contains(&leaving.email.thread_id));
         self.update_card(cx);
         self.show_rows(scroll_top);
         self.log_loaded();
@@ -628,15 +636,15 @@ impl MailList {
     /// Reads the list again after the threads of messages `ids` were sorted (moved into another
     /// drawer or mailbox, the envelope flying off from `started`): each row that's gone from the
     /// list shrinks into its envelope where it was, the rows under it rising into its room
-    /// (`Leaving`). Returns where the list draws the first one's envelope, for the flight to take
-    /// it from; `None` if none has left (or was listed).
+    /// (`Leaving`). Returns where the list draws the envelope of each, in `ids`' order, for the
+    /// flight to take them from: none if none has left (or was listed).
     pub fn send_off(
         &mut self,
         ids: &[EmailId],
         started: Instant,
         spam: bool,
         cx: &mut Context<Self>,
-    ) -> Option<Lift> {
+    ) -> Vec<Lift> {
         let mut seen = HashSet::new();
         let leaving: Vec<Leaving> = ids
             .iter()
@@ -652,19 +660,47 @@ impl MailList {
         // As it was, with the rows in it: the rows around them stay where they are as they go.
         let scroll_top = self.list_state.logical_scroll_top();
         self.reload(cx);
-        let mut first = None;
+        let mut lifts = Vec::new();
         for leaving in leaving {
             if self.row_of_thread(leaving.email.thread_id).is_some() {
                 continue;
             }
-            first.get_or_insert_with(|| leaving.lift.clone());
+            lifts.push(leaving.lift.clone());
             self.leaving.push(leaving);
         }
-        first.is_some().then(|| {
+        if !lifts.is_empty() {
             self.show_rows(scroll_top);
             cx.notify();
-        })?;
-        first
+        }
+        lifts
+    }
+
+    /// Reads the list again after what was done to messages `ids` together was undone. Returns the
+    /// rows that are back in it, top down: those of their threads that weren't listed.
+    pub fn bring_back(&mut self, ids: &[EmailId], cx: &mut Context<Self>) -> Vec<EmailId> {
+        let listed: HashSet<ThreadId> = self.emails.iter().map(|email| email.thread_id).collect();
+        self.reload(cx);
+        let threads: HashSet<ThreadId> = (ids.iter())
+            .filter_map(|&id| cx.store().thread_of(id).ok().flatten())
+            .filter(|thread| !listed.contains(thread))
+            .collect();
+        (self.emails.iter())
+            .filter(|email| threads.contains(&email.thread_id))
+            .map(|email| email.id)
+            .collect()
+    }
+
+    /// The rows of messages `ids` land with the one an envelope's about to fly back to
+    /// (`landing`), and no others do.
+    pub fn land_with(&mut self, ids: &[EmailId]) {
+        self.landing_with = ids.iter().map(|&id| (id, Lift::default())).collect();
+    }
+
+    /// Where the envelopes of the rows landing with that one are to land, as the list draws them.
+    pub fn landing_lifts(&self) -> Vec<Lift> {
+        (self.landing_with.iter())
+            .map(|(_, lift)| lift.clone())
+            .collect()
     }
 
     /// Rows that have left (their room closed up) are gone, the rows around them staying where
@@ -709,16 +745,19 @@ impl MailList {
                 })
             }
             Row::Email(email) => {
-                let arrival = self
-                    .landing
-                    .get()
-                    .filter(|arrival| arrival.id == self.emails[email].id)?;
+                let id = self.emails[email].id;
+                let arrival = self.landing.get()?;
+                let lift = (self.landing_with.iter())
+                    .find_map(|(with, lift)| (*with == id).then_some(lift));
+                if arrival.id != id && lift.is_none() {
+                    return None;
+                }
                 Some(Moving {
                     row: MovingRow::Landing(email),
                     away: arrival.away(now),
                     spam: arrival.redness(now),
-                    dotted: self.dotted(window) == Some(arrival.id),
-                    lift: None,
+                    dotted: self.dotted(window) == Some(id),
+                    lift: lift.cloned(),
                 })
             }
             _ => None,
@@ -1592,13 +1631,17 @@ impl MailList {
         let room = flight::room(SHEET_HEIGHT, SHEET_GAP, moving.away);
         let gap = (SHEET_GAP * (1. - shrunk)).min(room - sheet.height.as_f32());
         let room = div()
+            .relative()
             .size_full()
             .pb(px(gap.max(0.)))
             .flex()
             .items_center()
             .justify_center();
+        let landing = matches!(moving.row, MovingRow::Landing(_));
+        let lift = moving.lift.clone().map(record_lift);
         if moving.away >= flight::SHRINK_END {
-            return room.into_any_element();
+            // Its envelope lands in the middle of its room, wherever that is as the rooms open.
+            return room.children(lift.filter(|_| landing)).into_any_element();
         }
         let email = match moving.row {
             MovingRow::Leaving(index) => &self.leaving[index].email,
@@ -1612,7 +1655,6 @@ impl MailList {
         let mut paper = theme.clone();
         paper.sheet = flight::paper(theme, moving.spam);
         let (width, height) = (sheet.width.as_f32(), sheet.height.as_f32());
-        let lift = moving.lift.clone();
         // What's on it is in the middle of it, top to bottom.
         let face_height = (SHEET_HEIGHT - 2. * SHEET_PADDING_Y) * scale;
         let face_top = (height - face_height) / 2.;
@@ -1648,10 +1690,9 @@ impl MailList {
                 (moving.dotted && shows > 0.).then(|| dot(face_top, scale, theme).opacity(shows)),
             )
             // Selected as it comes back (undone), for a question about it.
-            .when(
-                matches!(moving.row, MovingRow::Landing(_)) && self.selected() == Some(id),
-                |this| this.child(confirm::mark(About::Row(id))),
-            )
+            .when(landing && self.selected() == Some(id), |this| {
+                this.child(confirm::mark(About::Row(id)))
+            })
             .children(fold::corner(
                 folding,
                 Corner::TopRight,
@@ -1669,18 +1710,7 @@ impl MailList {
                     .justify_center()
                     .children(flight::envelope(width, height, shrunk, moving.spam, theme)),
             )
-            .when_some(lift, |this, lift| {
-                this.child(
-                    canvas(
-                        move |bounds, _, _| lift.set(Some(bounds.center())),
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-            });
+            .children(lift);
         room.child(sheet).into_any_element()
     }
 }
@@ -1973,6 +2003,19 @@ fn with_leaving(listed: &[Row], emails: &[EmailSummary], leaving: &[Leaving]) ->
         rows.insert(place, Row::Leaving(index));
     }
     rows
+}
+
+/// Laid over what it's a child of, it notes where the middle of that is drawn, for the envelope
+/// that lifts off from there or lands there.
+fn record_lift(lift: Lift) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| lift.set(Some(bounds.center())),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// What `row` is (`RowKey`), its messages in `emails` and `leaving`.

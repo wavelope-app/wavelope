@@ -972,11 +972,11 @@ impl Root {
             _ => return,
         };
         // Done to many rows at once (marked): they're back in the list, the first selected, and
-        // one envelope flies back, to it.
+        // one envelope flies back, to it, those of the others splitting from it.
         let [done] = &group[..] else {
             let ids: Vec<EmailId> = group.iter().map(|done| done.email_id).collect();
-            let (first, came_back) = self.list.update(cx, |list, cx| {
-                list.reload(cx);
+            let (first, others, came_back) = self.list.update(cx, |list, cx| {
+                let back = list.bring_back(&ids, cx);
                 let first = list.first_of(&ids, cx);
                 if let Some(first) = first {
                     list.select(first, cx);
@@ -984,10 +984,12 @@ impl Root {
                 let came_back = (group.iter())
                     .find(|done| Some(done.email_id) == first)
                     .and_then(|done| done.to);
-                (first.and_then(|first| list.row_for(first, cx)), came_back)
+                let others: Vec<EmailId> =
+                    (back.into_iter()).filter(|&id| Some(id) != first).collect();
+                (first, others, came_back)
             });
             if let (Page::List, Some(to), Some(from)) = (&self.page, first, came_back) {
-                self.fly_back(to, from, cx);
+                self.fly_back(to, &others, from, cx);
             }
             return;
         };
@@ -1017,7 +1019,7 @@ impl Root {
             }
             self.open_email(id, window, cx);
             if let Some(from) = came_back {
-                self.fly_back(id, from, cx);
+                self.fly_back(id, &[], from, cx);
             }
             return;
         }
@@ -1032,7 +1034,7 @@ impl Root {
         if let Some(from) = came_back
             && matches!(self.page, Page::List)
         {
-            self.fly_back(row.unwrap_or(id), from, cx);
+            self.fly_back(row.unwrap_or(id), &[], from, cx);
         }
     }
 
@@ -1505,12 +1507,10 @@ impl Asks for Root {
             && from.is_some()
         {
             let spam = to == Mailbox::Junk;
-            let lift = self
+            let lifts = self
                 .list
                 .update(cx, |list, cx| list.send_off(&[id], started, spam, cx));
-            if let Some(flight) = &mut self.flight {
-                flight.in_list = lift;
-            }
+            self.lift_off(lifts);
         }
         // Held out of its thread, it's gone from the page, the thread still on it.
         if done.moved()
@@ -1524,9 +1524,9 @@ impl Asks for Root {
 
 impl Root {
     /// Does `action` to each of the rows `ids` (marked, or a count's): their rows go together,
-    /// and one envelope flies, from the cursor's row (or the first that went). Those it was
-    /// done to are unmarked; refused, they stay marked, and if it refused all of them the marks
-    /// stay just as they were (`v` still on, if it was).
+    /// and one envelope flies, from the cursor's row (or the first that went), the others'
+    /// gathering into it. Those it was done to are unmarked; refused, they stay marked, and if it
+    /// refused all of them the marks stay just as they were (`v` still on, if it was).
     fn act_on_all_rows(
         &mut self,
         action: MailAction,
@@ -1568,12 +1568,10 @@ impl Root {
                 .chain(others)
                 .filter(|&id| from.contains_key(&id))
                 .collect::<Vec<_>>();
-            let lift = self
+            let lifts = self
                 .list
                 .update(cx, |list, cx| list.send_off(&moved, started, spam, cx));
-            if let Some(flight) = &mut self.flight {
-                flight.in_list = lift;
-            }
+            self.lift_off(lifts);
         } else {
             self.list.update(cx, |list, cx| list.reload(cx));
         }
@@ -1668,7 +1666,12 @@ impl Render for Root {
         self.keep_visit(window, cx);
         self.resolve_return(window, cx);
         let now = crate::now(cx);
-        let InFlight { frame, under, gulp } = self.flight_frame(now, window);
+        let InFlight {
+            frame,
+            others,
+            under,
+            gulp,
+        } = self.flight_frame(now, window);
         let (rising, left) = self.going_on(now, window);
         let page_bounds = self.page_bounds.get();
         let page_height =
@@ -1682,6 +1685,18 @@ impl Render for Root {
         {
             let what = format!("picture of contact {id} flying");
             layout::log_position(what, frame.bounds.center());
+        }
+        // And a message's envelope, with those of the rows going with it.
+        for (index, envelope) in (frame.iter().filter(|frame| frame.picture.is_none()))
+            .chain(&others)
+            .enumerate()
+            .filter(|(_, envelope)| envelope.in_air)
+        {
+            let what = match index {
+                0 => "envelope flying".to_string(),
+                _ => format!("envelope {} flying", index + 1),
+            };
+            layout::log_position(what, envelope.bounds.center());
         }
         // A message's envelope, or a contact's picture.
         let draw = |frame: flight::Frame, origin, cx: &App| match frame.picture {
@@ -1905,7 +1920,8 @@ impl Render for Root {
                     .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),
             )
-            .children(in_air.map(|frame| {
+            // Under the one they gather into.
+            .children(others.into_iter().chain(in_air).map(|frame| {
                 let origin = point(px(0.), px(0.));
                 deferred(draw(frame, origin, cx)).priority(ui::layer::MENUS)
             }))
