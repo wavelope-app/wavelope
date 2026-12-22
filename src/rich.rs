@@ -40,6 +40,28 @@ pub const SIGN_OFF_DASHES: [char; 6] = ['-', '‐', '–', '—', '―', '~'];
 /// it turns out to be once it's loaded (`text_field/pictures.rs`).
 pub const TINY_IMAGE: f32 = 8.;
 
+/// How square an image is to be to count as one (`is_small_square`): its shorter side at least
+/// this much of its longer. A social network's icon is square, or nearly.
+pub const SQUARE_ENOUGH: f32 = 0.75;
+
+/// The most an image's menu, or Settings, leaves square images out up to (`is_small_square`), in
+/// pixels: icons and badges, never a square photo.
+pub const MOST_SMALL_SQUARE: u32 = 128;
+
+/// An image `width` by `height` CSS pixels is square (or nearly: `SQUARE_ENOUGH`).
+pub fn is_square(width: f32, height: f32) -> bool {
+    let (long, short) = (width.max(height), width.min(height));
+    long > 0. && short >= long * SQUARE_ENOUGH
+}
+
+/// An image `width` by `height` CSS pixels is a square one (`is_square`) as big as `limit` or
+/// smaller: an icon (a social network's, say) a message's text leaves out, with the link around
+/// it (`Rich::without_small_squares`, and where its size is known only once it's loaded,
+/// `text_field/pictures.rs`). `limit` 0 leaves none out.
+pub fn is_small_square(width: f32, height: f32, limit: u32) -> bool {
+    is_square(width, height) && width.max(height) <= limit as f32
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rich {
     pub text: String,
@@ -234,16 +256,39 @@ impl Rich {
     /// image a chip. A paragraph that had only decoration in it goes, and an empty line next to
     /// it with it (paragraphs are an empty line apart, never two), as if it had never been there.
     pub fn without_decoration(&self) -> Rich {
-        let decoration: Vec<Range<usize>> = (self.spans.iter())
-            .filter(|span| self.is_decoration(span))
+        self.without_images(|span, _| self.is_decoration(span))
+    }
+
+    /// Without the images whose HTML says they're square and as big as `limit` or smaller
+    /// (`is_small_square`): social networks' icons, say, never loaded. As decoration goes
+    /// (`without_decoration`): with their alt text, and the link or paragraph they were alone in.
+    pub fn without_small_squares(&self, limit: u32) -> Rich {
+        self.without_images(|_, picture| {
+            let (Some(width), Some(height)) = (picture.width, picture.height) else {
+                return false;
+            };
+            is_small_square(width as f32, height as f32, limit)
+        })
+    }
+
+    /// Without the images `leave_out` says (given each one's span and picture), and their alt
+    /// text: a space beside one goes with it; a link around one alone, with nothing left to
+    /// show, goes; a paragraph left with nothing but white space, or separators (`|`, `·`)
+    /// between what's gone, goes too, and an empty line next to it with it.
+    fn without_images(&self, leave_out: impl Fn(&Span, &Picture) -> bool) -> Rich {
+        let gone: Vec<Range<usize>> = (self.spans.iter())
+            .filter(|span| match &span.style {
+                Style::Image(picture) => leave_out(span, picture),
+                _ => false,
+            })
             .map(|span| span.range.clone())
             .collect();
-        if decoration.is_empty() {
+        if gone.is_empty() {
             return self.clone();
         }
         let mut rich = self.clone();
         let mut emptied: Vec<usize> = Vec::new();
-        for range in decoration.into_iter().rev() {
+        for range in gone.into_iter().rev() {
             let line = rich.line_at(range.start);
             if emptied.last() != Some(&line) {
                 emptied.push(line);
@@ -263,9 +308,17 @@ impl Rich {
             let line = rich.lines().nth(index);
             line.is_some_and(|line| rich.text[line].trim().is_empty())
         };
+        // What's left where images were: white space, and what stood between them.
+        let leftover = |rich: &Rich, index: usize| {
+            let line = rich.lines().nth(index);
+            line.is_some_and(|line| {
+                (rich.text[line].chars())
+                    .all(|c| c.is_whitespace() || matches!(c, '|' | '·' | '•' | '/'))
+            })
+        };
         // From the last, so the lines still to look at keep their places.
         for (index, &line) in emptied.iter().enumerate() {
-            if !blank(&rich, line) || rich.paragraphs.len() == 1 {
+            if !leftover(&rich, line) || rich.paragraphs.len() == 1 {
                 continue;
             }
             rich.remove_line(line);
@@ -1895,6 +1948,45 @@ mod tests {
         );
         // Kept: as it was.
         assert_eq!(rich.with_inline_images(|_, _| None), rich);
+    }
+
+    #[test]
+    fn square_images_this_big_or_smaller_are_small_squares() {
+        assert!(is_small_square(32., 32., 32));
+        assert!(is_small_square(24., 20., 32), "nearly square");
+        assert!(is_small_square(20., 24., 32));
+        assert!(!is_small_square(32., 20., 32), "not square enough");
+        assert!(!is_small_square(33., 33., 32), "bigger");
+        assert!(!is_small_square(16., 16., 0), "none left out");
+        assert!(is_square(600., 600.) && !is_square(0., 0.));
+    }
+
+    #[test]
+    fn small_squares_go_with_the_link_and_the_paragraph_they_were_alone_in() {
+        let html = r#"<p>Hi,</p><p>Follow us:</p>
+            <p><a href="https://x.sk/fb"><img src="https://x/fb.png" width="24" height="24"
+               alt="Facebook"></a> | <a href="https://x.sk/in"><img src="https://x/in.png"
+               style="width:22px;height:24px" alt="Instagram"></a></p>
+            <p><a href="https://x.sk/shop"><img src="https://x/cart.png" width="24" height="24">
+               Shop</a> now</p>
+            <p><img src="https://x/logo.png" width="64" height="64" alt="Logo">
+               <img src="https://x/banner.png" width="96" height="24" alt="Banner">
+               <img src="https://x/any.png" alt="Any"></p><p>Bye</p>"#;
+        let rich = from_html(html);
+        let shown = rich.without_small_squares(32);
+        assert_eq!(
+            shown.text,
+            "Hi,\n\nFollow us:\n\nShop now\n\n\u{FFFC}Logo \u{FFFC}Banner \u{FFFC}Any\n\nBye"
+        );
+        // The link around the cart stays, over what's left in it; the icons' links go.
+        let links: Vec<&str> = (shown.spans.iter())
+            .filter(|span| matches!(span.style, Style::Link(_)))
+            .map(|span| &shown.text[span.range.clone()])
+            .collect();
+        assert_eq!(links, ["Shop"]);
+        // Up to 64: the logo too; nothing for 0.
+        assert!(!rich.without_small_squares(64).text.contains("Logo"));
+        assert_eq!(rich.without_small_squares(0), rich);
     }
 
     #[test]

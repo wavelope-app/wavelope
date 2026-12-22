@@ -746,6 +746,7 @@ fn init(store: Store, cx: &mut App) {
     theme::init(cx);
     avatars::init(cx);
     spelling::init(cx);
+    images::init(cx);
     mail::init(cx);
     dock::init(cx);
     bind_app_actions(cx);

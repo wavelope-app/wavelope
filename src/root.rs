@@ -1048,12 +1048,19 @@ impl Root {
             (store.contact(id)?).ok_or_else(|| anyhow::anyhow!("contact {id} is gone"))
         };
         let contacts = (ids.iter().map(|&id| contact(id))).collect::<anyhow::Result<Vec<_>>>();
-        let Some(contacts) = contacts.log_err("read the contacts to merge") else {
+        let Some(mut contacts) = contacts.log_err("read the contacts to merge") else {
             return;
         };
+        // Me among them, it's me they're merged into, wherever I am (`Store::merge_contacts`):
+        // the question names me.
+        if let Some(at) = contacts.iter().position(|contact| contact.me) {
+            let me = contacts.remove(at);
+            contacts.insert(0, me);
+        }
         let [into, others @ ..] = &contacts[..] else {
             return;
         };
+        crate::debug_log(format_args!("asked to merge into contact {}", into.id));
         let addresses = others.iter().map(|other| other.addresses.len()).sum();
         let question = Words::merge_contacts(into, contacts.len(), addresses);
         let what = format!("merging {} contacts", contacts.len());

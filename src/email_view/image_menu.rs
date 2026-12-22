@@ -3,7 +3,9 @@
 //! attachment, or the HTML's `data:` URL written to one); Use as Contact's Picture, the editor
 //! over the page of whoever sent the message (mine: my card), the image under its picture's
 //! circle; Save to Downloads, a copy there under its own name (one not taken), the Downloads
-//! stack in the Dock bouncing for it, as a browser's download does.
+//! stack in the Dock bouncing for it, as a browser's download does; on a square image, Ignore
+//! Images This Size and Smaller, every message leaving out square images as big as it or smaller
+//! from then on (`images::set_small_squares`), Settings' Reading saying so.
 //!
 //! Only an image that's drawn has a menu, so only one whose message's images load
 //! (`Store::remote_content`), which is asked again here before anything is done: a sender
@@ -31,17 +33,24 @@ use crate::text_field::ImageChoice;
 /// next time one's asked in it. Shared by the message's text and its forwards'.
 pub type Notice = Rc<RefCell<Option<SharedString>>>;
 
-/// `choice`, picked in the menu of the image `source` (loaded from `request`) in the text of
-/// message `email_id`, drawn in `field`.
-pub fn chosen(
-    email_id: EmailId,
-    field: EntityId,
-    notice: &Notice,
-    source: &str,
-    request: &ImageRequest,
-    choice: ImageChoice,
-    cx: &mut App,
-) {
+/// What was picked in an image's menu: `choice`, on the image `source`, loaded from `request`,
+/// `square` pixels big if it's square.
+pub struct Chosen<'a> {
+    pub source: &'a str,
+    pub request: &'a ImageRequest,
+    pub choice: ImageChoice,
+    pub square: Option<u32>,
+}
+
+/// What was `chosen` in the menu of an image in the text of message `email_id`, drawn in
+/// `field`.
+pub fn chosen(email_id: EmailId, field: EntityId, notice: &Notice, chosen: Chosen, cx: &mut App) {
+    let Chosen {
+        source,
+        request,
+        choice,
+        square,
+    } = chosen;
     let store = cx.global::<Store>();
     let email = store.email(email_id).log_err("read a message").flatten();
     let Some(email) = email else {
@@ -75,6 +84,17 @@ pub fn chosen(
             crate::root::take_picture_in_main_window(contact, request.clone(), cx);
         }
         ImageChoice::SaveToDownloads => save(email_id, field, notice, short, request, cx),
+        ImageChoice::IgnoreSize => {
+            let Some(side) = square else {
+                return;
+            };
+            debug_log(format_args!(
+                "ignoring square images up to {side} pixels, as image {short}"
+            ));
+            // More left out, never fewer: Settings lowers it.
+            let limit = side.max(crate::images::small_squares(cx));
+            crate::images::set_small_squares(limit, cx);
+        }
     }
 }
 

@@ -773,6 +773,27 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // (`cards`), and read whole again, so each card made elsewhere that's one contact's is
     // kept in step with them (`Store::card_seen`).
     "DELETE FROM sync_state WHERE key IN ('cards', 'card_state');",
+    // 29: up to how big square images are left out of a message's text (`images::small_squares`)
+    // is a setting the settings' record keeps too, its triggers naming it with the others.
+    "DROP TRIGGER records_setting_added;
+     DROP TRIGGER records_setting_changed;
+     DROP TRIGGER records_setting_gone;
+     CREATE TRIGGER records_setting_added AFTER INSERT ON settings
+     WHEN NEW.key IN ('add_diacritics', 'full_dates', 'small_squares')
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;
+     CREATE TRIGGER records_setting_changed AFTER UPDATE ON settings
+     WHEN NEW.key IN ('add_diacritics', 'full_dates', 'small_squares')
+          AND NEW.value IS NOT OLD.value
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;
+     CREATE TRIGGER records_setting_gone AFTER DELETE ON settings
+     WHEN OLD.key IN ('add_diacritics', 'full_dates', 'small_squares')
+     BEGIN
+         UPDATE records SET changed = changed + 1 WHERE uid = 'settings';
+     END;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

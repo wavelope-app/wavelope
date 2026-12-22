@@ -8,6 +8,10 @@
 //! and a while after (`RECENT`), so going back to a message doesn't load its images again. One
 //! wider than a message's text can show on a Retina display is made that wide as it loads
 //! (`WIDEST`): a phone's photo is 24 or 48 megapixels.
+//!
+//! Square images as big as a setting or smaller (`small_squares`: Settings' Reading, or an
+//! image's menu) are left out: a newsletter's social icons, the links around them with them
+//! (`rich::is_small_square`).
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -18,7 +22,8 @@ use std::time::Duration;
 
 use gpui::{App, Asset, Global, ImageFormat, Pixels, RenderImage, SharedString, Size, Window, px};
 
-use crate::{debug_log, email_view, layout};
+use crate::LogErr;
+use crate::{debug_log, email_view, layout, rich};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 
@@ -423,6 +428,61 @@ fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
         let text = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_lowercase();
         text.contains("<svg").then_some(ImageFormat::Svg)
     }
+}
+
+/// The setting square images are left out up to (`small_squares`), in pixels; kept on the server
+/// with the others that aren't the Mac's (`store::records::SETTINGS`).
+pub const SMALL_SQUARES_SETTING: &str = "small_squares";
+
+/// Up to how big square images are left out where nothing's set: most social networks' icons in
+/// mail are 14 to 32 pixels; a shop's product pictures, from 40.
+pub const SMALL_SQUARES: u32 = 32;
+
+/// Up to how big square images are left out of a message's text (`small_squares`): read at
+/// launch, changed in Settings or by an image's menu. Every message open shows it again.
+struct SmallSquares(u32);
+
+impl Global for SmallSquares {}
+
+/// Reads the setting, once at launch: `SMALL_SQUARES` where none's set, or it isn't a number.
+pub fn init(cx: &mut App) {
+    let setting = cx
+        .global::<crate::store::Store>()
+        .setting(SMALL_SQUARES_SETTING);
+    let setting = (setting.log_err("read up to how big square images are left out")).flatten();
+    let limit = setting.and_then(|limit| limit.trim().parse::<u32>().ok());
+    cx.set_global(SmallSquares(
+        limit.map_or(SMALL_SQUARES, |limit| limit.min(rich::MOST_SMALL_SQUARE)),
+    ));
+}
+
+/// Up to how big, in pixels, square images are left out of a message's text: 0 for none.
+pub fn small_squares(cx: &App) -> u32 {
+    cx.try_global::<SmallSquares>()
+        .map_or(SMALL_SQUARES, |limit| limit.0)
+}
+
+/// Leaves square images out up to `limit` pixels from now on (at most `rich::MOST_SMALL_SQUARE`),
+/// in every message open, and remembers it.
+pub fn set_small_squares(limit: u32, cx: &mut App) {
+    let limit = limit.min(rich::MOST_SMALL_SQUARE);
+    if small_squares(cx) == limit {
+        return;
+    }
+    (cx.global::<crate::store::Store>())
+        .set_setting(SMALL_SQUARES_SETTING, &limit.to_string())
+        .log_err("save up to how big square images are left out");
+    cx.set_global(SmallSquares(limit));
+    log::info!("square images left out up to {limit} pixels");
+}
+
+/// Calls `f` whenever the setting changes (`set_small_squares`): a view showing messages shows
+/// them again.
+pub fn observe_small_squares<V: 'static>(
+    cx: &mut gpui::Context<V>,
+    mut f: impl FnMut(&mut V, &mut gpui::Context<V>) + 'static,
+) -> gpui::Subscription {
+    cx.observe_global::<SmallSquares>(move |view, cx| f(view, cx))
 }
 
 /// How many images no field shows any more stay loaded, the last ones let go.

@@ -69,8 +69,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         ),
         ("and the logo", "drew image cid:logo@weeklybyte.news"),
         (
-            "and the icon, with no alt text",
-            "drew image cid:mastodon@weeklybyte.news",
+            "the icon, 24 pixels square, left out (up to 32: Settings' Reading)",
+            &format!("left out small squares of email {byte}: 1"),
         ),
         (
             "the pixel loaded is too small to be a picture: not drawn",
@@ -82,6 +82,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
     let pixel = ui.log_has("drew image cid:open@weeklybyte.news");
     ui.check("never", !pixel)?;
+    let icon = ui.log_has("drew image cid:mastodon@weeklybyte.news");
+    ui.check("nor the icon", !icon)?;
     let picture = ui.at("image cid:hero@weeklybyte.news");
     ui.check("the picture is on the page", picture.is_some())?;
     ui.wait(Duration::from_millis(500));

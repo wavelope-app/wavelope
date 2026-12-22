@@ -275,14 +275,16 @@ impl Message {
         log_unsent(&email, Some(&self.email.unsent));
         // Its text again only if what it says changed: read, or moved, it stays as it was (and
         // what's selected in it, selected).
-        // Or if its images load now, or don't: its sender approved, or blocked.
+        // Or if its images load now, or don't: its sender approved, or blocked. Or if up to how
+        // big square images are left out changed.
         let old = &self.email;
         let same = email.id == old.id
             && email.from.email == old.from.email
             && email.body == old.body
             && email.rich == old.rich
             && email.has_html == old.has_html
-            && images_load(cx.global::<Store>(), &email) == self.texts.images_load;
+            && images_load(cx.global::<Store>(), &email) == self.texts.images_load
+            && crate::images::small_squares(cx) == self.texts.small_squares;
         if !same {
             self.has_quote = self.texts.show(&email, self.quote_shown, cx);
         } else {
@@ -379,6 +381,9 @@ pub struct EmailView {
     /// case they never come.
     settling: u8,
     _reply_subscription: Option<Subscription>,
+    /// Up to how big square images are left out changed (`images::small_squares`): every
+    /// message shows again.
+    _small_squares: Subscription,
     focus_handle: FocusHandle,
     /// Keeps "3 minutes ago" up to date.
     _refresh: Task<()>,
@@ -392,6 +397,8 @@ struct Texts {
     email_id: Rc<Cell<EmailId>>,
     /// Its images load (`images_load`): drawn, not chips.
     images_load: bool,
+    /// Up to how big its square images were left out as it was shown (`images::small_squares`).
+    small_squares: u32,
     /// The inline images (`cid:`) its text shows, forwards and quote included, decoration too,
     /// whether they load or not: their content ids, with their alt text
     /// (`Rich::inline_images`). Those that don't name their file aren't listed under it
@@ -486,6 +493,7 @@ impl Texts {
             body,
             email_id,
             images_load: false,
+            small_squares: 0,
             inline: HashMap::new(),
             failed,
             image_notice,
@@ -535,12 +543,30 @@ impl Texts {
         self.address
             .update(cx, |field, cx| field.set_rich_text(&linked, Vec::new(), cx));
         self.images_load = images_load(cx.global::<Store>(), email);
+        self.small_squares = crate::images::small_squares(cx);
         let all = rich::shown(email);
         self.inline = all.inline_images();
         let shown = match self.images_load {
             true => all,
             false => all.without_decoration(),
         };
+        // Square images as big as the setting or smaller (social networks' icons), where the
+        // HTML says how big they are, leave nothing: not loaded, nor a chip. The rest are drawn,
+        // or not once they're loaded (the field's `set_small_squares`).
+        let images = |rich: &Rich| {
+            (rich.spans.iter())
+                .filter(|span| matches!(span.style, rich::Style::Image(_)))
+                .count()
+        };
+        let before = images(&shown);
+        let shown = shown.without_small_squares(self.small_squares);
+        let left_out = before - images(&shown);
+        if left_out > 0 {
+            debug_log(format_args!(
+                "left out small squares of email {}: {left_out}",
+                email.id
+            ));
+        }
         // What it forwards, apart; the quote at the end is looked for in its own text. (All of it
         // forwarded, its own is no paragraph at all: one, empty.)
         let (shown, forwards) = shown.split_forwards(&email.subject);
@@ -587,9 +613,11 @@ impl Texts {
             true => pictures(&body, email, self.body.downgrade(), &self.failed, cx),
             false => HashMap::new(),
         };
+        let small_squares = self.small_squares;
         self.body.update(cx, |field, cx| {
             field.set_rich_text(&body, muted, cx);
             field.set_faint(faint, cx);
+            field.set_small_squares(small_squares, cx);
             field.set_pictures(drawn, cx);
             field.set_gap(gap, cx);
         });
@@ -620,6 +648,7 @@ impl Texts {
             text.body.update(cx, |field, cx| {
                 field.set_rich_text(&body, Vec::new(), cx);
                 field.set_faint(faint, cx);
+                field.set_small_squares(small_squares, cx);
                 field.set_pictures(drawn, cx);
             });
             if text.forward != forward {
@@ -746,7 +775,16 @@ fn body_event(
             source,
             request,
             choice,
-        } => image_menu::chosen(email_id, field, notice, source, request, *choice, cx),
+            square,
+        } => {
+            let chosen = image_menu::Chosen {
+                source,
+                request,
+                choice: *choice,
+                square: *square,
+            };
+            image_menu::chosen(email_id, field, notice, chosen, cx)
+        }
         TextFieldEvent::PictureFailed(source) => {
             if let Some(content_id) = rich::content_id(source)
                 && failed.borrow_mut().insert(content_id.to_string())
@@ -950,6 +988,11 @@ impl EmailView {
                 left: false,
                 settling,
                 _reply_subscription: None,
+                _small_squares: crate::images::observe_small_squares(cx, |this: &mut Self, cx| {
+                    if this.reload(cx) {
+                        cx.notify();
+                    }
+                }),
                 focus_handle: cx.focus_handle(),
                 _refresh: cx.spawn(async move |this, cx| {
                     loop {

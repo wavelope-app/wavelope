@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui::{Bounds, Pixels, RenderImage, Size, point, px, size};
 
 use crate::images::LoadedImage;
-use crate::rich::{Picture, TINY_IMAGE};
+use crate::rich::{self, Picture, TINY_IMAGE};
 
 /// Where loading an image has got to.
 #[derive(Clone)]
@@ -41,15 +41,21 @@ impl Shown {
 
 /// How an image shows, from where loading it has got to (`None`: it doesn't load here). One that
 /// didn't load is a chip, as if it never had; decoration (`decoration`: no alt text), nothing.
-/// One that's loaded and is tiny (`is_tiny`), nothing: a tracking pixel.
-pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureState>) -> Shown {
+/// One that's loaded and is tiny (`is_tiny`), nothing: a tracking pixel; or a small square
+/// (`is_small_square`, up to `small_squares` pixels), nothing: an icon.
+pub(super) fn shown(
+    picture: &Picture,
+    decoration: bool,
+    state: Option<&PictureState>,
+    small_squares: u32,
+) -> Shown {
     match state {
         Some(PictureState::Loading) => Shown::Drawn {
             image: None,
             size: size_of(picture, None),
         },
         Some(PictureState::Loaded(loaded)) => {
-            if is_tiny(loaded.natural) {
+            if is_tiny(loaded.natural) || is_small_square(picture, loaded.natural, small_squares) {
                 return Shown::Hidden;
             }
             Shown::Drawn {
@@ -66,6 +72,14 @@ pub(super) fn shown(picture: &Picture, decoration: bool, state: Option<&PictureS
 /// a spacer, whatever its HTML stretches it to.
 pub(super) fn is_tiny(natural: Size<Pixels>) -> bool {
     natural.width < px(TINY_IMAGE) || natural.height < px(TINY_IMAGE)
+}
+
+/// A small square (`rich::is_small_square`, up to `limit` pixels), as big as it shows
+/// (`size_of`) once it's loaded at `natural`: an icon whose HTML didn't say its size.
+pub(super) fn is_small_square(picture: &Picture, natural: Size<Pixels>, limit: u32) -> bool {
+    size_of(picture, Some(natural)).is_some_and(|shown| {
+        rich::is_small_square(shown.width.as_f32(), shown.height.as_f32(), limit)
+    })
 }
 
 /// How big an image shows: as its HTML says, a side it doesn't say as the image has it (its
@@ -244,15 +258,15 @@ mod tests {
     #[test]
     fn decoration_that_doesnt_load_is_nothing_and_the_rest_a_chip() {
         let logo = picture(Some(160), Some(40));
-        assert!(shown(&logo, false, None).is_chip());
-        assert!(shown(&logo, false, Some(&PictureState::Failed)).is_chip());
+        assert!(shown(&logo, false, None, 32).is_chip());
+        assert!(shown(&logo, false, Some(&PictureState::Failed), 32).is_chip());
         assert!(matches!(
-            shown(&logo, true, Some(&PictureState::Failed)),
+            shown(&logo, true, Some(&PictureState::Failed), 32),
             Shown::Hidden
         ));
-        assert!(matches!(shown(&logo, true, None), Shown::Hidden));
+        assert!(matches!(shown(&logo, true, None, 32), Shown::Hidden));
         assert!(matches!(
-            shown(&logo, false, Some(&PictureState::Loading)),
+            shown(&logo, false, Some(&PictureState::Loading), 32),
             Shown::Drawn {
                 image: None,
                 size: Some(_)
@@ -268,6 +282,26 @@ mod tests {
         assert!(tiny(7., 7.));
         assert!(!tiny(8., 8.));
         assert!(!tiny(16., 16.), "an icon");
+    }
+
+    #[test]
+    fn a_small_square_is_as_big_as_it_shows() {
+        let natural = |width: f32, height: f32| size(px(width), px(height));
+        // Its size not said: the image's own.
+        let icon = picture(None, None);
+        assert!(is_small_square(&icon, natural(24., 24.), 32));
+        assert!(!is_small_square(&icon, natural(48., 48.), 32));
+        assert!(
+            !is_small_square(&icon, natural(24., 24.), 0),
+            "none left out"
+        );
+        // A side said: the other as the image has it, its shape kept.
+        let wide = picture(Some(24), None);
+        assert!(
+            is_small_square(&wide, natural(48., 46.), 32),
+            "shown 24 by 23"
+        );
+        assert!(!is_small_square(&wide, natural(96., 48.), 32), "not square");
     }
 
     #[test]

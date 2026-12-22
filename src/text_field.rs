@@ -333,11 +333,13 @@ pub enum TextFieldEvent {
     /// An image of read-only rich text couldn't be decoded (it's a chip): its source.
     PictureFailed(String),
     /// An item picked in the menu a right-click on an image drawn in read-only rich text opens:
-    /// the image's source, what it's loaded from, and the item.
+    /// the image's source, what it's loaded from, the item, and how big it is if it's square
+    /// (its longer side, in pixels: `ImageChoice::IgnoreSize`).
     ImageChosen {
         source: String,
         request: ImageRequest,
         choice: ImageChoice,
+        square: Option<u32>,
     },
 }
 
@@ -350,14 +352,19 @@ pub enum ImageChoice {
     UseAsPicture,
     /// Saves a copy of it in Downloads.
     SaveToDownloads,
+    /// Leaves square images as big as it or smaller out of messages from now on
+    /// (`images::set_small_squares`): only on a square one (`rich::is_square`), up to
+    /// `rich::MOST_SMALL_SQUARE`.
+    IgnoreSize,
 }
 
 impl ImageChoice {
     /// The menu's items, in their order.
-    pub const ALL: [ImageChoice; 3] = [
+    pub const ALL: [ImageChoice; 4] = [
         ImageChoice::OpenInBrowser,
         ImageChoice::UseAsPicture,
         ImageChoice::SaveToDownloads,
+        ImageChoice::IgnoreSize,
     ];
 
     fn label(self) -> &'static str {
@@ -365,6 +372,7 @@ impl ImageChoice {
             ImageChoice::OpenInBrowser => "Open Image in Browser",
             ImageChoice::UseAsPicture => "Use as Contact's Picture",
             ImageChoice::SaveToDownloads => "Save to Downloads",
+            ImageChoice::IgnoreSize => "Ignore Images This Size and Smaller",
         }
     }
 
@@ -374,6 +382,7 @@ impl ImageChoice {
             ImageChoice::OpenInBrowser => "open in browser",
             ImageChoice::UseAsPicture => "use as picture",
             ImageChoice::SaveToDownloads => "save to downloads",
+            ImageChoice::IgnoreSize => "ignore this size",
         }
     }
 }
@@ -419,10 +428,12 @@ struct ReadOnlyMenu {
 }
 
 enum MenuOn {
-    /// An image drawn there: its source, and what it's loaded from (`ImageChoice`).
+    /// An image drawn there: its source, what it's loaded from (`ImageChoice`), and how big it
+    /// is if it's square (`square_size`).
     Image {
         source: String,
         request: ImageRequest,
+        square: Option<u32>,
     },
     /// A link, or a chip a click opens in the browser: its URL (Copy URL).
     Link(String),
@@ -493,8 +504,11 @@ pub struct TextField {
     picture_states: HashMap<String, PictureState>,
     /// The images drawn so far, by source: each is logged the first time (`drew image …`).
     drawn: HashSet<String>,
-    /// The tiny ones not drawn (`pictures::is_tiny`), logged once too (`skipped image …`).
+    /// The tiny ones not drawn (`pictures::is_tiny`), and the small squares
+    /// (`pictures::is_small_square`), logged once too (`skipped image …`).
     skipped: HashSet<String>,
+    /// Up to how big square images aren't drawn (`set_small_squares`): 0 for none.
+    small_squares: u32,
     /// Those that couldn't be decoded, each said once (`TextFieldEvent::PictureFailed`).
     failed: HashSet<String>,
     language: Language,
@@ -657,6 +671,16 @@ impl TextField {
         cx.notify();
     }
 
+    /// Up to how big, in pixels, its square images aren't drawn once they're loaded
+    /// (`pictures::is_small_square`; `images::small_squares`): those whose HTML says their size
+    /// aren't in its text at all (`Rich::without_small_squares`).
+    pub fn set_small_squares(&mut self, limit: u32, cx: &mut Context<Self>) {
+        if self.small_squares != limit {
+            self.small_squares = limit;
+            cx.notify();
+        }
+    }
+
     /// Draws one more image of its rich text, `source`, from `request` (one that came after the
     /// rest: an inline image downloaded from the server).
     pub fn add_picture(&mut self, source: String, request: ImageRequest, cx: &mut Context<Self>) {
@@ -678,7 +702,7 @@ impl TextField {
                 let state = (self.pictures.contains_key(&picture.source))
                     .then(|| self.picture_states.get(&picture.source))
                     .map(|state| state.unwrap_or(&PictureState::Loading));
-                let shown = pictures::shown(picture, decoration, state);
+                let shown = pictures::shown(picture, decoration, state, self.small_squares);
                 (range, picture, shown)
             })
             .collect()
@@ -805,6 +829,7 @@ impl TextField {
             picture_states: HashMap::new(),
             drawn: HashSet::new(),
             skipped: HashSet::new(),
+            small_squares: 0,
             failed: HashSet::new(),
             muted: Vec::new(),
             faint: Vec::new(),
@@ -2437,7 +2462,11 @@ impl TextField {
         let image = (self.drawn_image_at(position))
             .and_then(|source| Some((self.pictures.get(&source)?.clone(), source)));
         let on = match image {
-            Some((request, source)) => MenuOn::Image { source, request },
+            Some((request, source)) => MenuOn::Image {
+                square: self.square_size(&source),
+                source,
+                request,
+            },
             None => match self.link_under(position) {
                 Some(url) if rich::external_link(&url) => MenuOn::Link(url),
                 _ => return,
@@ -2496,7 +2525,12 @@ impl TextField {
 
     /// An item picked in an image's menu: it closes, and the field says what was picked.
     fn choose_image(&mut self, choice: ImageChoice, cx: &mut Context<Self>) {
-        let Some(MenuOn::Image { source, request }) = self.take_read_only_menu() else {
+        let Some(MenuOn::Image {
+            source,
+            request,
+            square,
+        }) = self.take_read_only_menu()
+        else {
             return;
         };
         crate::debug_log(format_args!(
@@ -2508,6 +2542,7 @@ impl TextField {
             source,
             request,
             choice,
+            square,
         });
         cx.notify();
     }
@@ -2521,6 +2556,23 @@ impl TextField {
         cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
         crate::debug_log(format_args!("copied link {url}"));
         cx.notify();
+    }
+
+    /// How big image `source` is, loaded, if it's square (`rich::is_square`) and no bigger than
+    /// `rich::MOST_SMALL_SQUARE`: its longer side as it shows (`pictures::size_of`), in pixels,
+    /// rounded up.
+    fn square_size(&self, source: &str) -> Option<u32> {
+        let Some(PictureState::Loaded(loaded)) = self.picture_states.get(source) else {
+            return None;
+        };
+        let picture = (self.spans.iter()).find_map(|span| match &span.style {
+            rich::Style::Image(picture) if picture.source == source => Some(picture),
+            _ => None,
+        })?;
+        let shown = pictures::size_of(picture, Some(loaded.natural))?;
+        let (width, height) = (shown.width.as_f32(), shown.height.as_f32());
+        let side = width.max(height).ceil() as u32;
+        (rich::is_square(width, height) && side <= rich::MOST_SMALL_SQUARE).then_some(side)
     }
 
     /// The source of the image drawn under `position` (in the window), loaded: as it was drawn
@@ -2646,8 +2698,11 @@ impl TextField {
         // An image's or a link's: its items alone, each where the tests can click it (`image
         // menu: save to downloads`, `link menu: copy url`).
         match menu.read_only.as_ref().map(|menu| &menu.on) {
-            Some(MenuOn::Image { .. }) => {
-                items.extend(ImageChoice::ALL.into_iter().map(|choice| {
+            Some(MenuOn::Image { square, .. }) => {
+                // Ignore Images This Size and Smaller only on a square one.
+                let choices = (ImageChoice::ALL.into_iter())
+                    .filter(|choice| *choice != ImageChoice::IgnoreSize || square.is_some());
+                items.extend(choices.map(|choice| {
                     let item = menu_item(choice.code(), None, choice.label(), true, &colors)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.choose_image(choice, cx)
@@ -4625,12 +4680,25 @@ impl Render for TextField {
                     None => PictureState::Loading,
                     Some(Ok(image)) => {
                         let natural = image.natural;
-                        if pictures::is_tiny(natural) && self.skipped.insert(source.clone()) {
+                        let small_square = (self.spans.iter()).any(|span| match &span.style {
+                            rich::Style::Image(picture) if picture.source == *source => {
+                                pictures::is_small_square(picture, natural, self.small_squares)
+                            }
+                            _ => false,
+                        });
+                        let why = match (pictures::is_tiny(natural), small_square) {
+                            (true, _) => Some("too small to show"),
+                            (false, true) => Some("a small square"),
+                            (false, false) => None,
+                        };
+                        if let Some(why) = why
+                            && self.skipped.insert(source.clone())
+                        {
                             let width = natural.width.as_f32() as u32;
                             let height = natural.height.as_f32() as u32;
                             let source = images::short(source);
                             crate::debug_log(format_args!(
-                                "skipped image {source}: {width}×{height}, too small to show"
+                                "skipped image {source}: {width}×{height}, {why}"
                             ));
                         }
                         PictureState::Loaded(image)
