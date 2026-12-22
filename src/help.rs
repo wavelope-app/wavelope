@@ -27,7 +27,10 @@ const SECTIONS: &[Section] = &[
             ),
             (&["X", "⌘X"], "Spam (an approved sender's asks first)"),
             (&["E"], "Block the sender (an approved one asks first)"),
-            (&["⌫", "⌘⌫"], "Delete (to Trash; a draft, for good)"),
+            (
+                &["⌫", "⌘⌫"],
+                "Delete: to the Trash (it asks first); a draft, for good",
+            ),
             (
                 &["⇧A", "⇧S", "⇧D"],
                 "In the Inbox: open the archive, Sort through, Get back to",
@@ -99,7 +102,7 @@ const SECTIONS: &[Section] = &[
             ),
             (
                 &["m"],
-                "In Contacts: merge those marked into the first (it asks first)",
+                "In Contacts: merge those marked, into the selected one (it asks first)",
             ),
             (&["⌥Tab", "⇧⌥Tab"], "Next, previous tab, around"),
             (&["Tab", "⇧Tab"], "Next, previous drawer of the tab's"),

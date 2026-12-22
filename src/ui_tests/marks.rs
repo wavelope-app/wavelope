@@ -1,9 +1,10 @@
 //! Vim's combos in a list (`marks.rs`): a count before j, k, g and G goes that far, and before a
 //! key that does something to a message (`4a`) does it to as many rows from the cursor down; `v`
 //! marks rows as the cursor moves, `v` again keeps them for another stretch, `⇧V` unmarks the row
-//! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every row marked, and ⌘Z undoes all of it at once; a question asked once
-//! for all of them (Escape keeping them marked); refused for all, they stay marked. In the
-//! Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
+//! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every
+//! row marked, and ⌘Z undoes all of it at once; a question asked once for all of them (Escape
+//! keeping them marked), two of one sender's going the same way; refused for all, they stay
+//! marked. In the Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
 
 use std::time::Duration;
 
@@ -240,6 +241,38 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1500));
     ui.key("cmd-z");
     for &id in &rows[1..3] {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
+    }
+    ui.wait(ms(1500));
+
+    ui.step("⇧N on two of one sender's: both to News, not there and back; ⌘Z puts both back");
+    let issues = [
+        ui.deliver("weekly@paper.example", "Issue 1"),
+        ui.deliver("weekly@paper.example", "Issue 2"),
+    ];
+    ui.key("g v j v");
+    let marks = ui.log_has(&marked(&[issues[1], issues[0]]));
+    ui.check("both marked", marks)?;
+    ui.log_mark();
+    ui.key("shift-n");
+    let asked = ui.log_since("asked about moving the senders of 2 emails to news");
+    ui.check("⇧N asks once", asked)?;
+    ui.key("enter");
+    for id in issues {
+        let mailbox = ui.mailbox_of(id);
+        ui.equals("Return: in News", mailbox.as_str(), "news")?;
+    }
+    let refused = ui.log_since("refused news of email");
+    ui.check(
+        "the second, gone along with the first, isn't refused",
+        !refused,
+    )?;
+    let none = ui.log_since("marked emails: none");
+    ui.check("nor marked still", none)?;
+    ui.wait(ms(1500));
+    ui.key("cmd-z");
+    for id in issues {
         let mailbox = ui.mailbox_of(id);
         ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
     }

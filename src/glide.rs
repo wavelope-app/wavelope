@@ -52,7 +52,6 @@ impl Glide {
     }
 }
 
-/// How long a glide over `distance` pixels takes.
 /// How far the mouse goes before it counts as moved: further than a nudge, or a hand resting
 /// on the trackpad.
 const STILL: f32 = 8.;
@@ -85,6 +84,7 @@ impl StillMouse {
     }
 }
 
+/// How long a glide over `distance` pixels takes.
 fn duration_for(distance: f32) -> Duration {
     (SHORTEST + PER_PIXEL.mul_f32(distance)).min(LONGEST)
 }

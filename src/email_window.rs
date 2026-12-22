@@ -11,7 +11,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::compose::{ComposeKind, save_before_leaving};
-use crate::confirm::{self, Asking, Asks};
+use crate::confirm::{self, About, Asking, Asks};
 use crate::email_view::EmailView;
 use crate::hover_card::HoverCard;
 use crate::keys::*;
@@ -27,7 +27,11 @@ use crate::wheel::Wheel;
 /// it by their keys only (`layout::Layout`).
 pub const SIZE: (f32, f32) = (1000., 820.);
 
+/// Opens message `id` in a window of its own; gone, nothing.
 pub fn open(id: EmailId, cx: &mut App) {
+    let Some(view) = EmailView::open(id, cx) else {
+        return;
+    };
     let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
         crate::place_window(WindowOptions {
@@ -47,7 +51,7 @@ pub fn open(id: EmailId, cx: &mut App) {
         |window, cx| {
             theme::scale_window(window);
             window.on_window_should_close(cx, |window, cx| save_before_leaving(Some(window), cx));
-            cx.new(|cx| EmailWindow::new(id, window, cx))
+            cx.new(|cx| EmailWindow::new(id, view, window, cx))
         },
     );
     if result.log_err("open a window").is_some() {
@@ -57,7 +61,7 @@ pub fn open(id: EmailId, cx: &mut App) {
 
 pub struct EmailWindow {
     id: EmailId,
-    view: Option<Entity<EmailView>>,
+    view: Entity<EmailView>,
     subject: SharedString,
     title_bar: ui::TitleBar,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
@@ -70,24 +74,24 @@ pub struct EmailWindow {
 }
 
 impl EmailWindow {
-    fn new(id: EmailId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let view = EmailView::open(id, cx);
-        let subject = view
-            .as_ref()
-            .map(|view| view.read(cx).email().subject.clone())
-            .unwrap_or_default();
+    fn new(
+        id: EmailId,
+        view: Entity<EmailView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let subject = view.read(cx).email().subject.clone();
         window.set_window_title(&subject);
-        if let Some(view) = &view {
-            window.focus(&view.focus_handle(cx), cx);
-        }
+        window.focus(&view.focus_handle(cx), cx);
         let subscriptions = vec![
             // A draft saved doesn't change a thread (it shows no drafts); a reply sent does.
             cx.subscribe_in(&mail::mail(cx), window, |this, _, event, window, cx| {
-                if let MailEvent::Changed | MailEvent::Sent { .. } = event
-                    && let Some(view) = &this.view
-                    && !view.update(cx, |view, cx| view.reload(cx))
-                    && save_before_leaving(Some(window), cx)
-                {
+                let (MailEvent::Changed | MailEvent::Sent { .. }) = event else {
+                    return;
+                };
+                if this.view.update(cx, |view, cx| view.reload(cx)) {
+                    confirm::mail_changed(this, cx);
+                } else if save_before_leaving(Some(window), cx) {
                     window.remove_window();
                 }
             }),
@@ -107,9 +111,7 @@ impl EmailWindow {
 
     /// The message the keys act on: the current one of its thread.
     fn current(&self, cx: &App) -> EmailId {
-        self.view
-            .as_ref()
-            .map_or(self.id, |view| view.read(cx).id())
+        self.view.read(cx).id()
     }
 
     /// Does `action` to the current message (once asked, if it asks first, as in the main
@@ -118,6 +120,7 @@ impl EmailWindow {
         let id = self.current(cx);
         confirm::act(self, action, id, window, cx);
     }
+
     /// "Permanently delete this thread", under its thread in the Trash: after asking, it's deleted
     /// for good, and the window closes as it reloads (`MailEvent::Changed`).
     fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
@@ -138,12 +141,11 @@ impl EmailWindow {
 
     /// A reply at the bottom of the thread here; anything else in the main window.
     fn write(&mut self, kind: ComposeKind, window: &mut Window, cx: &mut Context<Self>) {
-        if let ComposeKind::Reply(_) = kind
-            && let Some(view) = &self.view
-        {
-            if let Err(error) = view.update(cx, |view, cx| view.reply(kind, window, cx)) {
-                log::error!("can't write that reply: {error:#}");
-            }
+        if let ComposeKind::Reply(_) = kind {
+            let result = self
+                .view
+                .update(cx, |view, cx| view.reply(kind, window, cx));
+            result.log_err("start a reply");
             return;
         }
         cx.defer(move |cx| root::write_in_main_window(kind, cx));
@@ -156,8 +158,14 @@ impl Asks for EmailWindow {
     }
 
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = &self.view {
-            window.focus(&view.focus_handle(cx), cx);
+        window.focus(&self.view.focus_handle(cx), cx);
+    }
+
+    fn still_shows(&self, about: About, cx: &App) -> bool {
+        match about {
+            About::Sender(id) => self.view.read(cx).shows(id),
+            About::Button(_) => true,
+            About::Row(_) | About::Marks | About::Contact(_) => false,
         }
     }
 
@@ -183,19 +191,7 @@ impl Asks for EmailWindow {
 impl Render for EmailWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
-        let content = match &self.view {
-            Some(view) => view.clone().into_any_element(),
-            None => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.secondary_text)
-                .child("This message is gone.")
-                .into_any_element(),
-        };
         let can_undo = mail::mail(cx).read(cx).can_undo();
-        let id = self.current(cx);
         self.wheel
             .on(div())
             .key_context("Mail EmailWindow")
@@ -210,14 +206,14 @@ impl Render for EmailWindow {
             )
             .map(|this| on_mail_actions(this, cx, Self::act))
             .on_action(cx.listener(Self::delete_thread))
-            .on_action(cx.listener(move |_, _: &CopySenderAddress, _, cx| {
-                mail::copy_sender_address(id, cx);
+            .on_action(cx.listener(|this, _: &CopySenderAddress, _, cx| {
+                mail::copy_sender_address(this.current(cx), cx);
             }))
-            .on_action(cx.listener(move |this, _: &Reply, window, cx| {
-                this.write(ComposeKind::Reply(id), window, cx)
+            .on_action(cx.listener(|this, _: &Reply, window, cx| {
+                this.write(ComposeKind::Reply(this.current(cx)), window, cx)
             }))
-            .on_action(cx.listener(move |this, _: &Forward, window, cx| {
-                this.write(ComposeKind::Forward(id), window, cx)
+            .on_action(cx.listener(|this, _: &Forward, window, cx| {
+                this.write(ComposeKind::Forward(this.current(cx)), window, cx)
             }))
             // As in the main window: not with a question open (Edit → Undo greyed out under it).
             .when(can_undo && self.asking.is_none(), |this| {
@@ -254,7 +250,7 @@ impl Render for EmailWindow {
                     .min_h_0()
                     .overflow_hidden()
                     .bg(theme.background)
-                    .child(content)
+                    .child(self.view.clone())
                     .child(ui::toolbar_fade(&theme))
                     .children(self.asking.as_ref().map(Asking::render))
                     .child(self.hover_card.clone()),

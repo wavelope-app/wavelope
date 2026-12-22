@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use super::{Checked, MAIL, Ui};
+use crate::mail::{self, MailAction};
 use crate::text_field;
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -225,5 +226,55 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select c.blocked from contacts c join contact_addresses a on a.contact_id = c.id
          where a.address = '{forge}'"
     ));
-    ui.equals("the sender isn't blocked", blocked.as_str(), "0")
+    ui.equals("the sender isn't blocked", blocked.as_str(), "0")?;
+
+    ui.step("Moved away on another device while it's asked about: the question's a no");
+    ui.key_logs(
+        "backspace",
+        "⌫ asks",
+        &format!("asked about moving email {build} to trash"),
+    )?;
+    ui.wait(Duration::from_millis(400));
+    let build_id = crate::store::EmailId(build);
+    ui.cx.update(|cx| {
+        let store = cx.global::<crate::store::Store>();
+        mail::apply(store, MailAction::Archive, build_id).expect("archive it");
+        mail::changed_on_server(cx);
+    });
+    ui.wait(Duration::from_millis(100));
+    let cancelled = ui.log_since(&format!("cancelled moving email {build} to trash"));
+    ui.check("its row gone, it answers no by itself", cancelled)?;
+    let mailbox = ui.mailbox_of(build);
+    ui.equals("where it was moved to", mailbox.as_str(), "archive")?;
+    let next = ui.selected().filter(|&id| id != build);
+    ui.check("the row that took its place selected", next.is_some())?;
+    ui.log_mark();
+    ui.key("backspace");
+    ui.wait(Duration::from_millis(400));
+    let asked = format!("asked about moving email {} to trash", next.unwrap());
+    ui.check(
+        "the keyboard is on the list: ⌫ asks about it",
+        ui.log_since(&asked),
+    )?;
+
+    ui.step("New mail under a question: the bubble goes along with its row");
+    let next = next.unwrap();
+    let before = ui.at("question").expect("the bubble");
+    ui.log_mark();
+    ui.deliver("someone@example.com", "Hot off the press");
+    ui.wait(Duration::from_millis(600));
+    let cancelled = ui.log_since("cancelled moving email");
+    ui.check("still asked: its row's still there", !cancelled)?;
+    let after = ui.at("question").expect("the bubble");
+    let row = ui
+        .at(&format!("email {next} in the list"))
+        .expect("its row");
+    ui.check(
+        &format!("lower, with its row: {before:?}, now {after:?}, the row at {row:?}"),
+        after.1 > before.1 + 30,
+    )?;
+    ui.shot("question-with-its-row");
+    ui.key("escape");
+    let mailbox = ui.mailbox_of(next);
+    ui.equals("Escape: it stays", mailbox.as_str(), "inbox")
 }

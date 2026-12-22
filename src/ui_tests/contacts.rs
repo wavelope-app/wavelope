@@ -856,7 +856,34 @@ pub fn run(ui: &mut Ui) -> Checked {
     let approved = ui.log_since(&in_group(ui, "approved"));
     ui.check("the approved again, Emma among them now", approved)?;
     let pulled_out = ui.pulled_out();
-    ui.equals("Approved pulled out again", pulled_out.as_str(), "approved")
+    ui.equals("Approved pulled out again", pulled_out.as_str(), "approved")?;
+
+    ui.step("The × empties the contacts' search, the contacts still there to search");
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.type_text("novak");
+    ui.wait(Duration::from_millis(100));
+    let clear = ui.at("clear search button");
+    ui.check("the search has an × in its corner", clear.is_some())?;
+    ui.log_mark();
+    ui.click(clear.unwrap());
+    let cleared = ui.log_since("cleared the search");
+    ui.check("a click on it empties the search", cleared)?;
+    ui.type_text("acme");
+    ui.key("enter");
+    ui.wait(Duration::from_millis(100));
+    let first = ui.log_since(&format!("gold dot on contact {maria}"));
+    ui.check("the next words find contacts, on their index", first)?;
+    ui.shot("contacts-search-cleared");
+    ui.key("escape escape");
+
+    ui.step("Escape from the settings opened over the index: the index again");
+    ui.key_logs("$", "⇧4: the contacts", "showed tab contacts")?;
+    ui.key_logs("cmd-,", "⌘, shows the settings", "showed settings")?;
+    ui.wait(Duration::from_millis(200));
+    ui.shot("settings-over-contacts");
+    ui.key_logs("escape", "Escape goes back to it", "showed contacts")?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("Approved pulled out", pulled_out.as_str(), "approved")
 }
 
 /// The index's gold dot as last logged since `log_mark`: `gold dot on contact N`, or `no gold

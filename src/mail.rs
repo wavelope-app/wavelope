@@ -59,9 +59,12 @@ pub enum MailAction {
     /// new).
     ApproveSender,
     /// `⇧N`: files the sender's threads in News from now on (approving them), those in the inbox
-    /// (or Blocked) now too. On a news sender's newsletter in News's drawers, takes them out of
-    /// the news instead: theirs in the latest news back to Sort through.
+    /// (or Blocked) now too.
     News,
+    /// `⇧N` on a news sender's newsletter in News's drawers (no key of its own: the question asked
+    /// first makes it so, `asks_first`): takes them out of the news, theirs in the latest news
+    /// back to Sort through.
+    OutOfNews,
     /// `e`: blocks the sender: their threads go to Blocked from now on, and those in the inbox and
     /// News already; their messages in someone else's there are held out into Blocked. (`q` lets
     /// them in again.)
@@ -82,6 +85,7 @@ impl MailAction {
             MailAction::Spam => "spam",
             MailAction::ApproveSender => "approve",
             MailAction::News => "news",
+            MailAction::OutOfNews => "out of news",
             MailAction::Block => "block",
             MailAction::Delete => "delete",
         }
@@ -266,7 +270,8 @@ impl Ask {
     /// The action it asks about.
     pub fn action(self) -> MailAction {
         match self {
-            Ask::News | Ask::OutOfNews => MailAction::News,
+            Ask::News => MailAction::News,
+            Ask::OutOfNews => MailAction::OutOfNews,
             Ask::Spam => MailAction::Spam,
             Ask::Block => MailAction::Block,
             Ask::Trash => MailAction::Delete,
@@ -307,17 +312,30 @@ impl Ask {
 /// approved sender's message to spam or blocking them (they were let in), and moving a thread to
 /// the Trash, mine too. `None` if it just does it (or does nothing): a new sender's spam, what's
 /// in Spam, News, Blocked or the Trash already, a draft (deleted, not put in the Trash), your own
-/// mail but to the Trash.
-pub fn asks_first(store: &Store, action: MailAction, id: EmailId) -> Option<(Ask, Address)> {
-    let email = store.email(id).ok().flatten()?;
+/// mail but to the Trash. An error is no leave to do it unasked: whoever asks does nothing.
+pub fn asks_first(
+    store: &Store,
+    action: MailAction,
+    id: EmailId,
+) -> Result<Option<(Ask, Address)>> {
+    let Some(email) = store.email(id)? else {
+        return Ok(None);
+    };
     if action == MailAction::Delete {
         let trashes = email.role != Role::Draft && email.thread_mailbox != Some(Mailbox::Trash);
-        return trashes.then_some((Ask::Trash, email.from));
+        return Ok(trashes.then_some((Ask::Trash, email.from)));
     }
     if email.is_outgoing() {
-        return None;
+        return Ok(None);
     }
-    let sender = store.sender_of(id).ok().flatten()?;
+    // From an address of mine, nobody to block or move to News: refused, not asked about.
+    let sender = match action {
+        MailAction::Spam => store.sender_of(id)?,
+        _ => sender_of(store, &email)?,
+    };
+    let Some(sender) = sender else {
+        return Ok(None);
+    };
     let in_news = email.thread_mailbox.is_some_and(Mailbox::is_news);
     let ask = match action {
         MailAction::News if sender.news => in_news.then_some(Ask::OutOfNews),
@@ -328,7 +346,18 @@ pub fn asks_first(store: &Store, action: MailAction, id: EmailId) -> Option<(Ask
         MailAction::Block => (!sender.blocked && sender.approved).then_some(Ask::Block),
         _ => None,
     };
-    ask.map(|ask| (ask, email.from))
+    Ok(ask.map(|ask| (ask, email.from)))
+}
+
+/// What `action` on messages `ids` asks first: what the first of them that asks does.
+pub fn any_asks_first(
+    store: &Store,
+    action: MailAction,
+    ids: &[EmailId],
+) -> Result<Option<(Ask, Address)>> {
+    (ids.iter())
+        .find_map(|&id| asks_first(store, action, id).transpose())
+        .transpose()
 }
 
 /// Puts the address of message `id`'s sender on the clipboard. Returns it.
@@ -375,22 +404,22 @@ impl Mail {
     /// Does `action` to each of the messages `ids` (the rows marked, or a count's), in one
     /// transaction, and makes it one thing for ⌘Z to undo. Returns what was done, and the
     /// messages it refused: each logged as `perform` logs it, shaking only if it refuses all of
-    /// them.
+    /// them. One that another's took with it (`Outcome::Along`) is in neither.
     pub fn perform_all(
         &mut self,
         action: MailAction,
         ids: &[EmailId],
         cx: &mut Context<Self>,
     ) -> Result<(Vec<Done>, Vec<EmailId>)> {
-        let results = apply_all(cx.global::<Store>(), action, ids)?;
-        let done: Vec<Done> = results
-            .iter()
-            .filter_map(|(_, done)| done.clone())
-            .collect();
-        let refused: Vec<EmailId> = (results.iter())
-            .filter(|(_, done)| done.is_none())
-            .map(|(id, _)| *id)
-            .collect();
+        let mut done = Vec::new();
+        let mut refused = Vec::new();
+        for (id, outcome) in apply_all(cx.global::<Store>(), action, ids)? {
+            match outcome {
+                Outcome::Done(one) => done.push(*one),
+                Outcome::Along => {}
+                Outcome::Refused => refused.push(id),
+            }
+        }
         for &id in &refused {
             log::info!("refused {} of email {id}", action.code());
             if done.is_empty() {
@@ -552,9 +581,10 @@ impl Mail {
     }
 
     /// The switch on a contact's page: their mail to News from now on, and what of theirs is in
-    /// the inbox now (approving them, as `⇧N` does), or back to the Inbox (Sort through), theirs in News back
-    /// in the inbox (as `s` on their news does). Not an action to undo: the switch goes back. Not
-    /// for someone blocked (their mail goes to Blocked). Whether anything changed.
+    /// the inbox now (approving them, as `⇧N` does), or back to the Inbox (Sort through), theirs
+    /// in the latest news back in the inbox (as `⇧N` in News does). Not an action to undo: the
+    /// switch goes back. Not for someone blocked (their mail goes to Blocked). Whether anything
+    /// changed.
     pub fn set_contact_news(
         &mut self,
         contact: &Contact,
@@ -632,14 +662,24 @@ pub fn apply(store: &Store, action: MailAction, email_id: EmailId) -> Result<Opt
     store.in_transaction(|store| change(store, action, email_id))
 }
 
-/// `apply`, to each of messages `ids`, in one transaction: what each did (`None`, refused). `m`
-/// leaves them all alike: all read if any of their threads had something unread (those all read
-/// left out), all unread if none had.
+/// What an action did to one of several messages (`apply_all`).
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    Done(Box<Done>),
+    /// Nothing left to do to it: doing it to one before it did (another of the same sender's).
+    Along,
+    /// There was nothing to do.
+    Refused,
+}
+
+/// `apply`, to each of messages `ids`, in one transaction: what it did to each. `m` leaves them
+/// all alike: all read if any of their threads had something unread (those all read left out),
+/// all unread if none had.
 pub fn apply_all(
     store: &Store,
     action: MailAction,
     ids: &[EmailId],
-) -> Result<Vec<(EmailId, Option<Done>)>> {
+) -> Result<Vec<(EmailId, Outcome)>> {
     store.in_transaction(|store| {
         let unread = |id| Ok::<_, anyhow::Error>(store.thread(id)?.iter().any(|email| !email.seen));
         let mut ids = ids.to_vec();
@@ -651,10 +691,31 @@ pub fn apply_all(
                 ids = unread_ones;
             }
         }
-        ids.into_iter()
-            .map(|id| Ok((id, change(store, action, id)?)))
+        // Where each was, and its sender's flags, before any of it.
+        let before = (ids.iter())
+            .map(|&id| standing(store, id))
+            .collect::<Result<Vec<_>>>()?;
+        (ids.into_iter().zip(before))
+            .map(|(id, before)| {
+                let outcome = match change(store, action, id)? {
+                    Some(done) => Outcome::Done(Box::new(done)),
+                    None if standing(store, id)? != before => Outcome::Along,
+                    None => Outcome::Refused,
+                };
+                Ok((id, outcome))
+            })
             .collect()
     })
+}
+
+/// What an action on another message can change of message `id`: its thread, where that is, and
+/// its sender (`their_sender`).
+type Standing = (ThreadId, Option<ThreadState>, Option<Sender>);
+
+fn standing(store: &Store, id: EmailId) -> Result<Standing> {
+    let email = store.email(id)?.context("the message is gone")?;
+    let state = store.thread_state(email.thread_id)?;
+    Ok((email.thread_id, state, their_sender(store, &email)?))
 }
 
 fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
@@ -684,6 +745,7 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         MailAction::Spam => spam(store, &email),
         MailAction::ApproveSender => approve_sender(store, &email),
         MailAction::News => news(store, &email),
+        MailAction::OutOfNews => out_of_news(store, &email),
         MailAction::Block => block(store, &email),
         MailAction::Delete => delete(store, &email),
     }?;
@@ -728,8 +790,8 @@ fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
     Ok(done)
 }
 
-/// The sender of `email`'s; on mine, of the newest message that came in its thread (`x` and `q`
-/// on mine move the thread of someone else's mail).
+/// The sender of `email`'s; on mine, of the newest message that came in its thread (`q` on mine
+/// is about whoever I answered).
 fn their_sender(store: &Store, email: &Email) -> Result<Option<Sender>> {
     if !email.is_outgoing() {
         return sender_of(store, email);
@@ -761,10 +823,9 @@ impl From<(ThreadId, ThreadState)> for Revert {
     }
 }
 
-/// Its sender (`Store::sender_of`), to approve, block or send to the news: none for my own mail
-/// (sent, or a draft, in the trash too), nor for mail without an address.
-/// Who `email` came from, as a sender the keys act on: none for mine, nor for mail from me (an
-/// address of mine: I'm never blocked, a spammer or in the news).
+/// Who `email` came from (`Store::sender_of`), to approve, block or move to News: none for mine
+/// (sent, or a draft, in the Trash too), for mail from an address of mine (I'm never blocked, a
+/// spammer or in the news), nor for mail without an address.
 fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
     Ok(store.sender_of(email.id)?.filter(|sender| !sender.me))
 }
@@ -772,7 +833,7 @@ fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
 /// The thread to the inbox (`file_thread`); a newsletter in News's drawers (or in the Trash from
 /// one) to the latest news. From the Trash, a thread with no mail that came in (mine, a draft)
 /// goes back where it was instead: in no drawer, Sent or Drafts. Held out of a thread, back in it
-/// (`Store::put_back`), wherever it is. A blocked sender's, they're let in (`let_in`).
+/// (`Store::put_back`), unless that's in the Trash. A blocked sender's, they're let in (`let_in`).
 fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
     if let Some(sender) = store.blocked_sender_in(email.thread_id)? {
         return let_in(store, email, &sender);
@@ -1033,15 +1094,11 @@ fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
 }
 
 /// The sender's threads to News, from now on (approving them): those in the inbox (or Blocked)
-/// now too. In the news already, with none of theirs in the inbox, nothing; but on their
-/// newsletter in News's drawers, they're taken out of the news (`out_of_news`).
+/// now too. In the news already, with none of theirs in the inbox, nothing.
 fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     let Some(sender) = sender_of(store, email)? else {
         return Ok(None);
     };
-    if sender.news && email.thread_mailbox.is_some_and(Mailbox::is_news) {
-        return out_of_news(store, email, &sender);
-    }
     let address = &sender.address;
     let mut revert = vec![sender_revert(&sender)];
     // Blocked, their threads go to the inbox first, and on to News with the rest.
@@ -1069,11 +1126,17 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
 /// `⇧N` on a news sender's newsletter in News's drawers: they're out of the news, from now on,
 /// their threads in the latest news back in Sort through (`Store::set_sender_news`), and this
 /// thread too if it's there (with someone else's mail in it). News's archive and Read later keep
-/// theirs. Asked first, as moving them to News is (`Ask::OutOfNews`); the switch on their card
-/// doesn't ask.
-fn out_of_news(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>> {
+/// theirs. Not in the news, and this not in the latest news, nothing. Asked first, as moving
+/// them to News is (`Ask::OutOfNews`); the switch on their card doesn't ask.
+fn out_of_news(store: &Store, email: &Email) -> Result<Option<Done>> {
+    let Some(sender) = sender_of(store, email)? else {
+        return Ok(None);
+    };
+    if !sender.news && email.thread_mailbox != Some(Mailbox::News) {
+        return Ok(None);
+    }
     let address = &sender.address;
-    let mut revert = vec![sender_revert(sender)];
+    let mut revert = vec![sender_revert(&sender)];
     let refiled = store.set_sender_news(sender.contact_id, false)?;
     let mut moved = refiled.iter().any(|(id, _)| *id == email.thread_id);
     revert.extend(refiled.into_iter().map(Revert::from));
@@ -1465,6 +1528,31 @@ mod tests {
             .collect()
     }
 
+    /// A message come in from `from`, `minutes` from now: where its sender's mail goes.
+    fn come_in(store: &Store, from: (&str, &str), subject: &str, minutes: i64) -> EmailId {
+        store
+            .insert_incoming(&crate::store::Incoming {
+                mailbox: Mailbox::Inbox,
+                thread: None,
+                seen: false,
+                from: Address::new(from.0, from.1),
+                reply_to: "",
+                to: "me@example.com",
+                cc: "",
+                subject,
+                text: "Hello.",
+                html: "",
+                format: Default::default(),
+                remote_images: 0,
+                received_at: chrono::Utc::now() + chrono::Duration::minutes(minutes),
+                jmap_id: None,
+                bcc: "",
+                message_id: None,
+                references: "",
+            })
+            .unwrap()
+    }
+
     fn contract(store: &Store) -> EmailId {
         first(store, Mailbox::Inbox, |email| {
             email.subject == "Contract for the redesign"
@@ -1478,7 +1566,7 @@ mod tests {
         let new = first(&store, Mailbox::Inbox, |email| {
             email.subject == "Partnership opportunity"
         });
-        let asks = |action, id| asks_first(&store, action, id).map(|(ask, _)| ask);
+        let asks = |action, id| asks_first(&store, action, id).unwrap().map(|(ask, _)| ask);
         assert_eq!(asks(MailAction::Spam, approved), Some(Ask::Spam));
         assert_eq!(asks(MailAction::Block, approved), Some(Ask::Block));
         assert_eq!(asks(MailAction::News, approved), Some(Ask::News));
@@ -1493,7 +1581,9 @@ mod tests {
         assert_eq!(asks(MailAction::Delete, sent), Some(Ask::Trash));
         let draft = first(&store, Mailbox::Drafts, |_| true);
         assert_eq!(asks(MailAction::Delete, draft), None);
-        let (ask, sender) = asks_first(&store, MailAction::Delete, new).unwrap();
+        let (ask, sender) = asks_first(&store, MailAction::Delete, new)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             ask.what(new, &sender),
             format!("moving email {new} to trash")
@@ -1515,7 +1605,9 @@ mod tests {
         // Mine: nothing to ask, nobody to block.
         let mine = first(&store, Mailbox::Sent, |_| true);
         assert_eq!(asks(MailAction::Block, mine), None);
-        let (ask, sender) = asks_first(&store, MailAction::Block, approved).unwrap();
+        let (ask, sender) = asks_first(&store, MailAction::Block, approved)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             ask.what(approved, &sender),
             format!("blocking sender {}", sender.email)
@@ -1835,13 +1927,13 @@ mod tests {
         assert!(in_news(&store));
         // Asked, as moving them in is: out of the news, its thread in the latest news to Sort
         // through.
-        let (ask, sender) = asks_first(&store, MailAction::News, id).unwrap();
+        let (ask, sender) = asks_first(&store, MailAction::News, id).unwrap().unwrap();
         assert_eq!(ask, Ask::OutOfNews);
         assert_eq!(
             ask.what(id, &sender),
             format!("moving sender {address} to inbox")
         );
-        let out = apply(&store, MailAction::News, id).unwrap().unwrap();
+        let out = apply(&store, MailAction::OutOfNews, id).unwrap().unwrap();
         assert_eq!(out.label, format!("{address} goes to the Inbox now"));
         assert_eq!(out.to, Some(Mailbox::Inbox));
         assert_eq!(place(&store, id), Mailbox::Inbox);
@@ -1851,7 +1943,7 @@ mod tests {
         assert!(in_news(&store));
         // In Read later, it stays there, its sender out of the news all the same.
         let later = apply(&store, MailAction::GetBackTo, id).unwrap().unwrap();
-        let out = apply(&store, MailAction::News, id).unwrap().unwrap();
+        let out = apply(&store, MailAction::OutOfNews, id).unwrap().unwrap();
         assert_eq!(out.to, None);
         assert_eq!(place(&store, id), Mailbox::ReadLater);
         assert!(!in_news(&store));
@@ -2244,28 +2336,13 @@ mod tests {
     #[test]
     fn x_on_a_new_sender_s_mail_takes_the_rest_of_theirs_in_sort_through_to_spam() {
         let store = store();
-        let from_prince = |subject: &'static str, minutes: i64| {
-            store
-                .insert_incoming(&crate::store::Incoming {
-                    mailbox: Mailbox::Inbox,
-                    thread: None,
-                    seen: false,
-                    from: crate::address::Address::new("Prince", "prince@crypto.example"),
-                    reply_to: "",
-                    to: "me@example.com",
-                    cc: "",
-                    subject,
-                    text: "Royal business.",
-                    html: "",
-                    format: Default::default(),
-                    remote_images: 0,
-                    received_at: chrono::Utc::now() + chrono::Duration::minutes(minutes),
-                    jmap_id: None,
-                    bcc: "",
-                    message_id: None,
-                    references: "",
-                })
-                .unwrap()
+        let from_prince = |subject: &str, minutes: i64| {
+            come_in(
+                &store,
+                ("Prince", "prince@crypto.example"),
+                subject,
+                minutes,
+            )
         };
         let offer = from_prince("Royal offer", 0);
         let reminder = from_prince("Royal reminder", 1);
@@ -2288,7 +2365,10 @@ mod tests {
         );
         // Both marked, `x`: the first takes the other along, which has nothing left to do.
         let both = apply_all(&store, MailAction::Spam, &[offer, reminder]).unwrap();
-        assert!(both[0].1.is_some() && both[1].1.is_none());
+        assert!(matches!(
+            both[..],
+            [(_, Outcome::Done(_)), (_, Outcome::Along)]
+        ));
         assert_eq!(place(&store, reminder), Mailbox::Junk);
         // Their next comes in to Spam. Not spam (`q`) on it: Sort through, and no spammer, so
         // the one after stays there.
@@ -2480,7 +2560,7 @@ mod tests {
                 .id
         };
         let q4 = id("Q4 numbers");
-        let news = |id| asks_first(&store, MailAction::News, id);
+        let news = |id| asks_first(&store, MailAction::News, id).unwrap();
         let (ask, sarah) = news(q4).unwrap();
         assert_eq!(
             (ask, sarah.email.as_str()),
@@ -2494,7 +2574,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let out = apply(&store, MailAction::News, q4).unwrap().unwrap();
+        let out = apply(&store, MailAction::OutOfNews, q4).unwrap().unwrap();
         assert_eq!(out.to, Some(Mailbox::Inbox));
         assert_eq!(place(&store, q4), Mailbox::Inbox);
         assert!(!store.sender("sarah@millerlabs.io").unwrap().unwrap().news);
@@ -2512,6 +2592,90 @@ mod tests {
         let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
         assert!(news(sent).is_none());
         assert!(news(EmailId(i64::MAX)).is_none());
+    }
+
+    #[test]
+    fn rows_marked_go_the_way_that_was_asked_whoever_wrote_them() {
+        let store = store();
+        let weekly = ("Weekly", "weekly@paper.example");
+        let one = come_in(&store, weekly, "Issue 1", 0);
+        let two = come_in(&store, weekly, "Issue 2", 1);
+        let new = come_in(&store, ("Prince", "prince@crypto.example"), "Offer", 2);
+        let in_news = |address: &str| store.sender(address).unwrap().unwrap().news;
+        let outcomes = |action, ids: &[EmailId]| -> Vec<&str> {
+            (apply_all(&store, action, ids).unwrap().iter())
+                .map(|(_, outcome)| match outcome {
+                    Outcome::Done(_) => "done",
+                    Outcome::Along => "along",
+                    Outcome::Refused => "refused",
+                })
+                .collect()
+        };
+        // Two of one sender's: in the news, not in and out again; the second went along.
+        assert_eq!(outcomes(MailAction::News, &[one, two]), ["done", "along"]);
+        assert!(in_news(weekly.1));
+        assert_eq!(place(&store, one), Mailbox::News);
+        assert_eq!(place(&store, two), Mailbox::News);
+        assert_eq!(outcomes(MailAction::News, &[one, two]), ["refused"; 2]);
+        // One in News and a new sender's in the inbox: asked about the first of them, both do
+        // that or nothing, never the opposite.
+        let asked = any_asks_first(&store, MailAction::News, &[one, new]).unwrap();
+        assert_eq!(asked.map(|(ask, _)| ask), Some(Ask::OutOfNews));
+        let asked = any_asks_first(&store, MailAction::News, &[new, one]).unwrap();
+        assert_eq!(asked.map(|(ask, _)| ask), Some(Ask::News));
+        assert_eq!(
+            outcomes(MailAction::OutOfNews, &[one, two, new]),
+            ["done", "along", "refused"]
+        );
+        assert!(!in_news(weekly.1) && !in_news("prince@crypto.example"));
+        assert_eq!(place(&store, two), Mailbox::Inbox);
+        // Undone in order from the last, as ⌘Z does.
+        let done = apply_all(&store, MailAction::News, &[new, one, two]).unwrap();
+        assert!(in_news(weekly.1) && in_news("prince@crypto.example"));
+        for (_, outcome) in done.iter().rev() {
+            if let Outcome::Done(done) = outcome {
+                revert(&store, done).unwrap();
+            }
+        }
+        assert!(!in_news(weekly.1) && !in_news("prince@crypto.example"));
+        assert_eq!(place(&store, two), Mailbox::Inbox);
+        // Approving and blocking them take the other row along too.
+        for action in [MailAction::ApproveSender, MailAction::Block] {
+            store
+                .set_sender_approved(
+                    store.sender(weekly.1).unwrap().unwrap().contact_id,
+                    action == MailAction::Block,
+                )
+                .unwrap();
+            assert_eq!(
+                outcomes(action, &[one, two]),
+                ["done", "along"],
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_asked_about_mail_from_an_address_of_mine_and_an_error_is_no_leave() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waterway.db");
+        let store = Store::open(&path).unwrap();
+        sample::seed(&store).unwrap();
+        // Come in from me (sent from another app, say): nobody to block or move to News.
+        let mine = come_in(&store, ("Me", "me@example.com"), "Note to self", 0);
+        assert!(store.sender_of(mine).unwrap().unwrap().me);
+        for action in [MailAction::News, MailAction::Block] {
+            assert!(asks_first(&store, action, mine).unwrap().is_none());
+            assert!(apply(&store, action, mine).unwrap().is_none());
+        }
+        // What can't be read isn't "nothing to ask".
+        let id = contract(&store);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("ALTER TABLE contacts RENAME COLUMN approved TO was_approved")
+            .unwrap();
+        assert!(asks_first(&store, MailAction::Block, id).is_err());
+        assert!(any_asks_first(&store, MailAction::Block, &[id]).is_err());
     }
 
     #[test]
@@ -2787,7 +2951,8 @@ mod tests {
                 (before.0.mailbox, before.0.seen, &before.1),
                 "{action:?}"
             );
-            assert!(asks_first(&store, action, id).is_none(), "{action:?}");
+            let asks = asks_first(&store, action, id).unwrap();
+            assert!(asks.is_none(), "{action:?}");
         }
         assert_eq!(MailAction::Archive.code(), "archive");
     }

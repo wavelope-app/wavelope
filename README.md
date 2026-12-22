@@ -35,7 +35,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 ### Reading
 
 - A thread shows every message in full, oldest first, each on its own sheet under the thread's subject. The gold dot marks the current message, which the keys act on. Moving the mouse over a sheet makes it current.
-- A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. Leaving sooner keeps it unread.
+- A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
 - **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Waterway mark them, in English and Slovak) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
@@ -377,7 +377,10 @@ Paths are under `src/`. Each file's own header says more.
 | `main.rs` | arguments, globals, menus, the main window closing and opening again, `off_screen`, `place_window` |
 | `keys.rs` | the mail actions, their bindings, the number row by position |
 | `mail.rs` | what the keys do to mail and contacts, what asks first, undo, the events windows listen to |
-| `root.rs` | the main window: toolbar, tabs, the page shown, search |
+| `root.rs` | the main window: the page shown, search, actions on mail |
+| `root/toolbar.rs` | the toolbar: tabs, the search field, its menus |
+| `root/pages.rs` | Contacts and a contact's page, the editor, Settings, writing, and the ways back |
+| `root/flights.rs` | what flies over the pages |
 | `root/more_menu.rs` | the ⋮ menu |
 | `root/history.rs` | back and forward through the pages shown |
 | `root/contact_moves.rs` | contacts moved between drawers |

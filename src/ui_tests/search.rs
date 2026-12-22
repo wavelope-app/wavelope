@@ -237,6 +237,45 @@ pub fn run(ui: &mut Ui) -> Checked {
         "escape",
         "Escape closes the search, back to the thread it was opened over",
         &format!("back to email {reading}"),
+    )?;
+
+    ui.step("A question or the ⋮ menu closed on a result: the keyboard still on the results");
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("/", "/ searches", "showed search")?;
+    ui.type_text("the");
+    ui.key("enter");
+    ui.wait(ms(200));
+    let first = ui.selected().expect("a result selected");
+    let on_it = |ui: &mut Ui, what: &str| -> Checked {
+        ui.wait(ms(200));
+        let dotted = ui.log_since(&format!("gold dot on email {first}"));
+        ui.check(&format!("{what}: the gold dot on the result again"), dotted)?;
+        let selected = ui.selected();
+        ui.equals("still selected", selected, Some(first))?;
+        ui.key_logs("j", "j goes on to the next one", "selected email")?;
+        ui.key_logs("k", "and k back", &format!("selected email {first}"))
+    };
+    ui.key_logs("0", "0: the ⋮ menu", "opened the more menu")?;
+    ui.log_mark();
+    ui.key("escape");
+    on_it(ui, "Escape from the menu")?;
+    ui.log_mark();
+    ui.key("backspace");
+    let asked = ui.log_since(&format!("asked about moving email {first} to trash"));
+    ui.check("⌫ asks", asked)?;
+    ui.wait(ms(300));
+    ui.log_mark();
+    ui.key("escape");
+    let cancelled = ui.log_since(&format!("cancelled moving email {first} to trash"));
+    ui.check("Escape: no", cancelled)?;
+    on_it(ui, "answered")?;
+    ui.key("backspace enter");
+    let mailbox = ui.mailbox_of(first);
+    ui.equals("⌫ and Return: to the Trash", mailbox.as_str(), "trash")?;
+    ui.key_logs(
+        "j",
+        "j goes on to another result, not typed",
+        "selected email",
     )
 }
 

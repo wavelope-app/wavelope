@@ -285,7 +285,7 @@ impl ContactList {
     }
 
     /// The contacts listed, in order: what `marks` go by.
-    fn ids(&self) -> Vec<ContactId> {
+    pub fn ids(&self) -> Vec<ContactId> {
         self.contacts.iter().map(|contact| contact.id).collect()
     }
 
