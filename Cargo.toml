@@ -42,7 +42,7 @@ ego-tree = "0.11"
 # crate can't (HEIC: contact_picture.rs); the Dock's badge (dock.rs); the default browser, for
 # an image in a message's text, and the Downloads stack bouncing for one saved there
 # (email_view/image_menu.rs). The same versions gpui builds.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "NSApplication", "NSDockTile", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSApplication", "NSDockTile", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
 # With `WATERWAY_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSError", "NSURL", "NSURLRequest", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter"] }

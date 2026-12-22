@@ -54,7 +54,8 @@ actions!(
 );
 
 pub fn bind_keys(cx: &mut App) {
-    let context = Some("ContactEditor");
+    // Not with a picture being cropped over it: its keys are the picture's (`PictureCrop`).
+    let context = Some("ContactEditor && !Modal");
     cx.bind_keys([
         KeyBinding::new("tab", NextField, context),
         KeyBinding::new("shift-tab", PreviousField, context),
@@ -472,7 +473,7 @@ impl ContactEditor {
     /// zoomed under its circle, over the editor (`crop`).
     fn take_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let read = cx.background_spawn(async move {
-            let bytes = std::fs::read(&path)
+            let bytes = images::read_file(&path)
                 .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
             contact_picture::load(&bytes)
         });

@@ -9,8 +9,11 @@ use std::collections::HashMap;
 use std::io::Cursor;
 
 use image::{
-    DynamicImage, ImageDecoder, ImageFormat, ImageReader, Rgba, RgbaImage, imageops::FilterType,
+    DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Rgba, RgbaImage,
+    imageops::FilterType,
 };
+
+use crate::images;
 
 /// How many pixels across a picture is kept, at most: twice the card's (88 points), and some.
 pub const SIDE: u32 = 256;
@@ -29,9 +32,15 @@ pub const SOURCE_SIDE: u32 = SIDE * MAX_ZOOM as u32;
 /// The picture in `bytes`, upright, its short side `SOURCE_SIDE` at most, to crop; or what's
 /// wrong, to say.
 pub fn load(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let image = decode(bytes)
-        .or_else(|| decode(&read_with_macos(bytes)?))
-        .ok_or("That isn't a picture Waterway can read.")?;
+    // One too big isn't macOS's to read either.
+    let image = match decode(bytes) {
+        Err(Unread::Unknown) => read_with_macos(bytes).and_then(|tiff| decode(&tiff)),
+        read => read,
+    };
+    let image = image.map_err(|unread| match unread {
+        Unread::Unknown => "That isn't a picture Waterway can read.",
+        Unread::TooBig => "That picture is too big.",
+    })?;
     let short = image.width().min(image.height());
     if short == 0 {
         return Err("That picture is empty.".into());
@@ -227,30 +236,64 @@ pub fn cropped(image: &RgbaImage, crop: Crop) -> Result<(Vec<u8>, u32), String> 
     Ok((png, kept.width()))
 }
 
+/// Why a picture wasn't read.
+#[derive(Debug, PartialEq)]
+enum Unread {
+    /// Not one, or not one it knows.
+    Unknown,
+    /// Bigger than any image is decoded (`images::limits`).
+    TooBig,
+}
+
+impl From<ImageError> for Unread {
+    fn from(error: ImageError) -> Self {
+        match error {
+            ImageError::Limits(_) => Self::TooBig,
+            _ => Self::Unknown,
+        }
+    }
+}
+
 /// A picture the image crate reads, upright.
-fn decode(bytes: &[u8]) -> Option<DynamicImage> {
-    let mut decoder = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_decoder()
-        .ok()?;
+fn decode(bytes: &[u8]) -> Result<DynamicImage, Unread> {
+    let mut reader = (ImageReader::new(Cursor::new(bytes)).with_guessed_format())
+        .map_err(|_| Unread::Unknown)?;
+    reader.limits(images::limits());
+    let mut decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    if width > 0 && height > 0 {
+        images::check_size(width, height).map_err(|_| Unread::TooBig)?;
+    }
     let orientation = decoder.orientation().ok();
-    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
-    Some(image)
+    Ok(image)
 }
 
-/// A picture macOS reads (HEIC, say), as a TIFF, which the image crate reads.
-fn read_with_macos(bytes: &[u8]) -> Option<Vec<u8>> {
+/// A picture macOS reads (HEIC, say), as a TIFF, which the image crate reads. Its size is checked
+/// before it's decoded: a TIFF has every pixel.
+fn read_with_macos(bytes: &[u8]) -> Result<Vec<u8>, Unread> {
     use objc2::AnyThread;
     use objc2_app_kit::NSImage;
     use objc2_foundation::NSData;
 
     let data = NSData::with_bytes(bytes);
-    let image = NSImage::initWithData(NSImage::alloc(), &data)?;
-    Some(image.TIFFRepresentation()?.to_vec())
+    let image = NSImage::initWithData(NSImage::alloc(), &data).ok_or(Unread::Unknown)?;
+    // In points, twice as many pixels at most (a PDF, drawn); a photo's are its own.
+    let size = image.size();
+    let drawn = ((size.width * 2.) as u32, (size.height * 2.) as u32);
+    for kept in image.representations() {
+        let pixels = |count: isize| u32::try_from(count).ok().filter(|&count| count > 0);
+        let (width, height) = match (pixels(kept.pixelsWide()), pixels(kept.pixelsHigh())) {
+            (Some(width), Some(height)) => (width, height),
+            _ => drawn,
+        };
+        images::check_size(width, height).map_err(|_| Unread::TooBig)?;
+    }
+    let tiff = image.TIFFRepresentation().ok_or(Unread::Unknown)?;
+    Ok(tiff.to_vec())
 }
 
 #[cfg(test)]
@@ -409,5 +452,18 @@ mod tests {
             load(b"Hello, this is text").unwrap_err(),
             "That isn't a picture Waterway can read."
         );
+    }
+
+    #[test]
+    fn a_picture_too_big_to_decode_is_refused_by_its_size() {
+        // One row, so it's quick to make; a side as long is refused before any of it is read.
+        let long = png(20_000, 1);
+        assert_eq!(load(&long).unwrap_err(), "That picture is too big.");
+        assert_eq!(read_with_macos(&long).unwrap_err(), Unread::TooBig);
+        // Only the start of one, 60,000 pixels a side: its bytes don't say it's big.
+        let mut start = png(1, 1);
+        start[16..24].copy_from_slice(&[0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]);
+        assert!(load(&start).is_err());
+        assert!(read_with_macos(&png(40, 20)).is_ok());
     }
 }

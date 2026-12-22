@@ -283,6 +283,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(Duration::from_millis(300));
     ui.shot("crop");
+    // The editor's own keys do nothing under it: she isn't saved, nor the keyboard moved.
+    ui.log_mark();
+    ui.key("cmd-s cmd-enter tab");
+    ui.wait(Duration::from_millis(300));
+    let saved = ui.log_since("saved contact");
+    ui.check("⌘S, ⌘Return and Tab aren't the editor's then", !saved)?;
+    let still = ui.at("picture crop").is_some();
+    ui.check("the picture still under its circle", still)?;
     ui.key_logs(
         "escape",
         "Escape cancels it",
