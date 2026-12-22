@@ -24,7 +24,7 @@
 //! The column is as wide as a message's sheet (`layout::Layout`), who wrote each in its margin.
 //!
 //! As in Vim (`marks.rs`): a count before j, k, g or G goes that far (`3j`, `5G` to the fifth);
-//! `v` marks rows from the cursor as it moves, `v` again keeps them, another stretch can follow,
+//! `v` marks rows from the cursor as it moves, or as they're clicked, `v` again keeps them, another stretch can follow,
 //! Escape unmarks them; a marked row's sheet is gold. What a key does to a message, it does to
 //! every row marked, or to as many rows as its count from the cursor down (`targets`).
 
@@ -996,9 +996,11 @@ impl MailList {
     }
 
     /// The mouse moved over a message's sheet, to `position`: it's selected, as with j and k (but
-    /// the list stays where it is). Not if it's only been nudged since ⌃D or ⌃U.
+    /// the list stays where it is). Not if it's only been nudged since ⌃D or ⌃U, nor while `v`
+    /// marks: a click does then.
     fn hover(&mut self, id: EmailId, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
-        if self.hovered == Some(id) && self.selected == Some(id)
+        if self.marks.marking()
+            || self.hovered == Some(id) && self.selected == Some(id)
             || !self.still_mouse.moved(position)
         {
             return;
@@ -1346,7 +1348,7 @@ impl MailList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let email = &self.emails[index];
-        let id = email.id;
+        let (id, thread) = (email.id, email.thread_id);
         // Read, its corner unfolds; unread again, it folds back down.
         let folding = fold::folding(id, unread(email), window, cx);
         // A move it refuses shakes it.
@@ -1391,7 +1393,17 @@ impl MailList {
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // Marking, a click marks it; a ⇧click starts marking.
+                let (cursor, shift) = (this.cursor_thread(), event.modifiers().shift);
+                let marking = this.marks.marking();
+                let marked = (this.marks).click(&thread, shift, cursor.as_ref(), &this.threads());
+                if marked && !marking {
+                    log(format_args!("marking from email {id}"));
+                }
                 this.set_selected(id);
+                if marked {
+                    return cx.notify();
+                }
                 if event.modifiers().platform {
                     cx.emit(MailListEvent::OpenInWindow(id));
                 } else {

@@ -87,6 +87,10 @@ const SECTIONS: &[Section] = &[
                 &["v"],
                 "Mark rows as you move (gold); v again keeps them, for more",
             ),
+            (
+                &["⇧Click"],
+                "Start marking at a row; marking, mark all up to it (a click, that one)",
+            ),
             (&["⇧V"], "Unmark the selected row (marking, it stops there)"),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),
             (&["⇧1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),

@@ -669,12 +669,20 @@ impl Ui {
     }
 
     /// Clicks at `x`,`y` in the window (points from its top left, as the log has them).
-    pub fn click(&mut self, (x, y): (i32, i32)) {
+    pub fn click(&mut self, at: (i32, i32)) {
+        self.click_holding(at, Modifiers::default());
+    }
+
+    /// Clicks there with ⇧ down.
+    pub fn shift_click(&mut self, at: (i32, i32)) {
+        self.click_holding(at, Modifiers::shift());
+    }
+
+    fn click_holding(&mut self, (x, y): (i32, i32), modifiers: Modifiers) {
         let position = point(px(x as f32), px(y as f32));
         self.cx
-            .simulate_mouse_move(self.window, position, None, Modifiers::default());
-        self.cx
-            .simulate_click(self.window, position, Modifiers::default());
+            .simulate_mouse_move(self.window, position, None, modifiers);
+        self.cx.simulate_click(self.window, position, modifiers);
         self.settle();
     }
 

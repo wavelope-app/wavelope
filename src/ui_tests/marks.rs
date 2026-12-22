@@ -1,6 +1,7 @@
 //! Vim's combos in a list (`marks.rs`): a count before j, k, g and G goes that far, and before a
 //! key that does something to a message (`4a`) does it to as many rows from the cursor down; `v`
-//! marks rows as the cursor moves, `v` again keeps them for another stretch, `⇧V` unmarks the row
+//! marks rows as the cursor moves (the mouse with a click alone, ⇧ taking those between too), `v`
+//! again keeps them for another stretch, `⇧V` unmarks the row
 //! the cursor's on (marking, it stops there), Escape unmarks them all; a key then does it to every
 //! row marked, and ⌘Z undoes all of it at once; a question asked once for all of them (Escape
 //! keeping them marked), two of one sender's going the same way; refused for all, they stay
@@ -142,6 +143,71 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape unmarks them all", "marked emails: none")?;
     let mailbox = ui.mailbox_of(rows[0]);
     ui.equals("and does nothing else", mailbox.as_str(), "inbox")?;
+
+    ui.step(
+        "Marking, the mouse moving selects nothing; a click marks its row, ⇧ those up to it too",
+    );
+    ui.key("g");
+    let mut places = Vec::new();
+    for &id in &rows[..5] {
+        let place = ui.at(&format!("email {id} in the list"));
+        places.push(place.expect("the row drawn"));
+        ui.key("j");
+    }
+    ui.key("g v");
+    ui.log_mark();
+    ui.mouse_to(places[3]);
+    ui.mouse_to((places[2].0 + 20, places[2].1));
+    let still = !ui.log_since("selected email") && !ui.log_since("marked emails:");
+    ui.check(
+        "the mouse over other rows: nothing selected or marked",
+        still,
+    )?;
+    ui.click(places[2]);
+    let clicked = ui.log_since(&marked(&[rows[0], rows[2]]));
+    ui.check("a click on the third marks it, not the second", clicked)?;
+    let opened = ui.log_since("opened email");
+    ui.check("and doesn't open it", !opened)?;
+    ui.wait(ms(100));
+    ui.shot("clicked");
+    ui.shift_click(places[4]);
+    let through = ui.log_since(&marked(&[rows[0], rows[2], rows[3], rows[4]]));
+    ui.check("⇧click on the fifth: the fourth too", through)?;
+    ui.key_logs(
+        "j",
+        "j goes on marking from there",
+        &marked(&[rows[0], rows[2], rows[3], rows[4], rows[5]]),
+    )?;
+    ui.key("k");
+    ui.shift_click(places[1]);
+    let up = ui.log_since(&marked(&rows[..5]));
+    ui.check("⇧click up, on the second: all five", up)?;
+    ui.wait(ms(100));
+    ui.shot("shift-clicked");
+    ui.key_logs("v", "v again stops", "stopped marking")?;
+    ui.log_mark();
+    ui.mouse_to((places[3].0 + 30, places[3].1));
+    let selected = ui.log_since(&format!("selected email {}", rows[3]));
+    ui.check("the mouse selects as it moves again", selected)?;
+    let same = !ui.log_since("marked emails:");
+    ui.check("the marks staying", same)?;
+    ui.key_logs("escape", "Escape unmarks them all", "marked emails: none")?;
+    ui.log_mark();
+    ui.click(places[3]);
+    let opened = ui.log_since(&format!("opened email {}", rows[3]));
+    ui.check("a click opens a thread again", opened)?;
+    ui.key("escape");
+    ui.log_mark();
+    ui.shift_click(places[1]);
+    let started = ui.log_since(&format!("marking from email {}", rows[1]));
+    ui.check("not marking, ⇧click starts it", started)?;
+    let one = ui.log_has(&marked(&rows[1..2])) && !ui.log_since("opened email");
+    ui.check("with that row alone marked, not opened", one)?;
+    ui.shift_click(places[3]);
+    let through = ui.log_since(&marked(&rows[1..4]));
+    ui.check("⇧click again, on the fourth: those up to it", through)?;
+    ui.key_logs("escape", "Escape unmarks them all", "marked emails: none")?;
+    ui.mouse_to((5, 300));
 
     ui.step("A key does it to every row marked; ⌘Z undoes it all at once");
     ui.key("g v j v j j v v");
@@ -337,6 +403,42 @@ pub fn run(ui: &mut Ui) -> Checked {
         unmarked && two,
     )?;
     ui.key_logs("escape", "Escape unmarks them", "marked contacts: none")?;
+    ui.key("g");
+    let mut cards = Vec::new();
+    for _ in 0..4 {
+        ui.log_mark();
+        ui.key("j");
+        let id = contact(ui).expect("a contact selected");
+        let place = ui.at(&format!("contact {id} in the list"));
+        cards.push((id, place.expect("its card drawn")));
+    }
+    ui.key("k k k v");
+    ui.log_mark();
+    ui.mouse_to(cards[2].1);
+    let still = !ui.log_since("selected contact") && !ui.log_since("marked contacts:");
+    ui.check("the mouse over another card, marking: nothing", still)?;
+    ui.click(cards[1].1);
+    let ids = |cards: &[(i64, (i32, i32))]| {
+        let ids: Vec<String> = cards.iter().map(|(id, _)| id.to_string()).collect();
+        format!("marked contacts: {}", ids.join(", "))
+    };
+    let clicked = ui.log_since(&ids(&cards[..2]));
+    ui.check("a click marks a card", clicked)?;
+    ui.shift_click(cards[3].1);
+    let through = ui.log_since(&ids(&cards));
+    ui.check("⇧click, those up to it", through)?;
+    let opened = ui.log_since("showed contact ");
+    ui.check("none opened", !opened)?;
+    ui.key_logs("escape", "Escape unmarks them", "marked contacts: none")?;
+    ui.log_mark();
+    ui.shift_click(cards[2].1);
+    let started = ui.log_since(&format!("marking from contact {}", cards[2].0));
+    let one = ui.log_since(&ids(&cards[2..3])) && !ui.log_since("showed contact ");
+    ui.check(
+        "not marking, ⇧click on a card starts it there",
+        started && one,
+    )?;
+    ui.key_logs("escape", "Escape unmarks it", "marked contacts: none")?;
 
     ui.step("In a search's results");
     ui.key_logs("!", "⇧1: the inbox", "showed tab inbox")?;

@@ -7,8 +7,11 @@
 //! on `⇧1`…`⇧4`.
 //!
 //! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
-//! cursor is marked as the cursor moves (j and k, a count, the mouse); `v` again stops, those rows
-//! staying marked, so another stretch can be marked elsewhere. `⇧V` unmarks the row the cursor's
+//! cursor is marked as the cursor moves (j and k, a count); `v` again stops, those rows staying
+//! marked, so another stretch can be marked elsewhere. Marking, the mouse moving selects nothing,
+//! and a click marks its row rather than opening it (`Marks::click`), the keys going on from
+//! there; a ⇧click, every row from the one selected last to it. Not marking, a ⇧click starts at its
+//! row, as `v` does. `⇧V` unmarks the row the cursor's
 //! on (marking, it stops there, the rest staying marked). Escape unmarks them all. A key that
 //! does something to a message then does it to every row marked (`MailList::targets`), and they're
 //! unmarked. A marked row's sheet is gold.
@@ -60,6 +63,24 @@ impl<K: Clone + Eq + Hash> Marks<K> {
             }
             None => self.from = cursor.cloned(),
         }
+    }
+
+    /// A click on `clicked`, the cursor still where it was, on `cursor`: marking, that row's marked
+    /// too, what was staying marked; with `shift`, so are those between the two. Marking goes on
+    /// from it. Not marking, one with `shift` starts it, as `v` on that row would. Whether it's
+    /// marking then: a click does what it does otherwise if not.
+    pub fn click(&mut self, clicked: &K, shift: bool, cursor: Option<&K>, order: &[K]) -> bool {
+        let Some(from) = self.from.take() else {
+            self.from = shift.then(|| clicked.clone());
+            return shift;
+        };
+        let mut mark = |stretch: Range<usize>| self.marked.extend(order[stretch].iter().cloned());
+        mark(stretch(&from, cursor, order));
+        if shift {
+            mark(stretch(cursor.unwrap_or(&from), Some(clicked), order));
+        }
+        self.from = Some(clicked.clone());
+        true
     }
 
     /// `⇧V`: the row the cursor's on unmarked; marking, it stops there, the rest of the stretch
@@ -240,6 +261,47 @@ mod tests {
         marks.toggle(Some(&1), &order);
         assert!(marks.unmark(Some(&1), &order));
         assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn marking_a_click_marks_its_row_and_a_shift_click_those_up_to_it() {
+        let order = [1, 2, 3, 4, 5, 6, 7, 8];
+        let mut marks = Marks::default();
+        // Not marking: the click's not for it.
+        assert!(!marks.click(&3, false, Some(&1), &order));
+        assert!(marks.is_empty());
+        // From 1 down to 2, then 4 clicked: 3 isn't marked.
+        marks.toggle(Some(&1), &order);
+        assert!(marks.click(&4, false, Some(&2), &order));
+        assert!(marks.marking());
+        assert_eq!(marks.all(Some(&4), &order), [1, 2, 4]);
+        // ⇧click on 6: from 4, the last selected, to it; then up, to 3.
+        assert!(marks.click(&6, true, Some(&4), &order));
+        assert_eq!(marks.all(Some(&6), &order), [1, 2, 4, 5, 6]);
+        assert!(marks.click(&3, true, Some(&6), &order));
+        assert_eq!(marks.all(Some(&3), &order), [1, 2, 3, 4, 5, 6]);
+        // The keys go on from the row clicked last.
+        assert!(marks.click(&7, false, Some(&3), &order));
+        assert_eq!(marks.all(Some(&8), &order), order);
+        // One marked already, clicked, stays so.
+        assert!(marks.click(&1, false, Some(&7), &order));
+        assert_eq!(marks.all(Some(&1), &order), [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn a_shift_click_starts_marking_at_its_row() {
+        let order = [1, 2, 3, 4, 5, 6];
+        let mut marks = Marks::default();
+        // That row alone, wherever the cursor was; the next, up to it.
+        assert!(marks.click(&3, true, Some(&1), &order));
+        assert!(marks.marking());
+        assert_eq!(marks.all(Some(&3), &order), [3]);
+        assert!(marks.click(&5, true, Some(&3), &order));
+        assert_eq!(marks.all(Some(&5), &order), [3, 4, 5]);
+        // Stopped, those kept, another starts elsewhere.
+        marks.toggle(Some(&5), &order);
+        assert!(marks.click(&1, true, Some(&5), &order));
+        assert_eq!(marks.all(Some(&1), &order), [1, 3, 4, 5]);
     }
 
     #[test]

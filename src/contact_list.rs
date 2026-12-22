@@ -10,7 +10,8 @@
 //! new sender, blocked, a spammer. j/k (or ↓/↑) and the mouse move a selection, the gold dot beside
 //! the selected card; h/l go from letter to letter, g/G to the first and the last; Return or Space
 //! (or a click) opens their page (`ContactListEvent::Open`). As in a mail list (`marks.rs`), a
-//! count goes as far (`3j`, `5G`), and `v` marks cards, gold, Escape unmarking them. `m` merges the
+//! count goes as far (`3j`, `5G`), and `v` marks cards, gold, clicked ones too, Escape unmarking
+//! them. `m` merges the
 //! contacts marked (or a count's, from the selected one down: `3m`) into the first of them, once
 //! asked (`ContactListEvent::Merge`, `Store::merge_contacts`). ⌃D/⌃U glide half a page down or up,
 //! the selection going as far, as in a mail list (`list_scroll`).
@@ -861,14 +862,28 @@ impl ContactList {
             .id(("contact", id.0 as u64))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                // Not if it's only been nudged since ⌃D or ⌃U.
-                if this.selected != Some(id) && this.still_mouse.moved(event.position) {
+                // Not if it's only been nudged since ⌃D or ⌃U, nor while `v` marks: a click does
+                // then.
+                if !this.marks.marking()
+                    && this.selected != Some(id)
+                    && this.still_mouse.moved(event.position)
+                {
                     this.set_selected(id);
                     cx.notify();
                 }
             }))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // Marking, a click marks it; a ⇧click starts marking.
+                let (cursor, shift) = (this.selected(), event.modifiers().shift);
+                let marking = this.marks.marking();
+                let marked = (this.marks).click(&id, shift, cursor.as_ref(), &this.ids());
+                if marked && !marking {
+                    log(format_args!("marking from contact {id}"));
+                }
                 this.set_selected(id);
+                if marked {
+                    return cx.notify();
+                }
                 cx.emit(ContactListEvent::Open(id));
             }))
             // Where it is, for a question about them (`m`, `e`).
