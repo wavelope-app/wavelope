@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui, making the core a crate of its own, and trying the editor on an iPhone in Rune next. The decision is the operator's.
+- [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -75,6 +75,18 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`)
+
+- [x] **`core/` (`waterway-core`)** has the store, the sync, JMAP, parsing, rich text, spelling, addresses, recovery, sample mail, and what's done to mail and contacts with its undo (`mail::Actions`). It has no gpui. The Mac app in `src/` keeps the drawing, input, windows, globals and events. Nothing changes for whoever uses it.
+- [x] **`script/check-core`** fails if a UI framework gets into the core's dependencies, if the core doesn't lint on its own, or if it doesn't build for an iPhone.
+- [x] **The agents' instructions** (AGENTS.md, Keep the core apart from the screens, and the three skills) say where new code goes.
+- Decision: a module with both halves has the same name in each crate (`mail`, `sync`, `store`, `account`, `config`, `images`, `memo`, `spelling`, `color`). The app reaches the database with `cx.store()`, as gpui's globals can't be another crate's types.
+- Decision: the sync reports through a channel the app drains, and the core takes no callback from the UI. The exception is the tests' (`go_off_screen`), which hears the log.
+- Decision: log lines keep the areas they had (`sync`, `mail`), whichever crate they're from.
+- Decision: elsewhere than on a Mac, a picture only NSImage reads (HEIC) isn't read, and files aren't marked as downloaded. An iPhone app would have to read HEIC its own way.
+- Not done: neither `ios/` nor `rune-poc/` uses the core yet. It was built for an iPhone, never run on one.
+- [x] Checks: 610 Rust tests (the 609 there were, and one for images' pixels as gpui wants them); 22 against Stalwart; 2,302 off screen; 52 in `rune-poc/`; VM full 594, 0 failed (`target/e2e-vm/20261222-183849/`).
 
 ### 2026-12-22 — The editor and the animations in Rune, compared with gpui
 
