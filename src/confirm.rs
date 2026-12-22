@@ -78,6 +78,8 @@ pub struct Question {
     waited: u8,
     shown: Option<Instant>,
     pointing: Option<Option<About>>,
+    /// Where that was drawn, as of the last frame.
+    found: Option<bubble::Spot>,
     focus_handle: FocusHandle,
     answered: bool,
     _blur: Subscription,
@@ -103,6 +105,7 @@ impl Question {
             waited: 0,
             shown: None,
             pointing: None,
+            found: None,
             focus_handle,
             answered: false,
             _blur: blur,
@@ -130,6 +133,13 @@ impl Question {
             size(viewport.width, viewport.height - px(ui::TOOLBAR_HEIGHT)),
         );
         let found = bubble::find(self.window, &self.about, page);
+        // Drawn again in this frame, if it's still there: gone from the page, it's not pointed at
+        // where it was. Where that is is known in the next one.
+        bubble::forget(self.window);
+        if self.found != found {
+            self.found = found;
+            window.request_animation_frame();
+        }
         let measured = self.measured.get();
         let Some(measured) = measured.filter(|_| found.is_some() || self.waited >= WAIT_FRAMES)
         else {
@@ -286,6 +296,9 @@ impl Render for Question {
     }
 }
 
+/// What failed, as the log has it, when it can't be known whether a key asks first.
+const CANT_ASK: &str = "read whether it asks first";
+
 /// A question open over a page, and what's done with its answer.
 pub struct Asking {
     question: Entity<Question>,
@@ -296,8 +309,10 @@ pub struct Asking {
 pub trait Asks: Sized + 'static {
     /// Where its open question is kept (`Asking::render` draws it).
     fn asking(&mut self) -> &mut Option<Asking>;
-    /// The keyboard back to the page, from the question.
+    /// The keyboard to the page: a question had it, and nothing before that.
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>);
+    /// Whether what a question's `about` is still on the page (a button is, as its page is).
+    fn still_shows(&self, about: About, cx: &App) -> bool;
     /// Does `action` to message `id`, asked or not.
     fn act_on(
         &mut self,
@@ -321,7 +336,8 @@ pub trait Asks: Sized + 'static {
 }
 
 /// Does `action` to message `id`, once asked, if it asks first (`mail::asks_first`): moving a
-/// sender to News, an approved sender's message to spam, blocking them.
+/// sender to News or out of it, an approved sender's message to spam, blocking them, a thread to
+/// the Trash. Not knowing whether it does (an error, logged), it does nothing.
 pub fn act<T: Asks>(
     this: &mut T,
     action: MailAction,
@@ -329,7 +345,11 @@ pub fn act<T: Asks>(
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
-    let Some((ask, sender)) = mail::asks_first(cx.global::<Store>(), action, id) else {
+    let asks = mail::asks_first(cx.global::<Store>(), action, id);
+    let Some(asks) = asks.log_err(CANT_ASK) else {
+        return;
+    };
+    let Some((ask, sender)) = asks else {
         return this.act_on(action, id, window, cx);
     };
     let what = ask.what(id, &sender);
@@ -355,10 +375,10 @@ pub fn act_all<T: Asks>(
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
-    let store = cx.global::<Store>();
-    let asks = ids
-        .iter()
-        .find_map(|&id| mail::asks_first(store, action, id));
+    let asks = mail::any_asks_first(cx.global::<Store>(), action, &ids);
+    let Some(asks) = asks.log_err(CANT_ASK) else {
+        return;
+    };
     let Some((ask, sender)) = asks else {
         return this.act_on_all(action, &ids, window, cx);
     };
@@ -385,10 +405,24 @@ pub fn act_all<T: Asks>(
     );
 }
 
+/// The mail changed under the page: a question about what's gone from it (moved on another
+/// device, say) is a no.
+pub fn mail_changed<T: Asks>(this: &mut T, cx: &mut Context<T>) {
+    let Some(Asking { question, .. }) = this.asking() else {
+        return;
+    };
+    let question = question.clone();
+    let about = question.read(cx).about.clone();
+    if !about.iter().any(|&about| this.still_shows(about, cx)) {
+        question.update(cx, |question, cx| question.answer(Answer::No, cx));
+    }
+}
+
 /// Asks `question` beside what it's `about` (the first of them on the page; none, in the middle
 /// of the window), with the keyboard, and logs `asked about WHAT`. Yes logs `went ahead with WHAT`
 /// and calls `yes`; no logs `cancelled WHAT`. Either way the question goes, and the keyboard back
-/// to the page if the question still had it (no if something else took it).
+/// to what had it before (a search's results, say, not its field), if the question still had it
+/// (no if something else took it).
 pub fn ask<T: Asks>(
     this: &mut T,
     question: Words,
@@ -428,6 +462,7 @@ fn open<T: Asks>(
     let tell = question.tell;
     let question = cx.new(|cx| Question::new(question, about, window, cx));
     let focus_handle = question.read(cx).focus_handle.clone();
+    let before = window.focused(cx);
     window.focus(&focus_handle, cx);
     let subscription = cx.subscribe_in(
         &question,
@@ -435,8 +470,10 @@ fn open<T: Asks>(
         move |this, question, answer: &Answer, window, cx| {
             let had_keyboard = question.read(cx).focus_handle.is_focused(window);
             *this.asking() = None;
-            if had_keyboard {
-                this.focus_page(window, cx);
+            match &before {
+                Some(before) if had_keyboard => window.focus(before, cx),
+                None if had_keyboard => this.focus_page(window, cx),
+                _ => {}
             }
             match (answer, tell) {
                 (_, true) => log::info!("closed {what}"),

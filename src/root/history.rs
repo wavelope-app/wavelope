@@ -22,7 +22,7 @@ use gpui::{
 use super::{Back, Page, Root};
 use crate::compose::save_before_leaving;
 use crate::email_view::EmailView;
-use crate::keys::{GoBack, ShowSettings};
+use crate::keys::GoBack;
 use crate::mail_list::ListMode;
 use crate::store::{ContactId, ContactStatus, EmailId, Mailbox, Store, ThreadId};
 use crate::{LogErr, debug_log};
@@ -240,7 +240,7 @@ impl Root {
                 from: Listed::of(&mode),
                 in_contacts: self.in_contacts,
             },
-            Page::Settings(_) => Key::Settings,
+            Page::Settings { .. } => Key::Settings,
             Page::Contacts => Key::Contacts((!self.searching).then(|| contacts.group())),
             _ => Key::List(Listed::of(&mode)),
         };
@@ -392,7 +392,7 @@ impl Root {
         }
         match (place.page, view) {
             (_, Some(view)) => self.show_email_view(view, window, cx),
-            (Page::Settings(_), _) => self.show_settings(&ShowSettings, window, cx),
+            (Page::Settings { over_index, .. }, _) => self.open_settings(over_index, window, cx),
             (Page::Contacts, _) => {
                 self.page = Page::Contacts;
                 window.focus(&self.contacts.focus_handle(cx), cx);

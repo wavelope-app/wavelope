@@ -4,7 +4,7 @@
 //! A count is digits on the number row, plain, before a key (`Count`): `4a` archives the row the
 //! cursor's on and the three under it, `3j` goes three rows down, `5G` to the fifth. `0` alone is
 //! the ⋮ menu, and after a digit a digit (`10j`). Any other key ends it, used or not. The tabs are
-//! on `⌘1`…`⌘4`.
+//! on `⇧1`…`⇧4`.
 //!
 //! Marking (`Marks`): `v` starts at the row the cursor's on, and every row between it and the
 //! cursor is marked as the cursor moves (j and k, a count, the mouse); `v` again stops, those rows
@@ -13,6 +13,10 @@
 //! does something to a message then does it to every row marked (`MailList::targets`), and they're
 //! unmarked. A marked row's sheet is gold.
 
+use std::collections::HashSet;
+use std::hash::Hash;
+use std::ops::Range;
+
 use gpui::{App, Global};
 
 use crate::debug_log;
@@ -20,8 +24,8 @@ use crate::debug_log;
 /// Rows marked, by what each is (`K`: a thread, a contact), as `v` marks them.
 #[derive(Clone, Debug)]
 pub struct Marks<K> {
-    /// Marked by the stretches before, in the order they were.
-    marked: Vec<K>,
+    /// Marked by the stretches before.
+    marked: HashSet<K>,
     /// Marking: from this row to the cursor.
     from: Option<K>,
 }
@@ -29,13 +33,13 @@ pub struct Marks<K> {
 impl<K> Default for Marks<K> {
     fn default() -> Self {
         Self {
-            marked: Vec::new(),
+            marked: HashSet::new(),
             from: None,
         }
     }
 }
 
-impl<K: Clone + PartialEq> Marks<K> {
+impl<K: Clone + Eq + Hash> Marks<K> {
     /// `v` is on: the cursor marks as it goes.
     pub fn marking(&self) -> bool {
         self.from.is_some()
@@ -51,11 +55,8 @@ impl<K: Clone + PartialEq> Marks<K> {
     pub fn toggle(&mut self, cursor: Option<&K>, order: &[K]) {
         match self.from.take() {
             Some(from) => {
-                for key in stretch(&from, cursor, order) {
-                    if !self.marked.contains(&key) {
-                        self.marked.push(key);
-                    }
-                }
+                let stretch = stretch(&from, cursor, order);
+                self.marked.extend(order[stretch].iter().cloned());
             }
             None => self.from = cursor.cloned(),
         }
@@ -70,13 +71,12 @@ impl<K: Clone + PartialEq> Marks<K> {
         if self.marking() {
             self.toggle(Some(cursor), order);
         }
-        let marked = self.marked.contains(cursor);
-        self.marked.retain(|key| key != cursor);
-        marked
+        self.marked.remove(cursor)
     }
 
     /// Only those of `keep` marked (now, with the stretch the cursor's at), `v` off.
     pub fn narrow(&mut self, keep: &[K], cursor: Option<&K>, order: &[K]) {
+        let keep: HashSet<&K> = keep.iter().collect();
         self.marked = (self.all(cursor, order).into_iter())
             .filter(|key| keep.contains(key))
             .collect();
@@ -95,16 +95,20 @@ impl<K: Clone + PartialEq> Marks<K> {
     pub fn all(&self, cursor: Option<&K>, order: &[K]) -> Vec<K> {
         let stretch = match &self.from {
             Some(from) => stretch(from, cursor, order),
-            None => Vec::new(),
+            None => 0..0,
         };
-        (order.iter())
-            .filter(|key| self.marked.contains(key) || stretch.contains(key))
-            .cloned()
+        (order.iter().enumerate())
+            .filter(|(index, key)| stretch.contains(index) || self.marked.contains(key))
+            .map(|(_, key)| key.clone())
             .collect()
     }
 
     /// The rows listed now: what's gone isn't marked, and marking from a row that's gone stops.
     pub fn keep(&mut self, order: &[K]) {
+        if self.is_empty() {
+            return;
+        }
+        let order: HashSet<&K> = order.iter().collect();
         self.marked.retain(|key| order.contains(key));
         if self.from.as_ref().is_some_and(|from| !order.contains(from)) {
             self.from = None;
@@ -112,14 +116,15 @@ impl<K: Clone + PartialEq> Marks<K> {
     }
 }
 
-/// The rows from `from` to `cursor`, either way, both in (`from` alone without a cursor).
-fn stretch<K: Clone + PartialEq>(from: &K, cursor: Option<&K>, order: &[K]) -> Vec<K> {
-    let Some(start) = order.iter().position(|key| key == from) else {
-        return Vec::new();
+/// The rows from `from` to `cursor`, either way, both in (`from` alone without a cursor), by
+/// their places in `order`.
+fn stretch<K: PartialEq>(from: &K, cursor: Option<&K>, order: &[K]) -> Range<usize> {
+    let place = |of: &K| order.iter().position(|key| key == of);
+    let Some(start) = place(from) else {
+        return 0..0;
     };
-    let end =
-        (cursor.and_then(|cursor| order.iter().position(|key| key == cursor))).unwrap_or(start);
-    order[start.min(end)..=start.max(end)].to_vec()
+    let end = cursor.and_then(place).unwrap_or(start);
+    start.min(end)..start.max(end) + 1
 }
 
 /// A count typed on the number row, waiting for the key it's for. Set by `Root::number_row`; the

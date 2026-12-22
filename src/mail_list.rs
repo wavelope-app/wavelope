@@ -479,9 +479,10 @@ impl MailList {
         if self.marks.is_empty() {
             return Vec::new();
         }
-        let threads = self
-            .marks
-            .all(self.cursor_thread().as_ref(), &self.threads());
+        let threads: HashSet<ThreadId> = (self.marks)
+            .all(self.cursor_thread().as_ref(), &self.threads())
+            .into_iter()
+            .collect();
         (self.emails.iter())
             .filter(|email| threads.contains(&email.thread_id))
             .map(|email| email.id)

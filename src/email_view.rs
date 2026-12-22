@@ -1070,6 +1070,14 @@ impl EmailView {
         self.reading = None;
     }
 
+    /// Another page is shown over it: what it was counting down to marking read isn't, till it's
+    /// shown again and its end is (`end_shown`).
+    pub fn pause_reading(&mut self) {
+        if let Some(reading) = &mut self.reading {
+            reading.countdown = None;
+        }
+    }
+
     /// The page went on from it (`leave`): only drawn as it fades out.
     pub fn has_left(&self) -> bool {
         self.left

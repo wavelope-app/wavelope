@@ -26,14 +26,11 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable,
     Global, KeyContext, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
-    Subscription, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px, size,
-    transparent_black,
+    Subscription, WeakEntity, Window, WindowHandle, canvas, deferred, div, point, prelude::*, px,
+    size, transparent_black,
 };
 
 use crate::LogErr;
-use crate::hover_card::HoverCard;
-use crate::wheel::Wheel;
-
 use crate::account::{self, Connecting};
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
 use crate::confirm::{self, About, Asking, Asks, Words};
@@ -45,6 +42,7 @@ use crate::email_view::EmailView;
 use crate::email_window;
 use crate::flight::{self, Arrival, Cargo, Direction, Flight, Landing, Lift};
 use crate::help;
+use crate::hover_card::HoverCard;
 use crate::images::ImageRequest;
 use crate::keys::*;
 use crate::layout;
@@ -61,6 +59,7 @@ use crate::tab_pill::{self, Slide};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, ThemeMode, theme, ui_px};
 use crate::ui::{self, icon};
+use crate::wheel::Wheel;
 
 mod contact_moves;
 mod drawers;
@@ -99,7 +98,11 @@ enum Page {
     /// The Contacts tab's index (`contact_list.rs`).
     Contacts,
     Email(Entity<EmailView>),
-    Settings(Entity<SettingsPage>),
+    /// The settings, and whether they're over Contacts' index: back goes to it, not the list.
+    Settings {
+        view: Entity<SettingsPage>,
+        over_index: bool,
+    },
     /// A contact being edited, or added, and the page to go back to (their page, or the index).
     EditContact {
         view: Entity<ContactEditor>,
@@ -443,15 +446,16 @@ pub struct Root {
     pill_tab: Option<Tab>,
     /// The ⋮ menu has the keyboard while it's open.
     more_menu_focus: FocusHandle,
+    /// What had the keyboard before it, to have it again (`leave_menu`).
+    menu_from: Option<FocusHandle>,
     /// The ⋮ menu's row picked with the keyboard (or under the mouse), by its place in
     /// `MoreItem::all`.
     more_selection: Option<usize>,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
-    /// The compose page's events (`Page::Compose`).
-    _compose_subscription: Option<Subscription>,
-    /// Settings' (`Page::Settings`): connecting an account asks here.
-    _settings_subscription: Option<Subscription>,
+    /// The thread's page shown in the last frame: left for another, it stops counting down to
+    /// marking its message read (`pause_reading`).
+    reading: Option<WeakEntity<EmailView>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -551,10 +555,10 @@ impl Root {
             pill_at: None,
             pill_tab: None,
             more_menu_focus: cx.focus_handle(),
+            menu_from: None,
             more_selection: None,
             asking: None,
-            _compose_subscription: None,
-            _settings_subscription: None,
+            reading: None,
             _subscriptions: subscriptions,
         };
         let landing = this.landing.clone();
@@ -602,12 +606,12 @@ impl Root {
                 self.show_list(window, cx);
             }
         }
+        confirm::mail_changed(self, cx);
     }
 
     /// The counts on the drawers: Sort through and Get back to count all they hold, read or not
     /// (not the archive), and News's latest news and Read later the same; Drafts its drafts, and
-    /// Contacts' each of its groups. `drawer CODE holds
-    /// N`, as one changes.
+    /// Contacts' each of its groups. `drawer CODE holds N`, as one changes.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.global::<Store>();
         let counts: Vec<(Drawer, usize)> = Drawer::all()
@@ -844,7 +848,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Page::EditContact { view, back } = std::mem::replace(&mut self.page, Page::List) else {
+        let Page::EditContact { view, back } = self.page.clone() else {
             return;
         };
         let editing = view.read(cx).id();
@@ -877,7 +881,6 @@ impl Root {
     /// they are now: approved on their page, Approved), the contact selected there.
     fn leave_contact(&mut self, id: ContactId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(back) = self.back.pop() else {
-            self.page = Page::Contacts;
             let group = self.list.read(cx).contact().map(Contact::status);
             self.contacts.update(cx, |contacts, cx| {
                 if let Some(group) = group {
@@ -886,9 +889,7 @@ impl Root {
                 contacts.reload(cx);
                 contacts.select(id, cx);
             });
-            window.focus(&self.contacts.focus_handle(cx), cx);
-            log::debug!("showed contacts");
-            cx.notify();
+            self.show_index(window, cx);
             return;
         };
         self.tab = back.tab;
@@ -900,14 +901,47 @@ impl Root {
                 list.select(selected, cx);
             }
         });
-        self.page = back.page;
-        if let Page::Email(view) = &self.page {
-            view.update(cx, |view, cx| {
-                view.reload(cx);
-            });
+        match back.page {
+            // Blocked or let in on their page, say: the message may be in another thread now, or
+            // gone.
+            Page::Email(view) => {
+                let message = view.read(cx).id();
+                let again =
+                    history::thread_again(&view, cx).or_else(|| EmailView::open(message, cx));
+                match again {
+                    Some(view) => self.show_email_view(view, window, cx),
+                    None => self.show_list(window, cx),
+                }
+            }
+            page => {
+                self.page = page;
+                self.focus_page(window, cx);
+            }
         }
-        self.focus_page(window, cx);
         debug_log(format_args!("went back from contact {id}"));
+        cx.notify();
+    }
+
+    /// Each frame: the thread's page shown in the last one, left for another, is still there to
+    /// go back to (`history.rs`), but nobody's reading it.
+    fn pause_reading(&mut self, cx: &mut Context<Self>) {
+        let reading = match &self.page {
+            Page::Email(view) => Some(view.downgrade()),
+            _ => None,
+        };
+        if self.reading != reading
+            && let Some(left) = std::mem::replace(&mut self.reading, reading)
+        {
+            left.update(cx, |view, _| view.pause_reading()).ok();
+        }
+    }
+
+    /// Contacts' index again, as it was left.
+    fn show_index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::Contacts;
+        self.open_menu = None;
+        window.focus(&self.contacts.focus_handle(cx), cx);
+        log::debug!("showed contacts");
         cx.notify();
     }
 
@@ -928,22 +962,37 @@ impl Root {
     }
 
     fn show_settings(&mut self, _: &ShowSettings, window: &mut Window, cx: &mut Context<Self>) {
+        let over_index = match &self.page {
+            Page::Compose { back, .. } | Page::EditContact { back, .. } => back.as_ref(),
+            page => page,
+        };
+        let over_index = match over_index {
+            Page::Settings { over_index, .. } => *over_index,
+            page => matches!(page, Page::Contacts),
+        };
+        self.open_settings(over_index, window, cx);
+    }
+
+    fn open_settings(&mut self, over_index: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
         self.open_menu = None;
-        let page = cx.new(|cx| SettingsPage::new(window, cx));
-        window.focus(&page.focus_handle(cx), cx);
-        self._settings_subscription = Some(cx.subscribe_in(
-            &page,
+        let view = cx.new(|cx| SettingsPage::new(window, cx));
+        window.focus(&view.focus_handle(cx), cx);
+        cx.subscribe_in(
+            &view,
             window,
-            |this, _, event: &SettingsEvent, window, cx| match event {
+            |this, settings, event: &SettingsEvent, window, cx| match event {
                 SettingsEvent::Replace(connecting) => {
-                    this.ask_replace_mail(connecting.clone(), window, cx)
+                    if matches!(&this.page, Page::Settings { view, .. } if view == settings) {
+                        this.ask_replace_mail(connecting.clone(), window, cx)
+                    }
                 }
             },
-        ));
-        self.page = Page::Settings(page);
+        )
+        .detach();
+        self.page = Page::Settings { view, over_index };
         log::debug!("showed settings");
         cx.notify();
     }
@@ -969,8 +1018,8 @@ impl Root {
             cx.spawn(async move |this, cx| {
                 if let Err(error) = connected.await {
                     this.update(cx, |this, cx| {
-                        if let Page::Settings(page) = &this.page {
-                            page.update(cx, |page, cx| page.failed(&error, cx));
+                        if let Page::Settings { view, .. } = &this.page {
+                            view.update(cx, |page, cx| page.failed(&error, cx));
                         }
                     })
                     .ok();
@@ -985,7 +1034,7 @@ impl Root {
         match &self.page {
             Page::Email(view) => Some(view.read(cx).id()),
             Page::List => self.list.read(cx).selected(),
-            Page::Settings(_)
+            Page::Settings { .. }
             | Page::Compose { .. }
             | Page::Contacts
             | Page::EditContact { .. } => None,
@@ -1178,7 +1227,8 @@ impl Root {
         let id = view.read(cx).id();
         confirm::delete_thread(self, id, window, cx, move |this, window, cx| {
             let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
-            if result.log_err("delete a thread").is_some() {
+            // Nothing deleted (put back from the Trash meanwhile, say): the page stays.
+            if (result.log_err("delete a thread")).is_some_and(|deleted| deleted > 0) {
                 this.list.update(cx, |list, cx| list.reload(cx));
                 this.history.replace_next();
                 this.show_list(window, cx);
@@ -1518,20 +1568,30 @@ impl Root {
         let Some(view) = opened.log_err("start a message") else {
             return;
         };
-        self._compose_subscription = Some(cx.subscribe_in(
+        // As long as it's there: a contact's page opened from it goes back to it, another message
+        // written meanwhile or not.
+        cx.subscribe_in(
             &view,
             window,
-            |this, _, event: &ComposeEvent, window, cx| match event {
-                // Closed, its draft kept (its envelope on its way to the Drafts drawer): the
-                // drafts' list, it selected.
-                ComposeEvent::Closed { kept: Some(id) } => this.show_kept_draft(*id, window, cx),
-                // Sent too (its envelope on its way to the Sent drawer), it's back to where it
-                // was written from.
-                ComposeEvent::Sent { .. }
-                | ComposeEvent::Closed { kept: None }
-                | ComposeEvent::Discarded => this.close_compose_page(window, cx),
+            |this, compose, event: &ComposeEvent, window, cx| {
+                if !matches!(&this.page, Page::Compose { view, .. } if view == compose) {
+                    return;
+                }
+                match event {
+                    // Closed, its draft kept (its envelope on its way to the Drafts drawer): the
+                    // drafts' list, it selected.
+                    ComposeEvent::Closed { kept: Some(id) } => {
+                        this.show_kept_draft(*id, window, cx)
+                    }
+                    // Sent too (its envelope on its way to the Sent drawer), it's back to where
+                    // it was written from.
+                    ComposeEvent::Sent { .. }
+                    | ComposeEvent::Closed { kept: None }
+                    | ComposeEvent::Discarded => this.close_compose_page(window, cx),
+                }
             },
-        ));
+        )
+        .detach();
         let back = match std::mem::replace(&mut self.page, Page::List) {
             Page::Compose { back, .. } => back,
             page => Box::new(page),
@@ -1549,9 +1609,10 @@ impl Root {
 
     /// Sent, closed with nothing kept or discarded: back to the page there was before.
     fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Page::Compose { back, .. } = std::mem::replace(&mut self.page, Page::List) else {
+        let Page::Compose { back, .. } = self.page.clone() else {
             return;
         };
+        self.page = Page::List;
         match *back {
             Page::Email(view) => {
                 // It may have changed meanwhile, or gone.
@@ -1766,7 +1827,10 @@ impl Root {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
-        self.page = Page::List;
+        self.page = match self.in_contacts {
+            true => Page::Contacts,
+            false => Page::List,
+        };
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
             .update(cx, |search, cx| search.clear(window, cx));
@@ -1789,12 +1853,9 @@ impl Root {
             return;
         }
         if self.in_contacts {
-            self.page = Page::Contacts;
             self.contacts
                 .update(cx, |contacts, cx| contacts.end_search(cx));
-            window.focus(&self.contacts.focus_handle(cx), cx);
-            log::debug!("showed contacts");
-            cx.notify();
+            self.show_index(window, cx);
             return;
         }
         let tab = self.tab;
@@ -1882,7 +1943,7 @@ impl Root {
     ) {
         if self.open_menu.take().is_some() {
             debug_log(format_args!("closed the menu"));
-            self.focus_page(window, cx);
+            self.leave_menu(window, cx);
             cx.notify();
         } else if self.finding_view().is_some() {
             self.close_find(window, cx);
@@ -1897,7 +1958,10 @@ impl Root {
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.close(window, cx));
             }
-            Page::Email(_) | Page::Settings(_) => self.show_list(window, cx),
+            Page::Settings {
+                over_index: true, ..
+            } => self.show_index(window, cx),
+            Page::Email(_) | Page::Settings { .. } => self.show_list(window, cx),
             Page::EditContact { .. } => self.leave_editor(None, window, cx),
             Page::List | Page::Contacts if self.searching => {
                 if !self.back_to_result(window, cx) {
@@ -1965,17 +2029,30 @@ impl Root {
     }
 
     /// Opens a toolbar menu, or closes it if it's open. The ⋮ menu takes the keyboard while it's
-    /// open; closed, the page has it again.
+    /// open; closed, what had it before has it again (`leave_menu`).
     fn toggle_menu(&mut self, menu: ToolbarMenu, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = (self.open_menu != Some(menu)).then_some(menu);
         self.more_selection = None;
         if self.open_menu == Some(ToolbarMenu::More) {
             debug_log(format_args!("opened the more menu"));
+            self.menu_from = window.focused(cx);
             window.focus(&self.more_menu_focus, cx);
         } else {
-            self.focus_page(window, cx);
+            self.leave_menu(window, cx);
         }
         cx.notify();
+    }
+
+    /// The ⋮ menu closed: the keyboard back to what had it before (a search's results, say, not
+    /// its field), or the page. Anything else with it keeps it: the shortcuts don't take it.
+    fn leave_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match window.focused(cx) {
+            Some(focused) if focused != self.more_menu_focus => {}
+            _ => match self.menu_from.take() {
+                Some(before) => window.focus(&before, cx),
+                None => self.focus_page(window, cx),
+            },
+        }
     }
 
     /// 0: the ⋮ menu, its first row picked, for the keys to go on from.
@@ -1996,11 +2073,13 @@ impl Root {
     fn close_menu_from_outside(
         &mut self,
         event: &MouseDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(menu) = self.open_menu.take() {
             self.closed_menu = Some((menu, event.position));
+            // What's clicked takes the keyboard after, if it does.
+            self.leave_menu(window, cx);
             cx.notify();
         }
     }
@@ -2052,6 +2131,12 @@ impl Root {
                     .map_or("Contacts".into(), |back| back.label()),
             ),
             (Page::List | Page::Contacts, _) => None,
+            (
+                Page::Settings {
+                    over_index: true, ..
+                },
+                false,
+            ) => Some("Contacts".into()),
             // Back to their page (cancelled), or the index.
             (Page::EditContact { back, .. }, _) => Some(match back.as_ref() {
                 Page::List => self
@@ -2210,7 +2295,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Settings is under no tab: none has the pill.
-        let open = (!matches!(self.page, Page::Settings(_))).then(|| self.open_tab(cx));
+        let open = (!matches!(self.page, Page::Settings { .. })).then(|| self.open_tab(cx));
         let now = crate::now(cx);
         log_open_tab(open);
         if open.is_none() {
@@ -2437,11 +2522,27 @@ impl Asks for Root {
             Page::List => window.focus(&self.list.focus_handle(cx), cx),
             Page::Contacts => window.focus(&self.contacts.focus_handle(cx), cx),
             Page::Email(view) => window.focus(&view.focus_handle(cx), cx),
-            Page::Settings(page) => window.focus(&page.focus_handle(cx), cx),
+            Page::Settings { view, .. } => window.focus(&view.focus_handle(cx), cx),
             Page::EditContact { view, .. } => window.focus(&view.focus_handle(cx), cx),
             Page::Compose { view, .. } => {
                 view.clone().update(cx, |view, cx| view.focus(window, cx))
             }
+        }
+    }
+
+    fn still_shows(&self, about: About, cx: &App) -> bool {
+        let list = self.list.read(cx);
+        match (about, &self.page) {
+            (About::Sender(id), Page::Email(view)) => view.read(cx).shows(id),
+            (About::Row(id), Page::List) => list.row_for(id, cx).is_some(),
+            (About::Marks, Page::List) => list.marks_status().is_some(),
+            (About::Marks, Page::Contacts) => self.contacts.read(cx).marks_status().is_some(),
+            (About::Contact(id), Page::List) => {
+                (list.contact()).is_some_and(|contact| contact.id == id)
+            }
+            (About::Contact(id), Page::Contacts) => self.contacts.read(cx).ids().contains(&id),
+            (About::Button(_), _) => true,
+            _ => false,
         }
     }
 
@@ -2639,13 +2740,14 @@ impl Render for Root {
             Page::List => Shows::List(self.list.read(cx).mode().clone()),
             Page::Contacts => Shows::Contacts,
             Page::Email(view) => Shows::Email(view.read(cx).id()),
-            Page::Settings(view) => Shows::View(view.entity_id()),
+            Page::Settings { view, .. } => Shows::View(view.entity_id()),
             Page::EditContact { view, .. } => Shows::View(view.entity_id()),
             Page::Compose { view, .. } => Shows::View(view.entity_id()),
         };
         self.hover_card
             .update(cx, |card, cx| card.on_page(shows, cx));
         self.note_place(cx);
+        self.pause_reading(cx);
         // A flight on: where the envelope is, and how big the tab swallowing it is, from where
         // the tabs were last drawn. Its drawer not on the page, it comes up for it first.
         self.keep_visit(window, cx);
@@ -2772,14 +2874,17 @@ impl Render for Root {
             Page::List => self.list.clone().into_any_element(),
             Page::Contacts => self.contacts.clone().into_any_element(),
             Page::Email(view) => view.clone().into_any_element(),
-            Page::Settings(page) => page.clone().into_any_element(),
+            Page::Settings { view, .. } => view.clone().into_any_element(),
             Page::EditContact { view, .. } => view.clone().into_any_element(),
             Page::Compose { view, .. } => view.clone().into_any_element(),
         };
         let can_undo = mail::mail(cx).read(cx).can_undo();
         let on_mail = !matches!(
             self.page,
-            Page::Settings(_) | Page::Compose { .. } | Page::Contacts | Page::EditContact { .. }
+            Page::Settings { .. }
+                | Page::Compose { .. }
+                | Page::Contacts
+                | Page::EditContact { .. }
         );
         // ⌘Z on the index too: a contact moved there goes back.
         let undoes = on_mail || matches!(self.page, Page::Contacts);
@@ -2819,7 +2924,8 @@ impl Render for Root {
                 cx.listener(|this, _: &EditContact, window, cx| this.edit_contact(window, cx)),
             )
             .on_action(cx.listener(|this, _: &NewContact, window, cx| {
-                if this.in_contacts && !matches!(this.page, Page::EditContact { .. }) {
+                let over = matches!(this.page, Page::EditContact { .. } | Page::Compose { .. });
+                if this.in_contacts && !over {
                     log::debug!("adding a contact");
                     this.open_editor(None, window, cx);
                 }

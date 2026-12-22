@@ -269,7 +269,7 @@ impl Root {
             Page::Email(_) => self.drawers_over_mail(cx),
             Page::Compose { .. } => None,
             Page::Contacts => Some(Tab::Contacts),
-            Page::Settings(_) | Page::EditContact { .. } => None,
+            Page::Settings { .. } | Page::EditContact { .. } => None,
         }
     }
 
@@ -308,7 +308,7 @@ impl Root {
             Page::Email(view) => (view.read(cx).drawer())
                 .filter(|drawer| drawers.contains(drawer))
                 .or(opened_from),
-            Page::Settings(_)
+            Page::Settings { .. }
             | Page::Compose { .. }
             | Page::Contacts
             | Page::EditContact { .. } => None,

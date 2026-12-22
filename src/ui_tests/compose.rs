@@ -503,5 +503,53 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the sign-off under what's written, a blank line apart, no `-- ` over it",
         body.as_str(),
         "Hi.\n\n—Ja",
-    )
+    )?;
+
+    ui.step(
+        "A contact's page opened from a message being written goes back to it, still live, \
+         another written meanwhile or not",
+    );
+    ui.key_logs("w", "w starts a message", "opened compose (New)")?;
+    ui.wait(ms(500));
+    ui.type_text("jana.novakova@zoznam.sk");
+    ui.key("tab");
+    ui.type_text("Away and back");
+    ui.key("tab");
+    ui.type_text("Hello.");
+    ui.wait(ms(300));
+    let pill = ui.at("picture on pill jana.novakova@zoznam.sk in to");
+    ui.check("Jana's pill has her picture", pill.is_some())?;
+    ui.mouse_to((40, 700));
+    ui.wait(ms(500));
+    ui.mouse_to(pill.unwrap());
+    ui.wait(ms(900));
+    let picture = ui.at("picture on the hover card");
+    ui.check("the mouse resting on it shows her card", picture.is_some())?;
+    ui.mouse_to(picture.unwrap());
+    ui.wait(ms(100));
+    ui.log_mark();
+    ui.click(picture.unwrap());
+    ui.wait(ms(100));
+    let page = ui.log_since("showed contact ");
+    ui.check("a click on its picture: her page", page)?;
+    ui.key_logs("w", "w there: another message", "opened compose (New)")?;
+    ui.wait(ms(300));
+    ui.key_logs("escape", "Escape closes it", "closed compose")?;
+    ui.wait(ms(100));
+    ui.key_logs(
+        "escape",
+        "Escape from her page: the first one again",
+        "went back from contact ",
+    )?;
+    ui.wait(ms(500));
+    ui.shot("back-to-writing");
+    ui.log_mark();
+    ui.key("cmd-enter");
+    ui.wait(ms(500));
+    let sent = ui.sql(&format!(
+        "select count(*) from {MAIL} where subject = 'Away and back' and mailbox = 'sent'"
+    ));
+    ui.equals("⌘Return sends it", sent.as_str(), "1")?;
+    let left = ui.log_since("showed list") || ui.log_since("showed tab");
+    ui.check("and its page closes", left)
 }

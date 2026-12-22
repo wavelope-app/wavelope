@@ -188,5 +188,54 @@ pub fn run(ui: &mut Ui) -> Checked {
     let mailbox = ui.mailbox_of(dinner);
     ui.equals("her dinner back in Sort through", mailbox.as_str(), "inbox")?;
     let flew = ui.log_since(&format!("flew email {row} to archive"));
-    ui.check("the photos fly to the archive's drawer", flew)
+    ui.check("the photos fly to the archive's drawer", flew)?;
+
+    ui.step(
+        "Let in on their page, a message held out of a thread is back in it: back from their page \
+         shows it there",
+    );
+    let stranger = "stranger@example.com";
+    let written = ui.deliver_reply(dinner, stranger, "Re: Večera v sobotu?", "May I come too?");
+    let together = ui.same_thread(written, dinner);
+    ui.check("a stranger writes in Jana's thread", together)?;
+    let blocked = ui.cx.update(|cx| {
+        let store = cx.global::<crate::store::Store>();
+        let id = crate::store::EmailId(written);
+        let done = crate::mail::apply(store, crate::mail::MailAction::Block, id);
+        crate::mail::changed_on_server(cx);
+        done.expect("block them").is_some()
+    });
+    let apart = !ui.same_thread(written, dinner);
+    ui.check("blocked, it's held out of it", blocked && apart)?;
+    ui.key_logs("shift-e", "⇧E shows Blocked", "showed tab blocked")?;
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: theirs, the newest", selected, Some(written))?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {written}"),
+    )?;
+    ui.wait(Duration::from_millis(600));
+    let name = ui.at(&format!("name of email {written}"));
+    ui.check("their name's beside it", name.is_some())?;
+    ui.log_mark();
+    ui.click(name.unwrap());
+    let page = ui.log_since("showed contact ");
+    ui.check("a click on it: their page", page)?;
+    ui.wait(Duration::from_millis(300));
+    ui.key_logs("q", "q lets them in", "to drawer approved")?;
+    let together = ui.same_thread(written, dinner);
+    ui.check("their message back in Jana's thread", together)?;
+    ui.wait(Duration::from_millis(1300));
+    ui.key_logs(
+        "escape",
+        "Escape: back to the message",
+        "went back from contact ",
+    )?;
+    ui.wait(Duration::from_millis(300));
+    let thread = ui.log_since(&format!("showed thread of email {written}"));
+    ui.check("in the thread it's in now", thread)?;
+    ui.shot("back-in-its-thread");
+    ui.key_logs("a", "and the keys act on it", "archived email")
 }

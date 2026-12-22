@@ -1,9 +1,11 @@
 //! A new sender's message: the band over it, its images chips until the sender's approved,
-//! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its date in the margin, a click showing it in full and back; approving the
-//! sender by key and by the band's button, ⌘Z after each; `x` moving it to Spam without asking, the
-//! page going on to the message under it, its sender a spammer; and `q` on the row of a thread
-//! replied to (my reply, once it's read) approving its new sender. Selecting a word with a
-//! double-click (macOS counts the clicks) and copying it to the pasteboard are the VM's.
+//! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its
+//! date in the margin, a click showing it in full and back; approving the sender by key and by the
+//! band's button, ⌘Z after each; `x` moving it to Spam without asking, the page going on to the
+//! message under it, its sender a spammer; `q` on the row of a thread replied to (my reply, once
+//! it's read) approving its new sender; and one left before its 3 seconds are up, still unread.
+//! Selecting a word with a double-click (macOS counts the clicks) and copying it to the pasteboard
+//! are the VM's.
 
 use std::time::Duration;
 
@@ -214,5 +216,31 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌘Z takes that back",
         "undid Approved lukas@bergerconsulting.de",
     )?;
-    ui.equals("a new sender again", ui.sql(lukas).as_str(), "0")
+    ui.equals("a new sender again", ui.sql(lukas).as_str(), "0")?;
+
+    ui.step("Left before its 3 seconds are up, a message isn't marked read; back on it, they start over");
+    let note = ui.deliver("someone@example.com", "Just a note");
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: a message just in", selected, Some(note))?;
+    let marking = format!("marking email {note} as read");
+    ui.key("enter");
+    ui.wait(ms(500));
+    let started = ui.log_since(&marking);
+    ui.check("opened, its 3 seconds start", started)?;
+    ui.key_logs("escape", "Escape: the list", "showed list")?;
+    ui.wait(ms(100));
+    ui.advance(Duration::from_secs(5));
+    ui.wait(ms(100));
+    ui.equals("5 seconds on, unread", ui.seen_of(note).as_str(), "0")?;
+    ui.log_mark();
+    ui.side_button(false);
+    ui.wait(ms(500));
+    let back = ui.log_since(&format!("went back to email {note}"));
+    ui.check("the mouse's back button: its page again", back)?;
+    let started = ui.log_since(&marking);
+    ui.check("its 3 seconds start over", started)?;
+    ui.advance(ms(3000));
+    ui.wait(ms(100));
+    ui.equals("and it's read", ui.seen_of(note).as_str(), "1")
 }

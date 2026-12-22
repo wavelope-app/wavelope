@@ -227,8 +227,16 @@ pub fn bind_keys(cx: &mut App) {
     // binding would put its key in the View menu, which would take `!` from every text field.
     cx.bind_keys([
         // In the Contacts tab: the contact on its page, or the one selected on the index.
-        KeyBinding::new("i", EditContact, Some("Contacts && !TextField && !Modal")),
-        KeyBinding::new("n", NewContact, Some("Contacts && !TextField && !Modal")),
+        KeyBinding::new(
+            "i",
+            EditContact,
+            Some("Contacts && !TextField && !Modal && !Compose"),
+        ),
+        KeyBinding::new(
+            "n",
+            NewContact,
+            Some("Contacts && !TextField && !Modal && !Compose"),
+        ),
     ]);
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.

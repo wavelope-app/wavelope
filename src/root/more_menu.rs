@@ -1,11 +1,10 @@
 //! The ⋮ menu: the appearance, the settings and the shortcuts (every mailbox is a tab or a drawer).
-//! 0 opens it, and while it's open it has the keyboard (the `MoreMenu` context): j and k go from row to
-//! row, g and G to the first and the last, h and l from group to group, Return picks.
+//! 0 opens it, and while it's open it has the keyboard (the `MoreMenu` context): j and k go from
+//! row to row, g and G to the first and the last, h and l from group to group, Return picks.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, Window, div, prelude::*, px};
 
 use super::{Root, ToolbarMenu};
-use crate::confirm::Asks;
 use crate::debug_log;
 use crate::keys::*;
 use crate::theme::{self, Theme, ThemeMode};
@@ -152,12 +151,12 @@ impl Root {
         match item {
             MoreItem::Appearance(mode) => {
                 self.set_theme_mode(mode, window, cx);
-                self.focus_page(window, cx);
+                self.leave_menu(window, cx);
             }
             MoreItem::Settings => self.show_settings(&ShowSettings, window, cx),
             MoreItem::Shortcuts => {
                 self.open_menu = Some(ToolbarMenu::Help);
-                self.focus_page(window, cx);
+                self.leave_menu(window, cx);
                 cx.notify();
             }
         }
