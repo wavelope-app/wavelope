@@ -851,6 +851,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
                                   WHERE t.mailbox = 'trash' AND e.jmap_thread_id IS NOT NULL);
      INSERT INTO settings (key, value) VALUES ('file_spammers', '1')
      ON CONFLICT (key) DO NOTHING;",
+    // 33: Spam deletes for good what came there 30 days ago (`store::TRASH_DAYS`). What's there
+    // since before that was kept (30) has its days from now.
+    "UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE mailbox = 'junk' AND arrived_at IS NULL;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

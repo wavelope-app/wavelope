@@ -201,8 +201,8 @@ struct MailGlobal(Entity<Mail>);
 
 impl Global for MailGlobal {}
 
-/// How often what's been in the Trash its days (`store::TRASH_DAYS`) is deleted for good, after
-/// once as the app starts (`purge_trash_hourly`).
+/// How often what's been in the Trash or Spam its days (`store::TRASH_DAYS`) is deleted for good,
+/// after once as the app starts (`purge_hourly`).
 const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
 
 pub fn init(cx: &mut App) {
@@ -210,13 +210,13 @@ pub fn init(cx: &mut App) {
     cx.set_global(MailGlobal(mail));
 }
 
-/// Deletes for good what's been in the Trash its days, now and every `PURGE_EVERY`: once the
+/// Deletes for good what's been in the Trash or Spam its days, now and every `PURGE_EVERY`: once the
 /// database is the app's (`crate::started`), after a vacuum as it starts.
-pub fn purge_trash_hourly(cx: &mut App) {
+pub fn purge_hourly(cx: &mut App) {
     let mail = mail(cx).downgrade();
     cx.spawn(async move |cx| {
         loop {
-            if mail.update(cx, |mail, cx| mail.purge_trash(cx)).is_err() {
+            if mail.update(cx, |mail, cx| mail.purge(cx)).is_err() {
                 return;
             }
             cx.background_executor().timer(PURGE_EVERY).await;
@@ -529,8 +529,8 @@ impl Mail {
         Ok(destroyed)
     }
 
-    /// Deletes for good what's been in the Trash `TRASH_DAYS` (`store::TRASH_DAYS`).
-    fn purge_trash(&mut self, cx: &mut Context<Self>) {
+    /// Deletes for good what's been in the Trash or Spam `TRASH_DAYS` (`store::TRASH_DAYS`).
+    fn purge(&mut self, cx: &mut Context<Self>) {
         let before = Utc::now() - chrono::Duration::days(TRASH_DAYS);
         match self
             .destroy_trash(Purge::Before(before), cx)
@@ -540,6 +540,11 @@ impl Mail {
             Some(destroyed) => {
                 log::info!("deleted {destroyed} emails after {TRASH_DAYS} days in the trash")
             }
+        }
+        let destroyed = (cx.global::<Store>().destroy_spam(before)).log_err("clear spam");
+        match self.forget(destroyed.unwrap_or_default(), cx) {
+            0 => {}
+            destroyed => log::info!("deleted {destroyed} emails after {TRASH_DAYS} days in spam"),
         }
     }
 

@@ -77,6 +77,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-t", "⇧T shows the Trash", "showed tab trash")?;
     let title = ui.log_has("title trash at ");
     ui.check("its name over it", title)?;
+    let note = ui.log_has("note of trash at ");
+    ui.check("and how long it keeps mail under that", note)?;
     let trashed: usize = ui.sql(&in_trash).parse().unwrap();
     ui.check("with mail in it", trashed > 0)?;
     ui.key("shift-g");

@@ -644,6 +644,13 @@ impl Ui {
         self.settle();
     }
 
+    /// Starts what deletes the Trash's and Spam's old mail for good, as the app does on its own
+    /// database (`crate::started`), which the tests leave out: once now, then every hour.
+    pub fn purge_hourly(&mut self) {
+        self.cx.update(crate::mail::purge_hourly);
+        self.settle();
+    }
+
     /// Whether a menu bar item is enabled, as `menu` asks.
     pub fn enabled(&mut self, action: &dyn Action) -> bool {
         self.cx

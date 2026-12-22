@@ -738,7 +738,7 @@ pub fn started(cx: &mut App) {
     if let Some(path) = cx.global::<Store>().path().map(Path::to_path_buf) {
         sync::start(path, cx);
     }
-    mail::purge_trash_hourly(cx);
+    mail::purge_hourly(cx);
 }
 
 /// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the

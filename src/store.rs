@@ -47,7 +47,9 @@ pub use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
 
-/// How long the Trash keeps a message before it's deleted for good (`Store::destroy_trash`).
+/// How long the Trash and Spam keep a thread before it's deleted for good: from when it went to
+/// the Trash (`Store::destroy_trash`), or last came to Spam or had a message come in there
+/// (`Store::destroy_spam`).
 pub const TRASH_DAYS: i64 = 30;
 
 /// What came into Spam this recently (`threads.arrived_at`) stays as Spam is emptied

@@ -2839,6 +2839,35 @@ fn spam_is_emptied_but_for_what_came_there_in_the_last_seconds_telling_the_serve
 }
 
 #[test]
+fn a_version_32_databases_spam_from_before_its_dates_has_its_days_from_now() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 32;
+             INSERT INTO threads (id, mailbox) VALUES (10, 'junk'), (11, 'junk'), (12, 'inbox');
+             INSERT INTO contacts (id, name, approved) VALUES (10, 'Parcel', 1);
+             INSERT INTO contact_addresses (id, address, contact_id)
+             VALUES (10, 'parcel@example.com', 10);
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (10, 10, 'received', 'Pay', '2026-01-01T09:00:00Z', 10),
+                    (11, 11, 'received', 'Pay', '2026-01-01T09:00:00Z', 10),
+                    (12, 12, 'received', 'Hello', '2026-01-01T09:00:00Z', 10);
+             UPDATE threads SET arrived_at = NULL WHERE id IN (10, 12);
+             UPDATE threads SET arrived_at = '2026-01-01T09:00:00.000Z' WHERE id = 11;",
+            MIGRATIONS[..31].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let at = arrived_at(&store, EmailId(10)).expect("dated as it's updated");
+    let at = DateTime::parse_from_rfc3339(&at).unwrap();
+    assert!((Utc::now() - at.with_timezone(&Utc)).num_seconds().abs() < 60);
+    // What isn't in Spam is left alone, and what was dated goes by its date.
+    assert_eq!(arrived_at(&store, EmailId(12)), None);
+    let cutoff = Utc::now() - chrono::Duration::days(TRASH_DAYS);
+    assert_eq!(store.destroy_spam(cutoff).unwrap(), [EmailId(11)]);
+}
+
+#[test]
 fn emptying_spam_leaves_mine_in_sent_its_thread_in_no_drawer() {
     let store = Store::open_in_memory().unwrap();
     let first = store
@@ -2930,7 +2959,7 @@ fn a_spammer_stays_one_once_their_spam_is_deleted_for_good() {
 }
 
 #[test]
-fn a_version_29_database_has_had_its_threads_where_they_are_long_enough() {
+fn a_version_29_database_dates_its_threads_from_now_on() {
     let connection = Connection::open_in_memory().unwrap();
     connection
         .execute_batch(&format!(
@@ -2943,7 +2972,10 @@ fn a_version_29_database_has_had_its_threads_where_they_are_long_enough() {
         ))
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();
-    assert_eq!(arrived_at(&store, EmailId(1)), None);
+    // Spam from before counts from the update (33); what isn't in Spam has no date yet.
+    assert!(arrived_at(&store, EmailId(1)).is_some());
+    assert_eq!(arrived_at(&store, EmailId(2)), None);
+    arrived(&store, EmailId(1), 60);
     let new = store
         .insert_incoming(&Incoming {
             mailbox: Mailbox::Junk,

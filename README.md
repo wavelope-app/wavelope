@@ -97,7 +97,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 
 ### Trash and emptying Spam
 
-- The Trash keeps a thread 30 days, then deletes it for good, as the app starts and every hour. Undoing a move out of the Trash keeps the original date.
+- The Trash and Spam keep a thread 30 days, then delete it for good, as the app starts and every hour. Each says so under its name. Spam counts from when the thread came there or last had a message come in. Undoing a move out of the Trash keeps the original date.
 - `s` takes a thread out of the Trash, and one of only mine goes back where it was. A reply sent into a thread there brings it back.
 - "Permanently delete all" empties it, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.

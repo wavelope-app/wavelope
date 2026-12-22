@@ -1,24 +1,24 @@
 # Trash and Spam retention: Waterway's and Fastmail's
 
-Findings, 2026-12-22. The operator asked whether Waterway could let Fastmail empty the Trash and Spam instead of doing it itself, since Fastmail's settings say both are emptied after about 31 days. They also asked whether the API says so, so that the app could tell the operator. Nothing is built yet: the operator picks from the [options](#options) below.
+Findings, 2026-12-22. The operator asked whether Waterway could let Fastmail empty the Trash and Spam instead of doing it itself, since Fastmail's settings say both are emptied after about 31 days. They also asked whether the API says so, so that the app could tell the operator. The operator picked [A](#a-keep-waterways-purge-recommended) the same day: Waterway keeps its own purge, and Spam has it too, with the same note.
 
 ## In short
 
 - **Fastmail already empties both, and Waterway already follows it.** A message Fastmail destroys comes back through `Email/changes` and is deleted here too.
 - **Waterway can't read the setting.** Fastmail's own web app sees `autoPurge` and `purgeOlderThanDays` on each mailbox, but an API token can't. A plain `Mailbox/get` leaves them out, naming them fails with `invalidArguments`, and Fastmail refuses the capability that carries them ([checked on the operator's account](#checked-on-fastmail-2026-12-22)).
-- **On Fastmail today, Waterway decides for the Trash and Fastmail for Spam.** Waterway's 30 days run out before Fastmail's 31, so Waterway destroys the Trash's mail on the server first. Waterway doesn't empty Spam on its own, so Fastmail does, and the app never says so.
+- **On Fastmail today, Waterway decides for the Trash and Fastmail for Spam.** Waterway's 30 days run out before Fastmail's 31, so Waterway destroys the Trash's mail on the server first. Waterway doesn't empty Spam on its own, so Fastmail did, and the app never said so. Since the operator's choice, it deletes both after 30 days.
 - **Recommended: keep Waterway's own purge** ([A](#a-keep-waterways-purge-recommended)), the only one whose days the app knows and can state. Give Spam the same rule and the same note under its heading.
 
 ## What Waterway does now
 
-- `Mail::purge_trash` (`src/mail.rs`) runs as the app starts and then every hour (`PURGE_EVERY`). It calls `Store::destroy_trash(Purge::Before(now − TRASH_DAYS))` (`src/store/changes.rs`), and `TRASH_DAYS` is 30 (`src/store.rs`).
+- `Mail::purge` (`src/mail.rs`) runs as the app starts and then every hour (`PURGE_EVERY`). It calls `Store::destroy_trash(Purge::Before(now − TRASH_DAYS))` (`src/store/changes.rs`), and `TRASH_DAYS` is 30 (`src/store.rs`).
 - **It goes by thread.** A thread is deleted when it has been in the Trash 30 days, counting from `threads.trashed_at` (`Store::doomed`, `src/store/changes.rs`). Taken out and put there again, it counts from then.
 - **The date is the same on every Mac.** It travels in the Trash's dates record (`store/records.rs`, [remote-sync.md](remote-sync.md)), so every Mac counts the 30 days from the same day.
 - **Undo keeps the date.** Undoing a move out of the Trash keeps the original `trashed_at`.
 - **The server destroys the mail too.** Each message deleted queues `Change::Destroy`.
 - **It takes mine not yet sent.** Such mail (waiting, or refused) is in the Trash only here and goes with the rest.
 - **The Trash's heading has a fixed note:** "Messages in the Trash are deleted for good after 30 days." (`MailList::render_title`, `src/mail_list.rs`).
-- **Spam is emptied only by hand,** with "Permanently delete all spam" (`Store::destroy_spam`, `src/store/changes.rs`), and its heading has no note.
+- **Spam has the same rule.** Its mail goes 30 days after its thread came there or last had a message come in (`threads.arrived_at`, `Store::destroy_spam`, `src/store/changes.rs`), mine in such a thread staying in Sent. Its heading has the same note. "Permanently delete all spam" empties it by hand.
 - **What the server destroys goes here too.** It arrives as `Email/changes` `destroyed` (`Engine::pull`, `src/sync.rs`) and is deleted by `Store::server_destroyed` (`src/store/sync.rs`), attachments downloaded with it. Fastmail's own purge already reaches Waterway this way, with nothing more to build.
 
 ## What Fastmail does
@@ -47,7 +47,7 @@ A web session's token and cookie could reach it, but [remote-sync.md](remote-syn
 ## How the two meet on Fastmail today
 
 1. **Waterway decides for the Trash.** Its 30 days run out a day before Fastmail's 31, and it destroys the mail on the server. Fastmail's purge only takes what Waterway didn't get to in time. That could be mail trashed on the phone while every Mac was off, which Waterway dates from when it first sees it in the Trash.
-2. **Fastmail decides for Spam,** about 31 days after each message came there. Waterway deletes it here as the server destroys it, and the app never says Spam is emptied.
+2. **Waterway decides for Spam too,** a day before Fastmail. While no Mac runs Waterway, Fastmail's purge does it.
 3. **The operator's Fastmail setting doesn't reach Waterway.** With the Trash set never to be purged, Waterway still destroys its mail at 30 days. Set to 7, Fastmail purges at 7, and the note's 30 is wrong.
 4. **Pinned mail is lost.** A message pinned on the phone and then deleted would be kept by Fastmail, but Waterway destroys it with its thread.
 5. **The clocks differ a little.**
@@ -65,11 +65,7 @@ Waterway stays the one that empties the Trash, and its note stays true because t
 - **Any Mac, and without an account.** It runs on every Mac, with the same dates through the record, and before an account is connected or without one.
 - **Mine not yet sent goes too.** Such mail, which the server never had, is deleted with the rest.
 
-Follow-ups, if wanted:
-- **Spam gets the same rule.** Mail there is deleted for good 30 days after its thread last had a message come in: `threads.arrived_at`, which `destroy_spam` already goes by. Spam's heading gets the Trash's note, "Spam is deleted for good after 30 days."
-  - It's hourly, with `purge_trash`.
-  - The server is told as when Spam is emptied by hand (`Store::destroy_spam`), mine in such a thread staying in Sent.
-  - Its README line and the empty-spam scenario need it too.
+Built: Spam's same rule. The other follow-up, if wanted:
 - **31 days, not 30.** `TRASH_DAYS` could be 31, so that Waterway and Fastmail's settings show the same number. Waterway would then still go first or at the same time, as Fastmail's purge runs at some point in the day.
 
 It doesn't fix pinned mail being lost (4 above). Waterway would have to read `$flagged` and leave such mail alone, and the pin isn't shown anywhere in Waterway.

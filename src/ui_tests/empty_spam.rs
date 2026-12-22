@@ -3,7 +3,7 @@
 //! why, OK alone.
 //! A minute on, a message comes in to Spam as the sync brings one in; the button asks first
 //! (Escape, then Return), and deletes the rest for good, the new one staying, and the thread the
-//! lookalike's invoice was held out of too.
+//! lookalike's invoice was held out of too. That one goes by itself once it's been there 30 days.
 
 use std::time::Duration;
 
@@ -116,5 +116,29 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("the button still under it", still)?;
     ui.wait(ms(800));
     ui.shot("spam-emptied");
+
+    ui.step("Spam keeps mail 30 days, as the Trash does, and says so under its name");
+    let note = ui.log_has("note of junk at ");
+    ui.check("the note under its name", note)?;
+    let days_ago = |ui: &Ui, days: u32| {
+        ui.execute(&format!(
+            "update threads set arrived_at =
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{days} days')
+             where mailbox = 'junk'"
+        ));
+    };
+    days_ago(ui, 29);
+    ui.purge_hourly();
+    let mailbox = ui.mailbox_of(new);
+    ui.equals("there 29 days, it stays", mailbox.as_str(), "junk")?;
+    days_ago(ui, 31);
+    ui.log_mark();
+    ui.advance(Duration::from_secs(60 * 60));
+    let purged = ui.log_since("deleted 1 emails after 30 days in spam");
+    ui.check("31 days, it's deleted for good within the hour", purged)?;
+    let count = ui.sql(in_spam);
+    ui.equals("nothing left in Spam", count.as_str(), "0")?;
+    ui.wait(ms(400));
+    ui.shot("spam-purged");
     Ok(())
 }

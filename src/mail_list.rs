@@ -120,12 +120,12 @@ pub const TITLE_LINE_HEIGHT: f32 = 40. * UI_SCALE;
 pub const TITLE_TOP: f32 = 0.;
 pub const TITLE_BOTTOM: f32 = 26.;
 pub const HEADING_UNDER_TITLE: f32 = 4.;
-/// What the Trash says under its name: a line in small type, closer to the name than the rows
-/// are, and room under it.
-const TRASH_NOTE_SIZE: f32 = 14. * UI_SCALE;
-const TRASH_NOTE_LINE_HEIGHT: f32 = 20. * UI_SCALE;
-const TRASH_NOTE_ABOVE: f32 = 18.;
-const TRASH_NOTE_BOTTOM: f32 = 22.;
+/// What the Trash and Spam say under their name (`days_note`): a line in small type, closer to the
+/// name than the rows are, and room under it.
+const NOTE_SIZE: f32 = 14. * UI_SCALE;
+const NOTE_LINE_HEIGHT: f32 = 20. * UI_SCALE;
+const NOTE_ABOVE: f32 = 18.;
+const NOTE_BOTTOM: f32 = 22.;
 /// The room between the Trash's (or Spam's) last row and its "Permanently delete all"
 /// (`Row::DeleteAll`), more than between rows: it's for all of them.
 const DELETE_ALL_ABOVE: f32 = 28.;
@@ -1257,7 +1257,7 @@ impl MailList {
 
     /// The list's name over it, in the middle of the column, a little gray (as a heading is),
     /// underlined in its color; the line drawn in from the left as the list opens. The Trash's
-    /// says under it how long it keeps mail.
+    /// and Spam's say under it how long they keep mail (`days_note`).
     fn render_title(
         &self,
         mailbox: Mailbox,
@@ -1267,18 +1267,18 @@ impl MailList {
         let drawn = title_drawn(self.title_shown, window, cx);
         let theme = theme(cx);
         let (color, shadow) = (theme.section(mailbox), theme.section_shadow(mailbox));
-        let trash = mailbox == Mailbox::Trash;
-        let note = trash.then(|| {
+        let note = days_note(mailbox).map(|note| {
             div()
-                .pb(px(TRASH_NOTE_BOTTOM))
+                .pb(px(NOTE_BOTTOM))
+                .relative()
                 .flex()
                 .justify_center()
-                .text_size(px(TRASH_NOTE_SIZE))
-                .line_height(px(TRASH_NOTE_LINE_HEIGHT))
+                .text_size(px(NOTE_SIZE))
+                .line_height(px(NOTE_LINE_HEIGHT))
                 .text_color(theme.placeholder)
-                .child(format!(
-                    "Messages in the Trash are deleted for good after {TRASH_DAYS} days."
-                ))
+                .child(note)
+                // For the tests: it's there.
+                .child(layout::logged(format!("note of {}", mailbox.code())))
         });
         let name = title(
             mailbox.drawer_name().into(),
@@ -1287,8 +1287,8 @@ impl MailList {
             drawn,
             theme,
         )
-        .pb(px(if trash {
-            TRASH_NOTE_ABOVE
+        .pb(px(if note.is_some() {
+            NOTE_ABOVE
         } else {
             TITLE_BOTTOM
         }));
@@ -1907,19 +1907,28 @@ pub const EMPTY_DRAWN_HEIGHT: f32 = EMPTY_HEIGHT + empty::HEIGHT + EMPTY_DRAWING
 const EMPTY_DRAWING_GAP: f32 = 14.;
 const MORE_HEIGHT: f32 = 54.;
 
+/// What `mailbox` says under its name of how long it keeps mail: the Trash and Spam delete it for
+/// good after `TRASH_DAYS` (`mail::purge_hourly`).
+fn days_note(mailbox: Mailbox) -> Option<String> {
+    let place = match mailbox {
+        Mailbox::Trash => "the Trash",
+        Mailbox::Junk => "Spam",
+        _ => return None,
+    };
+    Some(format!(
+        "Messages in {place} are deleted for good after {TRASH_DAYS} days."
+    ))
+}
+
 /// How tall row `index` of a list is: a message's sheet and the gap under it; a heading, with
 /// the room above it (`heading_above`) and under it; a list's name, with the room under it for
-/// its line (and the Trash's note).
+/// its line (and the Trash's or Spam's note).
 fn row_height(rows: &[Row], index: usize) -> f32 {
     match &rows[index] {
         Row::Email(_) => SHEET_HEIGHT + SHEET_GAP,
         Row::Heading(_) => heading_above(rows, index) + HEADING_LINE_HEIGHT + HEADING_BOTTOM,
-        Row::Title(Mailbox::Trash) => {
-            TITLE_TOP
-                + TITLE_LINE_HEIGHT
-                + TRASH_NOTE_ABOVE
-                + TRASH_NOTE_LINE_HEIGHT
-                + TRASH_NOTE_BOTTOM
+        Row::Title(mailbox) if days_note(*mailbox).is_some() => {
+            TITLE_TOP + TITLE_LINE_HEIGHT + NOTE_ABOVE + NOTE_LINE_HEIGHT + NOTE_BOTTOM
         }
         Row::Title(_) => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
         Row::Card(height) => *height,
