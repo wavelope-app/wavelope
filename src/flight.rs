@@ -23,7 +23,8 @@
 //! instead (`Cargo::Picture`): their card folds onto it (`card`, `render_fold`), on the index or
 //! their page, and it lifts off as an envelope does. A card leaving the index gives up its room as
 //! a row does; one that stays (their page, a search's results) unfolds again once the picture's
-//! in the drawer. Undo flies the picture back, and the card unfolds out of it.
+//! in the drawer. Undo flies the picture back, and the card unfolds out of it. Several contacts'
+//! pictures gather into the one that flies, and split from it as they come back, as envelopes do.
 //!
 //! All of it runs on one clock (`Flight::started`); `frame`, `room`, `gulp_scale` and the rest say
 //! where things are at a moment, and the main window (and its list) draws that each frame while a
@@ -170,6 +171,15 @@ impl Cargo {
     }
 }
 
+/// What goes with what flies: another row's envelope, or another contact's picture.
+#[derive(Clone, Debug)]
+pub struct Other {
+    /// Where the list draws it.
+    pub lift: Lift,
+    /// Whose picture it is, if it isn't an envelope.
+    pub picture: Option<ContactId>,
+}
+
 pub struct Flight {
     /// Where the message is (or was), in the window: its sheet, or the part of it on the page; a
     /// contact's picture.
@@ -177,9 +187,9 @@ pub struct Flight {
     /// A row in a list (or a contact's card), which draws it shrinking (or growing back) and says
     /// where the envelope (or picture) is; otherwise its paper shrinks on the page, from `from`.
     pub in_list: Option<Lift>,
-    /// Where the envelopes of the other rows going (or coming back) with it are: they gather into
-    /// its envelope as it lifts off, or split from it as it comes back.
-    pub others: Vec<Lift>,
+    /// The envelopes (or pictures) of the other rows going, or coming back, with it: they gather
+    /// into its own as it lifts off, or split from it as it comes back.
+    pub others: Vec<Other>,
     /// The drawer (or its tab) it flies to (or back from).
     pub to: Drawer,
     pub cargo: Cargo,
@@ -303,7 +313,7 @@ impl Flight {
         })
     }
 
-    /// The envelopes of the other rows going with it at `now`, `lead` its own (`frame`): from where
+    /// The envelopes (or pictures) of the other rows going with it at `now`, `lead` its own (`frame`): from where
     /// each is in the list into the lead's as that lifts off (back, out of it and to their
     /// places). None before, while the list draws them, nor once they're one. A row the list
     /// hasn't drawn has none.
@@ -314,14 +324,15 @@ impl Flight {
         let gathered = ease_in_out((t - SHRINK_END) / (GATHER_END - SHRINK_END));
         let to = lead.bounds.center();
         (self.others.iter())
-            .filter_map(|lift| lift.get())
-            .map(|from| {
+            .filter_map(|other| Some((other.lift.get()?, other.picture)))
+            .map(|(from, picture)| {
                 let middle = point(
                     px(lerp(from.x.as_f32(), to.x.as_f32(), gathered)),
                     px(lerp(from.y.as_f32(), to.y.as_f32(), gathered)),
                 );
                 Frame {
                     bounds: Bounds::centered_at(middle, lead.bounds.size),
+                    picture,
                     ..lead
                 }
             })
@@ -780,9 +791,13 @@ mod tests {
     fn rows_going_together_gather_into_one_envelope_and_split_from_it_as_they_come_back() {
         let drawer = point(px(500.), px(900.));
         let lift = |y: f32| Lift::new(Cell::new(Some(point(px(450.), px(y)))));
+        let other = |lift| Other {
+            lift,
+            picture: None,
+        };
         let several = |direction| Flight {
             // The last one's row was never drawn: it has no envelope.
-            others: vec![lift(300.), lift(400.), Lift::default()],
+            others: [lift(300.), lift(400.), Lift::default()].map(other).into(),
             ..flight(bounds(100., 170., 700., 60.), Some(lift(200.)), direction)
         };
         // Where the lead's envelope and the others' are, `ms` in: their middles, down the window.
@@ -834,6 +849,26 @@ mod tests {
             }
         }
         assert_eq!(middles(&back, FLY_END - SHRINK_END + 1.), None);
+
+        // Contacts': each its own picture, as big as the lead's.
+        let (lead, with) = (ContactId(1), ContactId(2));
+        let pictures = Flight {
+            cargo: Cargo::Picture {
+                contact: lead,
+                size: 40.,
+            },
+            others: vec![Other {
+                lift: lift(300.),
+                picture: Some(with),
+            }],
+            ..several(Direction::Away)
+        };
+        let now = at(&pictures, 400.);
+        let first = pictures.frame(drawer, now).unwrap();
+        let others = pictures.gathering(first, now);
+        assert_eq!(first.picture, Some(lead));
+        assert_eq!(others[0].picture, Some(with));
+        assert_eq!(others[0].bounds.size, first.bounds.size);
     }
 
     #[test]

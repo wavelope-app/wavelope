@@ -17,10 +17,12 @@
 //! the selection going as far, as in a mail list (`list_scroll`).
 //!
 //! `q`, `s` and `e` move the contacts marked (or a count's, or the selected one) to Approved, New
-//! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, the selected
-//! one's flying to the drawer (`send_off`, `flight::card`), and leaves the group's index, the
-//! cards under it rising into its room (in a search's results, it stays, and unfolds again).
-//! Undone, the picture flies back and the card unfolds out of it (`land`).
+//! senders or Blocked (`Root::move_contacts`): each card folds onto its picture, these gathering
+//! into the selected one's, which flies to the drawer (`send_off`, `flight::card`), and leaves the
+//! group's index, the cards under it rising into its room (in a search's results, it stays, and
+//! unfolds again).
+//! Undone, the picture flies back, splits into theirs, and each card unfolds out of its own
+//! (`land`).
 
 use std::time::Instant;
 
@@ -96,8 +98,8 @@ struct Moving {
     direction: Direction,
     /// Still listed after it moves (a search's results): it keeps its room.
     stays: bool,
-    /// Where its picture is, for the flight to take it from (the lead's alone).
-    lift: Option<Lift>,
+    /// Where its picture is, for the flight to take it from.
+    lift: Lift,
 }
 
 pub enum ContactListEvent {
@@ -378,28 +380,31 @@ impl ContactList {
     }
 
     /// Contacts `ids` moved to another drawer, their pictures flying from `started`: each card
-    /// listed folds onto its picture, `lead`'s flying off, and leaves the group's index (its room
+    /// listed folds onto its picture, the others gathering into `lead`'s, and leaves the group's index (its room
     /// closing, the selection going on to the card under it), or stays in a search's results.
-    /// Returns where `lead`'s picture is, for its flight; `None` if it isn't listed.
+    /// Returns where each one's picture is, `lead`'s first, for the flight; none if `lead` isn't
+    /// listed.
     pub fn send_off(
         &mut self,
         ids: &[ContactId],
         lead: ContactId,
         started: Instant,
         cx: &mut Context<Self>,
-    ) -> Option<Lift> {
+    ) -> Vec<(ContactId, Lift)> {
         let listed = self.ids();
         let stays = !self.query.trim().is_empty();
-        let lift = Lift::default();
+        let mut lifts = Vec::new();
         for &id in ids.iter().filter(|id| listed.contains(id)) {
+            let lift = Lift::default();
             self.moving.retain(|moving| moving.id != id);
             self.moving.push(Moving {
                 id,
                 started,
                 direction: Direction::Away,
                 stays,
-                lift: (id == lead).then(|| lift.clone()),
+                lift: lift.clone(),
             });
+            lifts.push((id, lift));
         }
         // The selection goes on to the card under it (or the one above), past those leaving.
         if !stays && let Some(index) = self.selected_index() {
@@ -413,35 +418,42 @@ impl ContactList {
             }
         }
         self.reload(cx);
-        listed.contains(&lead).then_some(lift)
+        if !listed.contains(&lead) {
+            return Vec::new();
+        }
+        lifts.sort_by_key(|&(id, _)| id != lead);
+        lifts
     }
 
-    /// Undone, contact `id` moved back from another drawer, their picture flying back from
-    /// `started`: the index read again, their card selected and unfolding out of it as it lands,
-    /// its room opening for it (or, listed still, a search's, fading out first). Returns where
-    /// their picture goes, for its flight; `None` if they aren't listed.
+    /// Undone, contacts `ids` moved back from another drawer, their pictures flying back from
+    /// `started`: the index read again, the first of them selected, and each card unfolding out of
+    /// its picture as it lands, its room opening for it (or, listed still, a search's, fading out
+    /// first). Returns those listed, top down, and where each one's picture goes, for the flight.
     pub fn land(
         &mut self,
-        id: ContactId,
+        ids: &[ContactId],
         started: Instant,
         cx: &mut Context<Self>,
-    ) -> Option<Lift> {
-        self.moving.retain(|moving| moving.id != id);
+    ) -> Vec<(ContactId, Lift)> {
+        self.moving.retain(|moving| !ids.contains(&moving.id));
         let before = self.ids();
         self.reload(cx);
-        if !self.ids().contains(&id) {
-            return None;
+        let mut lifts = Vec::new();
+        for id in self.ids().into_iter().filter(|id| ids.contains(id)) {
+            let lift = Lift::default();
+            self.moving.push(Moving {
+                id,
+                started,
+                direction: Direction::Back,
+                stays: before.contains(&id),
+                lift: lift.clone(),
+            });
+            lifts.push((id, lift));
         }
-        self.select(id, cx);
-        let lift = Lift::default();
-        self.moving.push(Moving {
-            id,
-            started,
-            direction: Direction::Back,
-            stays: before.contains(&id),
-            lift: Some(lift.clone()),
-        });
-        Some(lift)
+        if let Some(&(first, _)) = lifts.first() {
+            self.select(first, cx);
+        }
+        lifts
     }
 
     /// Cards done moving are as they are again; those that left the index are gone from it.
@@ -834,7 +846,7 @@ impl ContactList {
             image.into_any_element(),
             card.folded,
             card.opacity,
-            moving.lift.clone(),
+            Some(moving.lift.clone()),
             theme,
         );
         Some(

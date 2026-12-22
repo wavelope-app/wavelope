@@ -1679,24 +1679,16 @@ impl Render for Root {
         // The paper on the page, as it shrinks into its envelope (or grows back), in the page's
         // coordinates; flying, over everything.
         let page_origin = page_bounds.map_or(point(px(0.), px(0.)), |page| page.origin);
-        // Where a contact's picture flies, for the tests.
-        if let Some(frame) = frame
-            && let Some(id) = frame.picture
-        {
-            let what = format!("picture of contact {id} flying");
-            layout::log_position(what, frame.bounds.center());
-        }
-        // And a message's envelope, with those of the rows going with it.
-        for (index, envelope) in (frame.iter().filter(|frame| frame.picture.is_none()))
-            .chain(&others)
-            .enumerate()
-            .filter(|(_, envelope)| envelope.in_air)
-        {
-            let what = match index {
-                0 => "envelope flying".to_string(),
-                _ => format!("envelope {} flying", index + 1),
+        // Where a contact's picture or a message's envelope flies, then those going with it, for
+        // the tests.
+        for (index, frame) in frame.iter().chain(&others).enumerate() {
+            let what = match frame.picture {
+                Some(id) => format!("picture of contact {id} flying"),
+                None if !frame.in_air => continue,
+                None if index == 0 => "envelope flying".to_string(),
+                None => format!("envelope {} flying", index + 1),
             };
-            layout::log_position(what, envelope.bounds.center());
+            layout::log_position(what, frame.bounds.center());
         }
         // A message's envelope, or a contact's picture.
         let draw = |frame: flight::Frame, origin, cx: &App| match frame.picture {

@@ -259,21 +259,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     let row = |id: i64| format!("email {id} in the list");
     let homes: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
-    // How far envelope `n` was from the one that flies, frame by frame: that one's logged first.
-    let apart = |ui: &Ui, n: usize| -> Vec<i32> {
-        let y_of = |line: &str, what: &str| -> Option<i32> {
-            let (_, y) = line.strip_prefix(what)?.split_once(',')?;
-            y.parse().ok()
-        };
-        let mut lead = None;
-        let mut apart = Vec::new();
-        for line in ui.lines_since() {
-            lead = y_of(&line, "envelope flying at ").or(lead);
-            let other = y_of(&line, &format!("envelope {n} flying at "));
-            apart.extend(lead.zip(other).map(|(lead, other)| (lead - other).abs()));
-        }
-        apart
-    };
+    let apart = |ui: &Ui, n: usize| ui.apart("envelope flying", &format!("envelope {n} flying"));
     ui.key("v j v j j v v");
     ui.key("backspace");
     ui.log_mark();

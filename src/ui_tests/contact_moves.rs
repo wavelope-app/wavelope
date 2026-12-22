@@ -2,7 +2,8 @@
 //! asked: Escape first, then Return), their mail with them; where they are already, nothing. The
 //! card folds onto its picture, which flies to the group's drawer, and the card under it rises
 //! into its room, selected. ⌘Z flies the picture back, the card unfolding out of it. Cards marked
-//! with `v` (or a count's) move together, one picture flying. In a search's results the card stays
+//! with `v` (or a count's) move together, their pictures gathering into the one that flies, and
+//! splitting from it undone. In a search's results the card stays
 //! where it is, and unfolds again (back, it fades out first).
 
 use std::time::Duration;
@@ -189,8 +190,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1300));
 
     ui.step(
-        "Marked with v on Approved, two move together to New senders, one picture flying, the \
-         cursor's; one ⌘Z brings both back",
+        "Marked with v on Approved, two move together to New senders, their pictures gathering \
+         into the cursor's, which flies; one ⌘Z brings it back, split into both",
     );
     ui.key_logs("shift-a", "⇧A: Approved", "showed drawer approved")?;
     // Past me, the first.
@@ -217,7 +218,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("none marked after", unmarked)?;
     ui.wait(ms(150));
     ui.shot("two-folding");
-    ui.wait(ms(1200));
+    ui.wait(ms(200));
+    ui.shot("two-gathering");
+    ui.wait(ms(1000));
+    let flying = |id: &str| format!("picture of contact {id} flying");
+    let gathered = ui.apart(&flying(second), &flying(first));
+    let closer = gathered.first() > gathered.last() && gathered.len() >= 4;
+    ui.check(
+        &format!("the other's gathers into it: {gathered:?} apart"),
+        closer,
+    )?;
     let fewer = count(ui, "approved").parse::<i32>().unwrap();
     ui.equals(
         "two fewer approved",
@@ -234,7 +244,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("one picture flies back", back)?;
     let now = count(ui, "approved");
     ui.equals("both approved again", now, approved)?;
-    ui.wait(ms(1300));
+    for shot in ["one", "splitting", "unfolding"] {
+        ui.wait(ms(200));
+        ui.shot(&format!("two-back-{shot}"));
+    }
+    ui.wait(ms(700));
+    let split = ui.apart(&flying(first), &flying(second));
+    let farther = split.first() < split.last() && split.len() >= 4;
+    ui.check(
+        &format!("the other's splits from it: {split:?} apart"),
+        farther,
+    )?;
+    ui.shot("two-back");
 
     ui.step("A count moves as many from the selected one down: 2s");
     ui.key("g j");

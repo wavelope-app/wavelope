@@ -13,7 +13,7 @@ use crate::confirm::{self, About, Words};
 use crate::contact_card;
 use crate::contact_list;
 use crate::debug_log;
-use crate::flight::{Cargo, Direction, Flight, Lift};
+use crate::flight::{Cargo, Direction, Flight, Lift, Other};
 use crate::mail::{self, ContactMove, MailAction};
 use crate::navigation::Drawer;
 use crate::store::{ContactId, ContactStatus, StoreContext as _};
@@ -103,7 +103,7 @@ impl Root {
     }
 
     /// Moves them, and the selected one's picture (or the first's) flies from their card to the
-    /// drawer: `flew contact N to CODE`. Those refused (there already) stay marked.
+    /// drawer, the others' gathering into it: `flew contact N to CODE`. Those refused (there already) stay marked.
     fn moving_contacts(
         &mut self,
         ids: &[ContactId],
@@ -133,29 +133,28 @@ impl Root {
         }
         let lead = selected.filter(|id| moved.contains(id)).unwrap_or(first);
         let started = crate::now(cx);
-        let lift = if on_index {
+        let lifts = if on_index {
             self.contacts.update(cx, |contacts, cx| {
                 contacts.send_off(&moved, lead, started, cx)
             })
         } else {
-            self.list
-                .update(cx, |list, cx| list.fold_card(Direction::Away, started, cx))
+            let lift =
+                (self.list).update(cx, |list, cx| list.fold_card(Direction::Away, started, cx));
+            lift.map(|lift| (lead, lift)).into_iter().collect()
         };
         let size = if on_index {
             contact_list::PICTURE
         } else {
             contact_card::PICTURE
         };
-        let Some(lift) = lift else {
-            return;
-        };
-        self.fly_picture(lead, to, lift, size, Direction::Away, window, cx);
-        debug_log(format_args!("flew contact {lead} to {}", to.code()));
+        if self.fly_pictures(lifts, to, size, Direction::Away, window, cx) {
+            debug_log(format_args!("flew contact {lead} to {}", to.code()));
+        }
     }
 
     /// ⌘Z undid moving contacts `moves`: the first one's picture flies back out of the drawer to
-    /// their card, if it shows (on the index, or their page), which unfolds out of it: `flew
-    /// contact N back from CODE`.
+    /// their card, if it shows (on the index, or their page), which unfolds out of it, the others'
+    /// splitting from it to theirs: `flew contact N back from CODE`.
     pub(super) fn undid_contact_moves(
         &mut self,
         moves: &[ContactMove],
@@ -179,39 +178,50 @@ impl Root {
             return;
         }
         let started = crate::now(cx);
-        let landing = match &self.page {
+        let (lifts, size) = match &self.page {
             Page::Contacts => {
-                let lift =
-                    (self.contacts).update(cx, |contacts, cx| contacts.land(id, started, cx));
-                lift.map(|lift| (lift, contact_list::PICTURE))
+                let ids: Vec<ContactId> = moves.iter().map(|moved| moved.contact).collect();
+                let lifts =
+                    (self.contacts).update(cx, |contacts, cx| contacts.land(&ids, started, cx));
+                (lifts, contact_list::PICTURE)
             }
             Page::List if self.list.read(cx).contact().is_some_and(|c| c.id == id) => {
                 let lift =
                     (self.list).update(cx, |list, cx| list.fold_card(Direction::Back, started, cx));
-                lift.map(|lift| (lift, contact_card::PICTURE))
+                let lifts = lift.map(|lift| (id, lift)).into_iter().collect();
+                (lifts, contact_card::PICTURE)
             }
-            _ => None,
+            _ => return,
         };
-        let Some((lift, size)) = landing else {
-            return;
-        };
-        self.fly_picture(id, from, lift, size, Direction::Back, window, cx);
-        debug_log(format_args!("flew contact {id} back from {}", from.code()));
+        let first = lifts.first().map_or(id, |&(first, _)| first);
+        if self.fly_pictures(lifts, from, size, Direction::Back, window, cx) {
+            debug_log(format_args!(
+                "flew contact {first} back from {}",
+                from.code()
+            ));
+        }
     }
 
-    /// Contact `id`'s picture, `size` across, flies between their card (where `lift` says) and
-    /// `group`'s drawer.
-    #[allow(clippy::too_many_arguments)]
-    fn fly_picture(
+    /// The first contact's picture, `size` across, flies between their card and `group`'s drawer,
+    /// the others' with it (`lifts`: whose each is, and where their card draws it). Whether it did:
+    /// not with none.
+    fn fly_pictures(
         &mut self,
-        id: ContactId,
+        lifts: Vec<(ContactId, Lift)>,
         group: ContactStatus,
-        lift: Lift,
         size: f32,
         direction: Direction,
         window: &Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        let mut lifts = lifts.into_iter();
+        let Some((id, lift)) = lifts.next() else {
+            return false;
+        };
+        let others = lifts.map(|(id, lift)| Other {
+            lift,
+            picture: Some(id),
+        });
         // A message's flight back still on lands at once.
         self.returning = None;
         self.landing.set(None);
@@ -219,7 +229,7 @@ impl Root {
             Flight {
                 from: page_middle(window),
                 in_list: Some(lift),
-                others: Vec::new(),
+                others: others.collect(),
                 to: Drawer::Contacts(group),
                 cargo: Cargo::Picture { contact: id, size },
                 started: crate::now(cx),
@@ -228,5 +238,6 @@ impl Root {
             },
             cx,
         );
+        true
     }
 }

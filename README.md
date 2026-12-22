@@ -79,7 +79,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
-- `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together: their envelopes gather into one that flies to the drawer, and undone it comes back out, splits, and each row unfolds in its place.
+- `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together: their envelopes (contacts' pictures) gather into one that flies to the drawer, and undone it comes back out, splits, and each row unfolds in its place.
 - **What asks first:** moving an approved sender's mail to Spam, blocking an approved sender, moving a sender into or out of the news, moving anything to the Trash, deleting for good, blocking or merging contacts, and replacing the mail with another account's. Return answers yes, Escape or a click elsewhere no. The answer is red when something is lost.
 
 ### Senders

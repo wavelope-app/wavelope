@@ -916,6 +916,26 @@ impl Ui {
         self.positions_since(what).last().copied()
     }
 
+    /// How far apart, up or down, `other` was from `lead` since `log_mark`, frame by frame, `lead`
+    /// drawn first in each: what gathers into what's flying, or splits from it.
+    pub fn apart(&self, lead: &str, other: &str) -> Vec<i32> {
+        let y_of = |line: &str, what: &str| -> Option<i32> {
+            let at = line.strip_prefix(what)?.strip_prefix(" at ")?;
+            at.split_once(',')?.1.parse().ok()
+        };
+        let mut leads = None;
+        let mut apart = Vec::new();
+        for line in self.lines_since() {
+            leads = y_of(&line, lead).or(leads);
+            apart.extend(
+                leads
+                    .zip(y_of(&line, other))
+                    .map(|(a, b): (i32, i32)| (a - b).abs()),
+            );
+        }
+        apart
+    }
+
     /// Whether, since `log_mark`, `what` was drawn in two frames or more well away (40 points)
     /// from where it ended up, up or down: on its way there, not there at once (as the VM's
     /// `moved_smoothly`).

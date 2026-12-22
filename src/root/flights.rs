@@ -9,7 +9,7 @@ use gpui::{App, Bounds, Context, Entity, Pixels, Window, point, px, size};
 use super::{Anchor, Page, Returning, Root};
 use crate::debug_log;
 use crate::email_view::EmailView;
-use crate::flight::{self, Arrival, Cargo, Direction, Flight, Lift};
+use crate::flight::{self, Arrival, Cargo, Direction, Flight, Lift, Other};
 use crate::navigation::Drawer;
 use crate::store::{EmailId, Mailbox};
 use crate::ui;
@@ -26,6 +26,14 @@ pub(super) fn page_middle(window: &Window) -> Bounds<Pixels> {
     )
 }
 
+/// The envelope of another row going with the one that flies, where the list draws it.
+fn envelope(lift: Lift) -> Other {
+    Other {
+        lift,
+        picture: None,
+    }
+}
+
 /// The anchor swallowing a flight, how big it's drawn, and where it was drawn last.
 pub(super) type Gulp = (Anchor, f32, Bounds<Pixels>);
 
@@ -34,7 +42,8 @@ pub(super) type Gulp = (Anchor, f32, Bounds<Pixels>);
 pub(super) struct InFlight {
     /// The envelope, or the picture; none yet, back out of a drawer coming up for it.
     pub frame: Option<flight::Frame>,
-    /// The envelopes of the rows going (or coming back) with it, while they're apart from it.
+    /// The envelopes (or pictures) of the rows going, or coming back, with it, while they're apart
+    /// from it.
     pub others: Vec<flight::Frame>,
     /// It's drawn under what the page shows: back to a message whose sheet is hidden till it
     /// lands, its paper grows under it.
@@ -94,7 +103,7 @@ impl Root {
         if let Some(flight) = &mut self.flight {
             let mut lifts = lifts.into_iter();
             flight.in_list = lifts.next();
-            flight.others = lifts.collect();
+            flight.others = lifts.map(envelope).collect();
         }
     }
 
@@ -179,7 +188,10 @@ impl Root {
                     }));
                 }
                 let others = match in_list {
-                    Some(_) => self.list.read(cx).landing_lifts(),
+                    Some(_) => {
+                        let lifts = self.list.read(cx).landing_lifts();
+                        lifts.into_iter().map(envelope).collect()
+                    }
                     None => Vec::new(),
                 };
                 self.returning = None;

@@ -77,13 +77,17 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-22 — Contacts undone together come back as they went
+
+- [x] **Contacts moved together** (marked, or a count's) gather their pictures into the one that flies to the drawer, and `⌘Z` has it come back out, split into theirs, and each card unfold out of its own. The same moves as mail's rows (`flight::Other`), on the index and in a search's results.
+- [x] Checks: 620 Rust tests; 2,403 off screen (`contact-moves`); VM core 243, 0 failed (`target/e2e-vm/20261222-203815/`). No VM scenario moves several contacts.
+
 ### 2026-12-22 — Several rows undone together come back as they went
 
 - [x] **`⌘Z` after several rows went together** (deleted, archived, any drawer): one envelope comes out of the drawer, splits into one for each row on its way, and each unfolds in its place as the rooms open. Before, only the first row came back so and the others were just there.
 - [x] **Going, they gather.** Each row's envelope moves into the one that flies as it lifts off (`Flight::gathering`). Before, the others vanished where they had folded. Both ways are the same moves, so undo is the reverse.
 - [x] Undone while still folding, a row no longer counts as leaving, so it can't show twice.
 - Decision: going, the envelope flies from the cursor's row; back, it comes to the first row, which is the one selected.
-- Decision: contacts moved together still fly one picture, as before.
 - [x] Checks: 620 Rust tests; 2,401 off screen (`marks`); VM core 243, 0 failed (`target/e2e-vm/20261222-203145/`). No VM scenario deletes several rows.
 
 ### 2026-12-22 — Marking with the mouse (`phase-8.1`, merged)
