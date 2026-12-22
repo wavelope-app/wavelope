@@ -402,6 +402,10 @@ Redesign the "Marking as read" count down. It should not make the email paper ha
 
 Merging contacts should give the user a choice what name and picture to use, if merged contacts have different ones and any other conflicting fields.
 
+## Phase 8.2
+
+Sticky thread title/subject. As content is scrolled past it, it decreases in font size and sticks to the top. When confirmation dialogs, like "delete this thread?" are open, they point to the thread subject.
+
 ## Misc ideas
 
 ### Attachment security
