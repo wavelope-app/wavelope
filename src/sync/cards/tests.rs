@@ -73,6 +73,18 @@ fn a_card_made_elsewhere_is_written_around_whats_on_it() {
     after["media"] = patch["media"].clone();
     assert!(in_step(&write(janas(), Some(janas())), &after, Some("blob-1")).is_empty());
 
+    // What's no address isn't read, and stays as it was when the others are written.
+    let mut with_bad = after.clone();
+    with_bad["emails"]["x"] = json!({"address": "jana@"});
+    assert!(in_step(&write(janas(), Some(janas())), &with_bad, Some("blob-1")).is_empty());
+    let moved = CardFields {
+        emails: vec!["jana@work.sk".into()],
+        ..janas()
+    };
+    let patch = in_step(&write(moved, Some(janas())), &with_bad, Some("blob-1"));
+    assert_eq!(patch["emails"]["x"], json!({"address": "jana@"}));
+    assert_eq!(patch["emails"].as_object().unwrap().len(), 2);
+
     // Renamed here: the name whole. A company cleared here and the picture taken off: only
     // what Waterway had there goes, the card's other media stay.
     after["organizations"] = json!({"o1": {"name": "Acme"}});

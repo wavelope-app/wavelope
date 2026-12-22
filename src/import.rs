@@ -134,10 +134,10 @@ fn separators(bytes: &[u8]) -> Vec<usize> {
 impl Message {
     fn read(bytes: &[u8], range: Range<usize>, separator: &str) -> Self {
         let text = &bytes[range.clone()];
-        let end = find(text, b"\r\n\r\n")
-            .map(|at| at + 2)
-            .or_else(|| find(text, b"\n\n").map(|at| at + 1))
-            .unwrap_or(text.len());
+        // The first empty line, however the lines end: a text in LF may quote one in CRLF.
+        let crlf = find(text, b"\r\n\r\n").map(|at| at + 2);
+        let lf = find(text, b"\n\n").map(|at| at + 1);
+        let end = crlf.into_iter().chain(lf).min().unwrap_or(text.len());
         let section = String::from_utf8_lossy(&text[..end]);
         let fields: Vec<(&str, String)> = headers::fields(&section)
             .map(|(name, value)| (name.trim(), unfold(value)))
@@ -155,6 +155,15 @@ impl Message {
                 .filter(|email| address::is_valid(email))
                 .collect()
         };
+        // The topmost of each: my server's own, the last to add one. One below came with the
+        // message, from the servers before it or from whoever sent it, and isn't mine.
+        let delivered_to = ["Delivered-To", "X-Original-To"]
+            .into_iter()
+            .filter_map(first)
+            .flat_map(address::parse_list)
+            .map(|address| address.email.trim().to_lowercase())
+            .filter(|email| address::is_valid(email))
+            .collect();
         let from = first("From")
             .and_then(|from| address::parse_list(from).into_iter().next())
             .map(|from| Address::new(decode_words(&from.name), from.email.trim().to_lowercase()))
@@ -168,7 +177,7 @@ impl Message {
                 .filter(|id| !id.is_empty()),
             from,
             recipients: all(&["To", "Cc", "Bcc"]),
-            delivered_to: all(&["Delivered-To", "X-Original-To"]),
+            delivered_to,
             bulk: first("List-Unsubscribe").is_some(),
             subject: decode_words(first("Subject").unwrap_or_default()),
         }
@@ -233,7 +242,10 @@ pub fn decode_words(text: &str) -> String {
             }
         }
     };
-    while let Some(at) = rest.find("=?") {
+    // Past the last `?=`, no word ends: nothing there is one.
+    let last = text.rfind("?=").unwrap_or(0);
+    let ends = |rest: &str, at: usize| text.len() - rest.len() + at < last;
+    while let Some(at) = rest.find("=?").filter(|&at| ends(rest, at)) {
         let Some((charset, encoding, payload, length)) = encoded_word(&rest[at..]) else {
             flush(&mut run, &mut out);
             out.push_str(&rest[..at + 2]);
@@ -271,14 +283,16 @@ fn encoded_word(text: &str) -> Option<(String, char, &str, usize)> {
     let inner = text.strip_prefix("=?")?;
     let (charset, inner) = inner.split_once('?')?;
     let (encoding, inner) = inner.split_once('?')?;
-    let end = inner.find("?=")?;
-    let payload = &inner[..end];
     let encoding = match encoding {
         "b" | "B" => 'b',
         "q" | "Q" => 'q',
         _ => return None,
     };
-    if charset.is_empty() || payload.contains(char::is_whitespace) {
+    // Without white space in it: it's looked for no further than that.
+    let word = inner.split(char::is_whitespace).next()?;
+    let end = word.find("?=")?;
+    let payload = &word[..end];
+    if charset.is_empty() {
         return None;
     }
     let length = text.len() - inner.len() + end + 2;

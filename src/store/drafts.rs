@@ -369,8 +369,6 @@ impl Store {
     }
 }
 
-/// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
-/// here and a random number, at the sender's domain.
 /// `rich` without the inline images (`cid:`) none of `attachments` is: a forward's whose file
 /// was taken off it. Their parts aren't sent, so neither are they.
 pub(super) fn attached_only(rich: &Rich, attachments: &[super::Attachment]) -> Rich {
@@ -381,6 +379,8 @@ pub(super) fn attached_only(rich: &Rich, attachments: &[super::Attachment]) -> R
     })
 }
 
+/// A Message-ID for a message sent from `from`, unique without asking anyone: when, its id
+/// here and a random number, at the sender's domain.
 pub(super) fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> String {
     use std::hash::{BuildHasher, RandomState};
     let random = RandomState::new().hash_one((id, at));

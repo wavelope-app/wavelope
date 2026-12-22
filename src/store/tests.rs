@@ -2226,6 +2226,23 @@ fn i_am_never_blocked_moved_out_of_approved_or_put_in_the_news_and_merging_makes
     assert_eq!(me.first_address(), "robo@example.sk");
     assert!(!me.addresses.contains(&"me@example.com".to_string()));
     assert!(store.contact_of("me@example.com").unwrap().is_none());
+    // One of mine already comes first, and the rest stay.
+    let mine = ["work@example.sk", "robo@example.sk", "me@example.com"];
+    store
+        .save_contact(&ContactEdit {
+            id: Some(me.id),
+            name: "Robo".into(),
+            addresses: mine.iter().map(ToString::to_string).collect(),
+            ..ContactEdit::default()
+        })
+        .unwrap();
+    store
+        .set_identity(&Address::new("Me", "me@example.com"))
+        .unwrap();
+    assert_eq!(
+        store.my_addresses().unwrap(),
+        ["me@example.com", "work@example.sk", "robo@example.sk"]
+    );
 }
 
 #[test]

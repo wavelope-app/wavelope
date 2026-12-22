@@ -10,7 +10,8 @@
 //! later without holding up the rest. A second thread listens to the server's push stream
 //! (EventSource) and wakes it; the app wakes it after anything it does (`poke`); without either,
 //! it looks every few minutes. The mail itself, all the server has, comes in between cycles, a
-//! batch at a time, newest first (`backfill.rs`), until it's all here.
+//! batch at a time, newest first (`backfill.rs`), until it's all here. What's sent is in
+//! `outgoing.rs`, the push stream in `push.rs`.
 //!
 //! The app hears of it through a channel drained on the main thread (`start`): one
 //! `MailEvent::Changed` for each batch, and the sync's status for Settings. The account is the
@@ -20,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -29,7 +30,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
 use gpui::{App, AppContext as _, Global, Subscription, Task};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::LogErr as _;
 use crate::address::{self, Address};
@@ -39,24 +40,16 @@ use crate::headers;
 use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
-    Change, EmailId, Imported, JmapEmailId, Mailbox, Origin, Outgoing, Pending, Role,
-    ServerAttachment, ServerEmail, Store, SyncAccount,
+    EmailId, Imported, JmapEmailId, Mailbox, Role, ServerAttachment, ServerEmail, Store,
+    SyncAccount,
 };
-use crate::uploads;
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
 const BATCH: usize = 50;
 /// How many changes `Email/changes` gives at once.
 const CHANGES: usize = 256;
-/// How long it waits for a wake before looking anyway: with the push stream, and without.
-const POLL_WITH_PUSH: Duration = Duration::from_secs(5 * 60);
-const POLL: Duration = Duration::from_secs(30);
-/// The push stream's ping, in seconds; a stream silent for three of them is taken for dead.
-const PING: u32 = 30;
-/// How long, in seconds, a change sent from here waits for the push stream to tell of it, as a
-/// stream tells of every change, before the stream is taken for deaf: one that only pings, as
-/// Fastmail's did for half an hour (2026-12-21), is started again.
-const ECHO: i64 = 60;
+/// How many times a list that changes as it's gone through is begun again (`list_all`).
+const LISTING_TRIES: usize = 5;
 /// How long it waits after failing to reach the server: doubling from the first to the last.
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(5 * 60));
 
@@ -117,6 +110,8 @@ impl Status {
 enum Event {
     /// Messages changed: the lists read the database again.
     Changed,
+    /// A contact's picture or face changed: those drawn are read again.
+    Pictures,
     Status(Status),
 }
 
@@ -205,6 +200,7 @@ pub fn start(path: PathBuf, cx: &mut App) {
         while let Ok(event) = heard.recv().await {
             cx.update(|cx| match event {
                 Event::Changed => crate::mail::changed_on_server(cx),
+                Event::Pictures => crate::avatars::forget_all(cx),
                 Event::Status(status) => set_status(status, cx),
             });
         }
@@ -278,19 +274,6 @@ pub fn client(cx: &App) -> Option<Arc<Client>> {
     sync.client.lock().ok()?.clone()
 }
 
-/// The push stream's thread, as the sync sees it.
-struct Push {
-    /// It's still reading the stream.
-    running: Arc<AtomicBool>,
-    /// When it last heard from the server (a ping or a change), in seconds since the epoch.
-    heard: Arc<AtomicI64>,
-    /// When it last told of a change (when it started, before it has), in seconds since the
-    /// epoch.
-    changed: Arc<AtomicI64>,
-    /// Set when another stream takes its place: its thread lets it go at its next event.
-    retired: Arc<AtomicBool>,
-}
-
 struct Engine {
     /// Opened on the sync's thread.
     store: Option<Store>,
@@ -308,6 +291,8 @@ struct Engine {
     /// When a change was sent from here that the push stream hasn't told of yet (the first of
     /// them), in seconds since the epoch: a stream that doesn't within `ECHO` is deaf.
     echo: Option<i64>,
+    /// The server took a change in the pass of `send_changes` under way: the stream is to tell.
+    accepted: bool,
     /// The server's mailboxes that are ours, by their ids there, and ours by theirs.
     map: HashMap<String, Mailbox>,
     ours: HashMap<Mailbox, String>,
@@ -351,9 +336,11 @@ fn map_mailboxes(mailboxes: &[jmap::Mailbox]) -> HashMap<Mailbox, String> {
             ours.insert(role, mailbox.id.clone());
         }
     }
+    // One with a role of ours is that, whatever it's called.
+    let by_role: HashSet<String> = ours.values().cloned().collect();
     for mailbox in mailboxes
         .iter()
-        .filter(|mailbox| mailbox.parent_id.is_none())
+        .filter(|mailbox| mailbox.parent_id.is_none() && !by_role.contains(&mailbox.id))
     {
         for ours_by_name in [
             Mailbox::Later,
@@ -374,17 +361,6 @@ fn map_mailboxes(mailboxes: &[jmap::Mailbox]) -> HashMap<Mailbox, String> {
         }
     }
     ours
-}
-
-/// A list of addresses as JMAP has them.
-fn addresses(list: &str) -> Value {
-    Value::Array(
-        address::parse_list(list)
-            .into_iter()
-            .filter(|address| address::is_valid(address.email.trim()))
-            .map(|address| json!({"name": address.name.trim(), "email": address.email.trim()}))
-            .collect(),
-    )
 }
 
 /// A list of addresses as JMAP has them, written as a header is.
@@ -538,18 +514,23 @@ fn log_dmarc(id: EmailId, dmarc: &Dmarc) {
     }
 }
 
-/// Why messages written here aren't sent with a read-only token (`Store::hold_sends`).
-const READ_ONLY: &str = "the token is read-only";
+/// Whether `error` ends the pass it came in: the sync is to stop, or it's the connection's
+/// (`jmap::unreachable`). Any other is of one change, record or card, and mustn't hold up the
+/// rest of the mail.
+fn ends_the_pass(error: &anyhow::Error) -> bool {
+    error.is::<Stopped>() || jmap::unreachable(error)
+}
 
-/// A method's answer, or, if the server refused the method (`MethodError`), why, to say of what
-/// it was for (a message not sent); any other failure stays one (the request's, the answer's).
-fn refusal<T>(answer: Result<T>) -> Result<std::result::Result<T, String>> {
-    match answer {
-        Ok(answer) => Ok(Ok(answer)),
-        Err(error) => match error.downcast_ref::<jmap::MethodError>() {
-            Some(refused) => Ok(Err(refused.to_string())),
-            None => Err(error),
-        },
+/// What came of `result`, or none if it failed by itself: said in the log, as `what`, and passed
+/// over. Only what ends the pass (`ends_the_pass`) is an error.
+fn or_passed_over<T>(result: Result<T>, what: std::fmt::Arguments) -> Result<Option<T>> {
+    match result {
+        Ok(done) => Ok(Some(done)),
+        Err(error) if ends_the_pass(&error) => Err(error),
+        Err(error) => {
+            log::error!("sync: {what}: {error:#}");
+            Ok(None)
+        }
     }
 }
 
@@ -574,33 +555,6 @@ fn idle_wait(
         .max(Duration::from_secs(1))
 }
 
-/// How long a change that failed `attempts` times waits before it's tried again.
-fn retry_after(attempts: u32) -> chrono::Duration {
-    let seconds = 30i64.saturating_mul(1 << attempts.min(7));
-    chrono::Duration::seconds(seconds.min(60 * 60))
-}
-
-impl Push {
-    /// Whether it's deaf to a change sent from here at `sent`: it hasn't told of one since,
-    /// `ECHO` seconds on, though it's running.
-    fn deaf(&self, sent: Option<i64>, now: i64) -> bool {
-        self.running.load(Ordering::Relaxed)
-            && sent.is_some_and(|sent| {
-                self.changed.load(Ordering::Relaxed) < sent && now - sent >= ECHO
-            })
-    }
-
-    fn should_wait(&self, now: i64) -> bool {
-        // A failed stream wakes the sync. Let polling take over before reconnecting.
-        let quiet = now - self.heard.load(Ordering::Relaxed);
-        if self.running.load(Ordering::Relaxed) {
-            quiet < 3 * i64::from(PING)
-        } else {
-            quiet < POLL.as_secs() as i64
-        }
-    }
-}
-
 impl Engine {
     /// A sync of the database at `path` with `account`, and what it tells the app.
     fn new(
@@ -623,6 +577,7 @@ impl Engine {
             stop: Arc::new(AtomicBool::new(false)),
             push: None,
             echo: None,
+            accepted: false,
             map: HashMap::new(),
             ours: HashMap::new(),
             mailboxes: Vec::new(),
@@ -755,38 +710,6 @@ impl Engine {
         }
     }
 
-    /// How long it waits for a wake before looking anyway: longer while the push stream is
-    /// heard from.
-    fn poll(&self) -> Duration {
-        let pushing = !self.deaf()
-            && self.push.as_ref().is_some_and(|push| {
-                push.running.load(Ordering::Relaxed)
-                    && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed)
-                        < 3 * i64::from(PING)
-            });
-        if pushing { POLL_WITH_PUSH } else { POLL }
-    }
-
-    /// Lets go of the change sent from here (`echo`) once the push stream has told of a change
-    /// since, or when there's no stream to tell of it.
-    fn heard_echo(&mut self) {
-        let told = match &self.push {
-            Some(push) if push.running.load(Ordering::Relaxed) => {
-                (self.echo).is_some_and(|sent| push.changed.load(Ordering::Relaxed) >= sent)
-            }
-            _ => true,
-        };
-        if told {
-            self.echo = None;
-        }
-    }
-
-    /// Whether the push stream is deaf to what was sent from here (`Push::deaf`).
-    fn deaf(&self) -> bool {
-        let now = Utc::now().timestamp();
-        (self.push.as_ref()).is_some_and(|push| push.deaf(self.echo, now))
-    }
-
     /// When the first of the changes waiting to be tried again is due (none for a read-only
     /// account, which tries none).
     fn next_retry(&self) -> Option<DateTime<Utc>> {
@@ -812,11 +735,12 @@ impl Engine {
         }
         // The account's records, all of them, before any mail (`records.rs`): once, then as
         // they change.
-        if self.store().sync_value(RECORDS_READ)?.is_none() {
+        if self.records_to_read()? {
             self.read_records(&client)?;
         }
-        // The address book (`cards.rs`), after the records it's written from.
-        self.read_cards(&client)?;
+        // The address book (`cards.rs`), after the records it's written from. Without it, the
+        // mail comes in all the same.
+        or_passed_over(self.read_cards(&client), format_args!("cards not read"))?;
         // Before the server's changes, so a reply comes in to the thread of what it answers.
         self.fetch_threads(&client)?;
         self.pull(&client)?;
@@ -914,22 +838,59 @@ impl Engine {
             Mailbox::Drafts => json!("drafts"),
             _ => Value::Null,
         };
-        let responses = client.request(vec![call(
-            "Mailbox/set",
-            json!({"accountId": client.account, "create": {"m": {
-                "name": mailbox.name(), "parentId": null, "role": role}}}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        if let Some(error) = set.not_created.get("m") {
-            bail!("couldn't make the mailbox {}: {error}", mailbox.name());
-        }
-        log::info!("sync: made mailbox {} on the server", mailbox.name());
-        self.refresh_mailboxes(client)?;
+        let made = json!({"name": mailbox.name(), "parentId": null, "role": role});
+        self.make_mailbox(client, made)?;
         self.ours
             .get(&mailbox)
             .cloned()
             .with_context(|| format!("the server has no {} after making it", mailbox.name()))
+    }
+
+    /// Makes `mailbox` on the server, as `Mailbox/set` takes it, and reads them all again.
+    fn make_mailbox(&mut self, client: &Client, mailbox: Value) -> Result<()> {
+        let name = mailbox["name"].as_str().unwrap_or_default().to_string();
+        let responses = client.request(vec![call(
+            "Mailbox/set",
+            json!({"accountId": client.account, "create": {"m": mailbox}}),
+            "0",
+        )])?;
+        let set: jmap::Set = responses.get("0")?;
+        if let Some(error) = set.not_created.get("m") {
+            bail!("couldn't make the mailbox {name}: {error}");
+        }
+        log::info!("sync: made mailbox {name} on the server");
+        self.refresh_mailboxes(client)
+    }
+
+    /// Every id `method` (a `Foo/query`) finds with `arguments`, a page at a time till one with
+    /// nothing new: a server may give fewer than it's asked for before the last. Should what it
+    /// finds change between two pages, it's gone through again.
+    fn list_all(&self, client: &Client, method: &str, arguments: &Value) -> Result<Vec<String>> {
+        'again: for _ in 0..LISTING_TRIES {
+            let mut ids: Vec<String> = Vec::new();
+            let mut listed: HashSet<String> = HashSet::new();
+            let mut position = 0;
+            let mut state = None;
+            loop {
+                self.go_on()?;
+                let mut arguments = arguments.clone();
+                arguments["position"] = json!(position);
+                arguments["limit"] = json!(self.listing);
+                let responses = client.request(vec![call(method, arguments, "q")])?;
+                let queried: jmap::Queried = responses.get("q")?;
+                position += queried.ids.len();
+                if *state.get_or_insert_with(|| queried.query_state.clone()) != queried.query_state
+                {
+                    continue 'again;
+                }
+                let before = ids.len();
+                ids.extend((queried.ids.into_iter()).filter(|id| listed.insert(id.clone())));
+                if ids.len() == before {
+                    return Ok(ids);
+                }
+            }
+        }
+        bail!("{method} found something else each time it was gone through")
     }
 
     /// The first sync: who I am there, the state the server's mail is in and how much of it
@@ -981,23 +942,30 @@ impl Engine {
         self.page = None;
         self.store().in_transaction(|store| {
             backfill::Backfill::start(total).save(store)?;
+            // What changed of the records before this state isn't told again either.
+            store.delete_sync_value(RECORDS_READ)?;
             store.set_sync_value("email_state", &state.state)
         })
     }
 
     /// Who I am there, from the first sync's answers: the identity mail is sent as (its name and
     /// address mine, here), or, with none to read (a token that can't send, or a failed
-    /// `Identity/get`), the session's username, if it's an address, so my own mail is mine.
+    /// `Identity/get`), the session's username, if it's an address, so my own mail is mine. One
+    /// of my addresses already changes nothing: which is first, and mail sent from, is my choice.
     fn who_i_am(&self, client: &Client, responses: &jmap::Responses) -> Result<()> {
         let identities = responses.get::<jmap::Got<jmap::Identity>>("i").ok();
         let username = client.session.username.trim();
-        let identity = (identities.iter().flat_map(|got| &got.list))
+        // One for a whole domain (`*@example.com`) isn't an address.
+        let mut addressed = (identities.iter().flat_map(|got| &got.list))
+            .filter(|identity| !identity.email.trim().starts_with('*'));
+        let identity = (addressed.clone())
             .find(|identity| identity.email.eq_ignore_ascii_case(username))
-            .or(identities.iter().flat_map(|got| &got.list).next());
+            .or_else(|| addressed.next());
         let store = self.store();
         let mine = match identity {
             Some(identity) => {
-                store.set_sync_value("identity", &identity.id)?;
+                store.set_sync_value(IDENTITY, &identity.id)?;
+                store.set_sync_value(IDENTITY_FROM, identity.email.trim())?;
                 Address::new(identity.name.clone(), identity.email.clone())
             }
             None if address::is_valid(username) => {
@@ -1010,13 +978,16 @@ impl Engine {
             }
         };
         let me = store.identity()?;
-        if !me.email.eq_ignore_ascii_case(&mine.email) || me.name.is_empty() {
+        let known = (store.my_addresses()?.iter())
+            .any(|address| address.eq_ignore_ascii_case(mine.email.trim()));
+        if !known || me.name.is_empty() {
             let name = if mine.name.trim().is_empty() {
                 me.name.clone()
             } else {
                 mine.name.clone()
             };
-            let set = store.set_identity(&Address::new(name, mine.email.clone()));
+            let email = if known { &me.email } else { &mine.email };
+            let set = store.set_identity(&Address::new(name, email.clone()));
             if identity.is_some() {
                 set?;
             } else {
@@ -1029,8 +1000,29 @@ impl Engine {
 
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
     /// and keywords). Missing copies are removed before the batch is applied. Returns how many
-    /// were new here.
+    /// were new here. Too much for one answer (`jmap::TooLarge`), they come in by halves; a
+    /// message too large by itself is left out, and said, for the rest to come in.
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
+        match self.bring_in_at_once(client, ids, updated) {
+            Err(error) if error.is::<jmap::TooLarge>() && !ids.is_empty() => {
+                if let [id] = ids {
+                    log::error!("sync: left out {id}, too large to bring in: {error:#}");
+                    return self.bring_in(client, &[], updated);
+                }
+                log::warn!("sync: {} messages by halves: {error:#}", ids.len());
+                let (first, second) = ids.split_at(ids.len() / 2);
+                Ok(self.bring_in(client, first, updated)? + self.bring_in(client, second, &[])?)
+            }
+            brought => brought,
+        }
+    }
+
+    fn bring_in_at_once(
+        &mut self,
+        client: &Client,
+        ids: &[String],
+        updated: &[String],
+    ) -> Result<usize> {
         self.go_on()?;
         let mut calls = Vec::new();
         if !ids.is_empty() {
@@ -1091,14 +1083,15 @@ impl Engine {
         // A record another app moved: back where it was.
         for state in &states {
             if let Some(uid) = self.store().record_by_jmap_id(&state.id)? {
-                self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid)?;
+                let kept = self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid);
+                or_passed_over(kept, format_args!("record {uid} left where it is"))?;
             }
         }
-        // Waterway's records, by their header wherever they are, are never mail.
+        // Waterway's records are never mail, nor is mail with their header a record.
         let mut mail = Vec::new();
         let mut records = Vec::new();
         for email in whole {
-            match records::header_of(&email) {
+            match self.record_of(&email)? {
                 Some(header) => records.push((email, header)),
                 None => mail.push(email),
             }
@@ -1107,7 +1100,7 @@ impl Engine {
         records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
         let mut records_changed = false;
         for (email, header) in &records {
-            records_changed |= self.take_record(client, email, header)?;
+            records_changed |= self.take_or_leave_record(client, email, header)?;
         }
         if records_changed {
             self.tell(Event::Changed);
@@ -1320,13 +1313,10 @@ impl Engine {
             }
             let changes: jmap::Changes = match responses.get("e") {
                 Ok(changes) => changes,
-                Err(error)
-                    if error
-                        .downcast_ref::<jmap::MethodError>()
-                        .is_some_and(|error| error.kind == "cannotCalculateChanges") =>
-                {
+                Err(error) if jmap::is_method_error(&error, "cannotCalculateChanges") => {
                     log::warn!("sync: the server can't say what changed: again");
-                    return self.initial(client);
+                    self.initial(client)?;
+                    return self.read_records(client);
                 }
                 Err(error) => return Err(error),
             };
@@ -1370,8 +1360,8 @@ impl Engine {
                 if store.email_by_jmap_id(&jmap_id)?.is_some() {
                     known.push(id.clone());
                 } else {
-                    // Updated and not here: it's out of what the first sync brought in (older),
-                    // or was left out. Brought in now, it's where it is now.
+                    // Updated and not here: it hasn't come in yet (`backfill.rs`), or was left
+                    // out. Brought in now, it's where it is now.
                     new.push(id.clone());
                 }
             }
@@ -1389,893 +1379,16 @@ impl Engine {
             }
         }
     }
-
-    /// The push stream, listened to on a thread of its own, started again if it ended or went
-    /// quiet.
-    fn listen(&mut self, client: &Arc<Client>) {
-        let now = Utc::now().timestamp();
-        if client.session.event_source_url.is_empty() {
-            return;
-        }
-        if let Some(push) = &self.push {
-            if push.deaf(self.echo, now) {
-                log::warn!(
-                    "sync: the push stream told of no change in {ECHO} s, only pinged: \
-                     starting it again"
-                );
-                push.retired.store(true, Ordering::Relaxed);
-            } else if push.should_wait(now) {
-                return;
-            }
-        }
-        // What was sent before a new stream is no stream's to tell of: the pass that starts it
-        // has asked the server.
-        self.echo = None;
-        let running = Arc::new(AtomicBool::new(true));
-        let heard = Arc::new(AtomicI64::new(now));
-        let changed = Arc::new(AtomicI64::new(now));
-        let retired = Arc::new(AtomicBool::new(false));
-        let wake = self.wake.clone();
-        let stop = self.stop.clone();
-        let client = client.clone();
-        let (thread_running, thread_heard) = (running.clone(), heard.clone());
-        let (thread_changed, thread_retired) = (changed.clone(), retired.clone());
-        let started = std::thread::Builder::new()
-            .name("sync push".into())
-            .spawn(move || {
-                let result = (|| -> Result<()> {
-                    let types = match client.session.contacts_account() {
-                        Some(_) => "Email,Mailbox,ContactCard",
-                        None => "Email,Mailbox",
-                    };
-                    let Some(mut events) = client.events(types, PING)? else {
-                        return Ok(());
-                    };
-                    log::info!("sync: listening for the server's changes");
-                    while let Some(event) = events.next()? {
-                        // Stopped, or another stream took its place: this one goes (within a
-                        // ping).
-                        if stop.load(Ordering::Relaxed) || thread_retired.load(Ordering::Relaxed) {
-                            return Ok(());
-                        }
-                        let now = Utc::now().timestamp();
-                        thread_heard.store(now, Ordering::Relaxed);
-                        if let Some(change) = event
-                            && change.changed.values().any(|types| {
-                                types.contains_key("Email")
-                                    || types.contains_key("Mailbox")
-                                    || types.contains_key("ContactCard")
-                            })
-                        {
-                            thread_changed.store(now, Ordering::Relaxed);
-                            if wake.send(Wake::Server).is_err() {
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Ok(())
-                })();
-                if let Err(error) = result {
-                    log::warn!("sync: the push stream ended: {error:#}");
-                }
-                thread_running.store(false, Ordering::Relaxed);
-                // Tell the sync, so it starts it again (or looks without it), unless another
-                // took its place.
-                if !thread_retired.load(Ordering::Relaxed) {
-                    wake.send(Wake::Server).ok();
-                }
-            });
-        if started.is_ok() {
-            self.push = Some(Push {
-                running,
-                heard,
-                changed,
-                retired,
-            });
-        }
-    }
-
-    // MARK: Changes for the server
-
-    /// Sends the changes made here, oldest first, those due: moves and read state together in
-    /// one `Email/set`, a deletion for good there too, each draft and send on its own. Each is
-    /// acknowledged once the server has it; one it refuses is tried again later, its error kept.
-    fn send_changes(&mut self) -> Result<()> {
-        let client = self.connect()?;
-        // When they went, for the push stream to tell of them after (`echo`).
-        let started = Utc::now().timestamp();
-        // A read-only account takes none of them: they wait here, untried, for another token,
-        // and the messages among them say they aren't sent, and why.
-        if client.read_only() {
-            let held = self.store().hold_sends(READ_ONLY)?;
-            if held > 0 {
-                log::warn!("sync: didn't send {held} messages: {READ_ONLY}");
-                self.tell(Event::Changed);
-            }
-            return Ok(());
-        }
-        let mut sent_any = false;
-        let sent = self.send_due(&client, &mut sent_any);
-        // What was sent, refused or put off before anything failed is shown as it is now.
-        if sent_any {
-            self.tell(Event::Changed);
-            let pushing =
-                (self.push.as_ref()).is_some_and(|push| push.running.load(Ordering::Relaxed));
-            if pushing && self.echo.is_none() {
-                self.echo = Some(started);
-            }
-        }
-        sent?;
-        self.write_records(&client)?;
-        self.write_cards(&client)
-    }
-
-    /// The changes due, in batches, till none is left: `sent_any` once a batch is done.
-    fn send_due(&mut self, client: &Client, sent_any: &mut bool) -> Result<()> {
-        let mut tried: HashSet<i64> = HashSet::new();
-        loop {
-            self.go_on()?;
-            let due: Vec<Pending> = self
-                .store()
-                .due_changes(Utc::now(), client.max_set().min(BATCH))?
-                .into_iter()
-                .filter(|pending| !tried.contains(&pending.id))
-                .collect();
-            if due.is_empty() {
-                return Ok(());
-            }
-            tried.extend(due.iter().map(|pending| pending.id));
-            let mut updates: Vec<&Pending> = Vec::new();
-            let mut destroys: Vec<&Pending> = Vec::new();
-            for pending in &due {
-                match &pending.change {
-                    Change::Seen(_) | Change::Mailbox(_) => updates.push(pending),
-                    Change::Destroy(_) => destroys.push(pending),
-                    Change::Draft => self.send_draft(client, pending)?,
-                    Change::Send => {
-                        self.send_mail(client, pending)?;
-                        *sent_any = true;
-                    }
-                }
-            }
-            self.send_updates(client, &updates, &destroys)?;
-            *sent_any = true;
-        }
-    }
-
-    /// Moves, read state and deletions for good, in one `Email/set`: a message's changes patched
-    /// together, its mailboxes of ours it's leaving taken off (its others kept), `$junk` and
-    /// `$notjunk` as it goes into or out of Spam.
-    fn send_updates(
-        &mut self,
-        client: &Client,
-        updates: &[&Pending],
-        destroys: &[&Pending],
-    ) -> Result<()> {
-        // What each message on the server is patched with, and becomes.
-        struct Patch<'a> {
-            email: EmailId,
-            pending: Vec<&'a Pending>,
-            patch: Map<String, Value>,
-            mailboxes: Vec<String>,
-            keywords: Vec<String>,
-        }
-        let mut patches: HashMap<String, Patch<'_>> = HashMap::new();
-        for pending in updates {
-            let copy = self.store().server_copy(pending.email)?;
-            let Some((copy, jmap_id)) = copy.and_then(|copy| {
-                let id = copy.jmap_id.clone()?;
-                Some((copy, id))
-            }) else {
-                // Not on the server (gone, or written here and not sent yet, which goes as it is
-                // then): nothing to tell it.
-                self.store().acknowledge(pending.id)?;
-                continue;
-            };
-            let entry = patches.entry(jmap_id.to_string()).or_insert_with(|| Patch {
-                email: pending.email,
-                pending: Vec::new(),
-                patch: Map::new(),
-                mailboxes: copy.mailboxes,
-                keywords: copy.keywords,
-            });
-            entry.pending.push(pending);
-            let keyword = |entry: &mut Patch<'_>, name: &str, on: bool| {
-                entry.patch.insert(
-                    format!("keywords/{name}"),
-                    if on { json!(true) } else { Value::Null },
-                );
-                entry.keywords.retain(|keyword| keyword != name);
-                if on {
-                    entry.keywords.push(name.to_string());
-                }
-            };
-            match &pending.change {
-                Change::Seen(seen) => keyword(entry, "$seen", *seen),
-                Change::Mailbox(mailbox) => {
-                    let target = self.mailbox_id(client, *mailbox)?;
-                    let map = &self.map;
-                    let junk = self.ours.get(&Mailbox::Junk);
-                    let was_junk = junk.is_some_and(|junk| entry.mailboxes.contains(junk));
-                    if entry.mailboxes.is_empty() {
-                        entry
-                            .patch
-                            .insert("mailboxIds".into(), json!({ &target: true }));
-                    } else {
-                        for id in &entry.mailboxes {
-                            if map.contains_key(id) && *id != target {
-                                entry.patch.insert(format!("mailboxIds/{id}"), Value::Null);
-                            }
-                        }
-                        entry
-                            .patch
-                            .insert(format!("mailboxIds/{target}"), json!(true));
-                    }
-                    entry.mailboxes.retain(|id| !map.contains_key(id));
-                    entry.mailboxes.push(target);
-                    if *mailbox == Mailbox::Junk {
-                        keyword(entry, "$junk", true);
-                        keyword(entry, "$notjunk", false);
-                    } else if was_junk {
-                        keyword(entry, "$junk", false);
-                        keyword(entry, "$notjunk", true);
-                    }
-                    // Where its thread was, for a database new to it (`Origin`).
-                    let state = match self.store().thread_of(pending.email)? {
-                        Some(thread) => self.store().thread_state(thread)?,
-                        None => None,
-                    };
-                    let wanted = state
-                        .filter(|state| state.mailbox == Some(*mailbox))
-                        .map(|state| Origin::keywords(&state))
-                        .unwrap_or_default();
-                    let had: Vec<String> = (entry.keywords.iter())
-                        .filter(|keyword| Origin::is_one(keyword))
-                        .cloned()
-                        .collect();
-                    for old in had.iter().filter(|old| !wanted.contains(old)) {
-                        keyword(entry, old, false);
-                    }
-                    for new in wanted.iter().filter(|new| !had.contains(new)) {
-                        keyword(entry, new, true);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let mut destroy_pending: HashMap<String, Vec<&Pending>> = HashMap::new();
-        for pending in destroys {
-            if let Change::Destroy(jmap_id) = &pending.change {
-                destroy_pending
-                    .entry(jmap_id.to_string())
-                    .or_default()
-                    .push(pending);
-            }
-        }
-        let destroy_ids: Vec<_> = destroy_pending.keys().collect();
-        if patches.is_empty() && destroy_ids.is_empty() {
-            return Ok(());
-        }
-        let update: Map<String, Value> = (patches.iter())
-            .map(|(id, patch)| (id.clone(), Value::Object(patch.patch.clone())))
-            .collect();
-        let responses = client.request(vec![call(
-            "Email/set",
-            json!({"accountId": client.account, "update": update, "destroy": destroy_ids}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        let store = self.store.as_ref().expect("opened");
-        let now = Utc::now();
-        store.in_transaction(|store| {
-            for (jmap_id, patch) in &patches {
-                match set.not_updated.get(jmap_id) {
-                    None if set.updated.contains_key(jmap_id) => {
-                        let parsed: JmapEmailId = jmap_id.parse()?;
-                        let mut keywords = patch.keywords.clone();
-                        keywords.sort();
-                        keywords.dedup();
-                        store.set_server_copy(patch.email, &parsed, &patch.mailboxes, &keywords)?;
-                        for pending in &patch.pending {
-                            let id = pending.id;
-                            store.acknowledge(id)?;
-                            log::info!("sync: sent change {id} for email {}", patch.email);
-                        }
-                    }
-                    // Gone from the server: its deletion comes with the next changes.
-                    Some(error) if error.kind == "notFound" => {
-                        for pending in &patch.pending {
-                            let id = pending.id;
-                            store.acknowledge(id)?;
-                        }
-                    }
-                    error => {
-                        let error = error
-                            .map_or_else(|| "missing update result".into(), ToString::to_string);
-                        for pending in &patch.pending {
-                            let id = pending.id;
-                            store.postpone(pending, &error, now + retry_after(pending.attempts))?;
-                            log::warn!(
-                                "sync: the server refused change {id} for email {}: {error}",
-                                patch.email
-                            );
-                        }
-                    }
-                }
-            }
-            for (jmap_id, pending) in &destroy_pending {
-                let done = set.destroyed.contains(jmap_id)
-                    || set
-                        .not_destroyed
-                        .get(jmap_id)
-                        .is_some_and(|error| error.kind == "notFound");
-                for change in pending {
-                    if done {
-                        store.destroyed_on_server(change.id, &jmap_id.parse()?)?;
-                        log::debug!("sync: destroyed {jmap_id} on the server");
-                    } else {
-                        let error = (set.not_destroyed.get(jmap_id))
-                            .map_or("not destroyed".to_string(), ToString::to_string);
-                        store.postpone(change, &error, now + retry_after(change.attempts))?;
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
-
-    /// Uploads `outgoing`'s files that aren't on the server yet (attached here: a `path`, no
-    /// `blob_id`), each as it is, keeping its blob on its row: never again, however many
-    /// revisions refer to it. Returns why any it has couldn't go (missing here, too large for
-    /// the server); a failure to reach it is an `Err`, tried again later.
-    fn upload_attachments(&self, client: &Client, outgoing: &mut Outgoing) -> Result<Vec<String>> {
-        let mut problems = Vec::new();
-        let largest = client.session.max_size_upload();
-        for attachment in &mut outgoing.attachments {
-            if attachment.blob_id.is_some() {
-                continue;
-            }
-            let Some(path) = attachment.path.clone() else {
-                problems.push(format!("{} isn't on the server, nor here", attachment.name));
-                continue;
-            };
-            self.go_on()?;
-            let data = match std::fs::read(&path) {
-                Ok(data) => data,
-                Err(error) => {
-                    log::warn!("sync: attachment {} is missing: {error}", attachment.id);
-                    let missing = format!("{} is missing: attach it again", attachment.name);
-                    uploads::finish(attachment.id, Some(missing.clone()));
-                    problems.push(missing);
-                    continue;
-                }
-            };
-            if largest.is_some_and(|largest| data.len() as u64 > largest) {
-                problems.push(format!("{} is too large for your server", attachment.name));
-                continue;
-            }
-            let sent = uploads::start(attachment.id, data.len() as u64);
-            let uploaded = client.upload_counting(&data, &attachment.mime_type, &sent);
-            uploads::finish(
-                attachment.id,
-                uploaded.as_ref().err().map(|error| format!("{error:#}")),
-            );
-            let blob_id = uploaded.with_context(|| format!("uploading {}", attachment.name))?;
-            self.store().set_uploaded(attachment.id, &path, &blob_id)?;
-            log::info!(
-                "sync: uploaded attachment {} of email {} ({} bytes)",
-                attachment.id,
-                attachment.email_id,
-                data.len()
-            );
-            attachment.blob_id = Some(blob_id);
-        }
-        Ok(problems)
-    }
-
-    /// What became of `outgoing`'s blobs the server says it doesn't have (`blobNotFound` in
-    /// `refused`, its `notFound`): a file that's here (attached, or a forward's downloaded) is
-    /// uploaded on the next try; one that isn't can't go. Returns why, for those.
-    fn lost_blobs(&self, outgoing: &Outgoing, refused: &jmap::SetError) -> Result<Vec<String>> {
-        let mut gone = Vec::new();
-        if refused.kind != "blobNotFound" {
-            return Ok(gone);
-        }
-        let not_found: HashSet<&str> = refused.not_found.iter().map(String::as_str).collect();
-        for attachment in &outgoing.attachments {
-            let lost = (attachment.blob_id.as_deref()).is_some_and(|blob| not_found.contains(blob));
-            if !lost {
-                continue;
-            }
-            match self.store().downloaded(attachment) {
-                Some(_) => self.store().forget_blob(attachment.id)?,
-                None => gone.push(format!(
-                    "{} is gone from the server, and isn't here: take it off",
-                    attachment.name
-                )),
-            }
-        }
-        Ok(gone)
-    }
-
-    /// A message to create on the server, as JMAP's `Email/set` takes one.
-    fn email_object(&self, outgoing: &Outgoing, mailbox: &str, keywords: &[&str]) -> Value {
-        let mut body_values = Map::new();
-        body_values.insert("t".into(), json!({"value": outgoing.body}));
-        let mut email = json!({
-            "mailboxIds": { mailbox: true },
-            "keywords": keywords.iter().map(|keyword| (keyword.to_string(), json!(true)))
-                .collect::<Map<String, Value>>(),
-            "from": [{"name": outgoing.from.name.trim(), "email": outgoing.from.email.trim()}],
-            "to": addresses(&outgoing.to),
-            "cc": addresses(&outgoing.cc),
-            "bcc": addresses(&outgoing.bcc),
-            "subject": outgoing.subject,
-            "messageId": [unbracketed(&outgoing.message_id)],
-            "sentAt": outgoing.at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            "textBody": [{"partId": "t", "type": "text/plain"}],
-        });
-        if let Some(html) = &outgoing.html {
-            body_values.insert("h".into(), json!({"value": html}));
-            email["htmlBody"] = json!([{"partId": "h", "type": "text/html"}]);
-        }
-        // With files, the whole tree: never with textBody and htmlBody (RFC 8621 §4.6).
-        let html = outgoing.html.is_some();
-        if let Some(structure) = body_structure(html, &outgoing.attachments, &outgoing.inline) {
-            let email = email.as_object_mut().expect("an object");
-            email.remove("textBody");
-            email.remove("htmlBody");
-            email.insert("bodyStructure".into(), structure);
-        }
-        email["bodyValues"] = Value::Object(body_values);
-        if let Some(original) = &outgoing.in_reply_to {
-            email["inReplyTo"] = json!([unbracketed(original)]);
-        }
-        let references: Vec<String> = (outgoing.references.split_whitespace())
-            .map(unbracketed)
-            .filter(|id| !id.is_empty())
-            .collect();
-        if !references.is_empty() {
-            email["references"] = json!(references);
-        }
-        email
-    }
-
-    /// The server's messages with this Message-ID, among the newest in `mailboxes` (where a
-    /// draft or a message sent from here is): their ids and whether they're drafts. Not by a
-    /// search, which a server may answer from an index that's behind.
-    fn find_by_message_id(
-        &self,
-        client: &Client,
-        message_id: &str,
-        mailboxes: &[&String],
-    ) -> Result<Vec<(String, bool)>> {
-        let conditions: Vec<Value> = (mailboxes.iter())
-            .map(|mailbox| json!({"inMailbox": mailbox}))
-            .collect();
-        let responses = client.request(vec![call(
-            "Email/query",
-            json!({"accountId": client.account,
-                   "filter": {"operator": "OR", "conditions": conditions},
-                   "sort": [{"property": "receivedAt", "isAscending": false}],
-                   "limit": 200}),
-            "q",
-        )])?;
-        let queried: jmap::Queried = responses.get("q")?;
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Found {
-            id: String,
-            #[serde(default)]
-            keywords: HashMap<String, bool>,
-            message_id: Option<Vec<String>>,
-        }
-        let wanted = unbracketed(message_id);
-        let mut matches = Vec::new();
-        for ids in queried.ids.chunks(client.max_get()) {
-            let responses = client.request(vec![call(
-                "Email/get",
-                json!({"accountId": client.account, "ids": ids,
-                       "properties": ["id", "keywords", "messageId"]}),
-                "g",
-            )])?;
-            let found: jmap::Got<Found> = responses.get("g")?;
-            check_results(
-                ids,
-                found.list.iter().map(|email| &email.id),
-                &found.not_found,
-            )?;
-            for email in found.list {
-                if email.message_id.iter().flatten().any(|id| *id == wanted) {
-                    let draft = email.keywords.get("$draft").copied().unwrap_or(false);
-                    matches.push((email.id, draft));
-                }
-            }
-        }
-        Ok(matches)
-    }
-
-    /// A draft's revision to the server: made there (in Drafts, `$draft`), and its last revision
-    /// destroyed, which the server's copy can't be changed but replaced. Tried again after it
-    /// failed, revisions the server made without telling us (its answer lost) go too.
-    fn send_draft(&mut self, client: &Client, pending: &Pending) -> Result<()> {
-        let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
-            return self.store().acknowledge(pending.id);
-        };
-        if outgoing.role != Role::Draft {
-            // Sent meanwhile, or in the Trash: what's sent replaces it.
-            return self.store().acknowledge(pending.id);
-        }
-        // Its files first; one that can't go (missing here) is left out of the revision.
-        for problem in self.upload_attachments(client, &mut outgoing)? {
-            log::warn!(
-                "sync: draft {} goes without a file: {problem}",
-                pending.email
-            );
-        }
-        let drafts = self.mailbox_id(client, Mailbox::Drafts)?;
-        let email = self.email_object(&outgoing, &drafts, &["$draft", "$seen"]);
-        let mut obsolete: Vec<_> = outgoing.jmap_id.clone().into_iter().collect();
-        if pending.attempts > 0 {
-            for (id, draft) in self.find_by_message_id(client, &outgoing.message_id, &[&drafts])? {
-                if draft {
-                    obsolete.push(id.parse()?);
-                }
-            }
-        }
-        self.store().tried(pending.id)?;
-        let responses = client.request(vec![call(
-            "Email/set",
-            json!({"accountId": client.account, "create": {"d": email}}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        let Some(created) = set.created.get("d") else {
-            let refused = set.not_created.get("d");
-            if let Some(refused) = refused {
-                for gone in self.lost_blobs(&outgoing, refused)? {
-                    log::warn!("sync: draft {}: {gone}", pending.email);
-                }
-            }
-            let error = refused.map_or("not created".into(), ToString::to_string);
-            log::warn!("sync: the server refused draft {}: {error}", pending.email);
-            return self.store().postpone(
-                pending,
-                &error,
-                Utc::now() + retry_after(pending.attempts),
-            );
-        };
-        let jmap_id: JmapEmailId = created["id"]
-            .as_str()
-            .context("a draft without an id")?
-            .parse()?;
-        let keywords = ["$draft".to_string(), "$seen".to_string()];
-        let still_here = self.store().in_transaction(|store| {
-            let here = store
-                .server_copy(pending.email)?
-                .is_some_and(|copy| copy.role == Role::Draft);
-            if here {
-                store.set_server_copy(
-                    pending.email,
-                    &jmap_id,
-                    std::slice::from_ref(&drafts),
-                    &keywords,
-                )?;
-                for old in &obsolete {
-                    store.retire_draft(pending.email, old)?;
-                }
-            } else {
-                // Deleted or sent while the save was in flight.
-                store.retire_draft(pending.email, &jmap_id)?;
-            }
-            store.acknowledge(pending.id)?;
-            Ok(here)
-        })?;
-        if still_here {
-            log::debug!("sync: saved draft {} as {jmap_id}", pending.email);
-        }
-        Ok(())
-    }
-
-    /// Sends a message: made on the server in Drafts, then submitted, the submission moving it to
-    /// Sent and clearing `$draft`; the draft's last revision destroyed. Tried again after a try
-    /// whose answer was lost, it looks for it first by its Message-ID: sent already, it's adopted;
-    /// made and not sent, it's submitted. One moved to the Trash before it's submitted isn't:
-    /// its sending is held there (`Store::due_changes`).
-    fn send_mail(&mut self, client: &Client, pending: &Pending) -> Result<()> {
-        let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
-            return self.store().acknowledge(pending.id);
-        };
-        if outgoing.role != Role::Sent {
-            return self.store().acknowledge(pending.id);
-        }
-        if outgoing.mailbox == Mailbox::Trash {
-            log::info!("sync: held email {}: it's in the trash", pending.email);
-            return Ok(());
-        }
-        if !client.can_submit() {
-            let error = "the token can't send mail";
-            log::warn!("sync: didn't send email {}: {error}", pending.email);
-            return self
-                .store()
-                .postpone(pending, error, Utc::now() + retry_after(7));
-        }
-        let identity = match self.store().sync_value("identity")? {
-            Some(identity) => identity,
-            None => {
-                let responses = client.request(vec![call(
-                    "Identity/get",
-                    json!({"accountId": client.account}),
-                    "0",
-                )])?;
-                let identities = refusal(responses.get::<jmap::Got<jmap::Identity>>("0"))?;
-                let identity = identities.as_ref().ok().and_then(|identities| {
-                    (identities.list.iter())
-                        .find(|identity| identity.email.eq_ignore_ascii_case(&outgoing.from.email))
-                        .or(identities.list.first())
-                });
-                let Some(identity) = identity else {
-                    // Not this message's fault, but it can't go till the account has one.
-                    let error = match identities {
-                        Err(error) => format!("the account's identities can't be read ({error})"),
-                        Ok(_) => "the account has no identity to send as".to_string(),
-                    };
-                    log::warn!("sync: didn't send email {}: {error}", pending.email);
-                    return self.store().postpone(
-                        pending,
-                        &error,
-                        Utc::now() + retry_after(pending.attempts),
-                    );
-                };
-                self.store().set_sync_value("identity", &identity.id)?;
-                identity.id.clone()
-            }
-        };
-        let drafts = self.mailbox_id(client, Mailbox::Drafts)?;
-        let place = self.mailbox_id(client, outgoing.mailbox)?;
-        let copy = self.store().server_copy(pending.email)?;
-        // The draft's last revision on the server, which this replaces.
-        let old_draft = copy
-            .as_ref()
-            .filter(|copy| copy.keywords.iter().any(|keyword| keyword == "$draft"))
-            .and_then(|copy| copy.jmap_id.clone());
-        // Tried before, and its answer lost? The server may have it.
-        let mut existing: Option<(String, bool)> = None;
-        if pending.attempts > 0 {
-            existing = self
-                .find_by_message_id(client, &outgoing.message_id, &[&drafts, &place])?
-                .into_iter()
-                // One sent first.
-                .min_by_key(|(_, draft)| *draft);
-        }
-        self.store().tried(pending.id)?;
-        if let Some((id, false)) = &existing {
-            let jmap_id: JmapEmailId = id.parse()?;
-            self.store().in_transaction(|store| {
-                store.set_server_copy(
-                    pending.email,
-                    &jmap_id,
-                    std::slice::from_ref(&place),
-                    &["$seen".into()],
-                )?;
-                if let Some(old) = &old_draft {
-                    store.retire_draft(pending.email, old)?;
-                }
-                store.acknowledge(pending.id)
-            })?;
-            log::info!(
-                "sync: email {} was sent already, as {jmap_id}",
-                pending.email
-            );
-            return Ok(());
-        }
-        let mut calls = Vec::new();
-        // Its files first: it never goes without one.
-        if !matches!(existing, Some((_, true))) {
-            let problems = self.upload_attachments(client, &mut outgoing)?;
-            if !problems.is_empty() {
-                let error = problems.join("; ");
-                log::warn!("sync: didn't send email {}: {error}", pending.email);
-                return self.store().postpone(
-                    pending,
-                    &error,
-                    Utc::now() + retry_after(pending.attempts),
-                );
-            }
-        }
-        // Moved to the Trash while its files went up (or deleted for good): not sent.
-        let copy = self.store().server_copy(pending.email)?;
-        if copy.is_none_or(|copy| copy.mailbox == Mailbox::Trash) {
-            log::info!("sync: held email {}: it's in the trash", pending.email);
-            return Ok(());
-        }
-        let email_ref = match &existing {
-            Some((id, true)) => id.clone(),
-            _ => {
-                let email = self.email_object(&outgoing, &drafts, &["$draft", "$seen"]);
-                calls.push(call(
-                    "Email/set",
-                    json!({"accountId": client.account, "create": {"m": email}}),
-                    "e",
-                ));
-                "#m".to_string()
-            }
-        };
-        let mut on_success = Map::new();
-        on_success.insert(format!("mailboxIds/{drafts}"), Value::Null);
-        on_success.insert(format!("mailboxIds/{place}"), json!(true));
-        on_success.insert("keywords/$draft".into(), Value::Null);
-        let submission_args = json!({
-            "accountId": client.account,
-            "create": {"s": {"identityId": identity, "emailId": email_ref}},
-            "onSuccessUpdateEmail": {"#s": on_success},
-        });
-        calls.push(call("EmailSubmission/set", submission_args, "s"));
-        let responses = client.request(calls)?;
-        // The message's id there, and the thread it's in (the server says as it makes one; an
-        // existing one's is asked for before the next changes: `fetch_threads`).
-        let (created_id, server_thread) = match &existing {
-            Some((id, true)) => (Some(id.clone()), None),
-            _ => {
-                // Refused: the message (`notCreated`), or the method (its error).
-                let created = match refusal(responses.get::<jmap::Set>("e"))? {
-                    Err(error) => Err(error),
-                    Ok(set) => match (set.created.get("m"), set.not_created.get("m")) {
-                        (Some(created), _) => Ok((
-                            created["id"].as_str().map(String::from),
-                            created["threadId"].as_str().map(String::from),
-                        )),
-                        // A blob it doesn't have: uploaded again next time if it's here.
-                        (None, Some(refused)) => {
-                            let gone = self.lost_blobs(&outgoing, refused)?;
-                            Err(match gone.is_empty() {
-                                true => refused.to_string(),
-                                false => gone.join("; "),
-                            })
-                        }
-                        (None, None) => Err("not created".to_string()),
-                    },
-                };
-                match created {
-                    Ok(made) => made,
-                    Err(error) => {
-                        log::warn!("sync: the server refused email {}: {error}", pending.email);
-                        return self.store().postpone(
-                            pending,
-                            &error,
-                            Utc::now() + retry_after(pending.attempts),
-                        );
-                    }
-                }
-            }
-        };
-        let jmap_id: JmapEmailId = created_id.context("a message without an id")?.parse()?;
-        // Not sent: the submission refused (`notCreated`), or the method (its error).
-        let submitted =
-            refusal(responses.get::<jmap::Set>("s"))?.and_then(|submitted| {
-                match submitted.created.contains_key("s") {
-                    true => Ok(()),
-                    false => Err((submitted.not_created.get("s"))
-                        .map_or("not sent".into(), ToString::to_string)),
-                }
-            });
-        match submitted {
-            Ok(()) => {
-                self.store().in_transaction(|store| {
-                    store.set_server_copy(
-                        pending.email,
-                        &jmap_id,
-                        std::slice::from_ref(&place),
-                        &["$seen".into()],
-                    )?;
-                    if let Some(thread) = &server_thread {
-                        store.set_server_thread(pending.email, thread)?;
-                    }
-                    if let Some(old) = &old_draft {
-                        store.retire_draft(pending.email, old)?;
-                    }
-                    store.acknowledge(pending.id)
-                })?;
-                log::info!("sync: sent email {} as {jmap_id}", pending.email);
-                // What it answers is answered (best done: it's sent either way).
-                if let Some(original) = &outgoing.answers {
-                    let answered = client.request(vec![call(
-                        "Email/set",
-                        json!({"accountId": client.account,
-                               "update": {original.to_string(): {"keywords/$answered": true}}}),
-                        "0",
-                    )]);
-                    answered.log_err("mark the original answered");
-                }
-            }
-            Err(error) => {
-                // Made, not sent: it's there as a draft, which the next try submits.
-                self.store().in_transaction(|store| {
-                    if store.server_copy(pending.email)?.is_none() {
-                        // Deleted for good meanwhile: what was made goes too.
-                        return store.retire_draft(pending.email, &jmap_id);
-                    }
-                    store.set_server_copy(
-                        pending.email,
-                        &jmap_id,
-                        std::slice::from_ref(&drafts),
-                        &["$draft".into(), "$seen".into()],
-                    )?;
-                    if let Some(old) = &old_draft {
-                        store.retire_draft(pending.email, old)?;
-                    }
-                    store.postpone(pending, &error, Utc::now() + retry_after(pending.attempts))
-                })?;
-                log::warn!(
-                    "sync: the server didn't send email {}: {error}",
-                    pending.email
-                );
-            }
-        }
-        Ok(())
-    }
 }
+
+/// The `sync_state` keys of the identity mail is sent as: its id, and the address it's for.
+const IDENTITY: &str = "identity";
+const IDENTITY_FROM: &str = "identity_from";
 
 /// The `sync_state` keys of what the server takes: one upload's most, and a message's
 /// attachments' together, in bytes, as the sync last connected.
 pub const MAX_UPLOAD: &str = "max_size_upload";
 pub const MAX_ATTACHMENTS: &str = "max_size_attachments";
-
-/// The parts of a message with attachments (`bodyStructure`), as Thunderbird structures one:
-/// the text and its HTML as alternatives, the HTML in `multipart/related` with the inline images
-/// it refers to (`inline`: their content ids), all that in `multipart/mixed` with the files.
-/// `None` with no attachment to send: `textBody` and `htmlBody` then. Only those on the server
-/// go (a `blob_id`); an inline image the HTML doesn't refer to (taken out of a forward's text)
-/// doesn't.
-fn body_structure(
-    html: bool,
-    attachments: &[crate::store::Attachment],
-    inline: &HashSet<String>,
-) -> Option<Value> {
-    let part = |attachment: &crate::store::Attachment, disposition: &str| {
-        let mut part = json!({
-            "blobId": attachment.blob_id,
-            "type": attachment.mime_type,
-            "name": attachment.name,
-            "disposition": disposition,
-        });
-        if let Some(content_id) = &attachment.content_id {
-            part["cid"] = json!(content_id);
-        }
-        part
-    };
-    let on_server = attachments.iter().filter(|a| a.blob_id.is_some());
-    let (images, files): (Vec<_>, Vec<_>) = on_server.partition(|a| a.content_id.is_some());
-    let images: Vec<Value> = (images.into_iter())
-        .filter(|image| html && (image.content_id.as_ref()).is_some_and(|id| inline.contains(id)))
-        .map(|image| part(image, "inline"))
-        .collect();
-    let files: Vec<Value> = files
-        .into_iter()
-        .map(|file| part(file, "attachment"))
-        .collect();
-    if images.is_empty() && files.is_empty() {
-        return None;
-    }
-    let text = json!({"partId": "t", "type": "text/plain"});
-    let mut body = match html {
-        true => {
-            let html = json!({"partId": "h", "type": "text/html"});
-            let html = match images.is_empty() {
-                true => html,
-                false => json!({"type": "multipart/related",
-                                "subParts": std::iter::once(html).chain(images).collect::<Vec<_>>()}),
-            };
-            json!({"type": "multipart/alternative", "subParts": [text, html]})
-        }
-        false => text,
-    };
-    if !files.is_empty() {
-        body = json!({"type": "multipart/mixed",
-                      "subParts": std::iter::once(body).chain(files).collect::<Vec<_>>()});
-    }
-    Some(body)
-}
 
 /// Whether the sync is still bringing in the account's mail (`backfill.rs`): a database that
 /// syncs, with mail still to come in or be checked.
@@ -2288,10 +1401,15 @@ pub fn bringing_in(store: &Store) -> Result<bool> {
 
 mod backfill;
 mod cards;
+#[cfg(test)]
+mod fake;
 mod import;
+mod outgoing;
+mod push;
 mod records;
 use crate::store::records::RecordKind;
 pub use import::import_mbox;
+use push::{ECHO, Push};
 use records::RECORDS_READ;
 #[cfg(test)]
 mod tests;

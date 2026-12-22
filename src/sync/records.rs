@@ -3,28 +3,31 @@
 //! all of its records read once before any mail, then each as `Email/changes` brings it, and the
 //! ones changed here written as the queue is sent: each the next revision, its JSON gzipped and
 //! a contact's picture uploaded, the message before it destroyed in the same `Email/set`. A
-//! message with the records' header is one wherever it is: moved out of their mailbox (archived
-//! by another app), it's moved back.
+//! record moved out of their mailbox (archived by another app) is moved back. The header alone
+//! makes no record: anyone can write it on mail they send, so a message is one only if it's
+//! known here already, or it's in the records' mailbox and was never delivered (`record_in`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::AtomicU64;
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
 use serde_json::{Map, Value, json};
 
-use super::{Engine, call};
+use super::{Engine, Event, call, or_passed_over};
+use crate::headers;
 use crate::jmap::{self, Client};
 use crate::store::records::{
-    FILE_NAME, FILE_TYPE, HEADER, PICTURE_NAME, PICTURE_TYPE, RecordFile, RecordHeader, RecordKind,
-    SUBJECT, TEXT, Verdict, digest,
+    FILE_NAME, FILE_TYPE, FORMAT, HEADER, PICTURE_NAME, PICTURE_TYPE, RecordFile, RecordHeader,
+    RecordKind, SUBJECT, TEXT, ToWrite, Verdict, digest,
 };
 
 pub(super) use crate::store::records::MAILBOX;
 
-/// Set in `sync_state` once all of the account's records have been read (`read_records`).
+/// Set in `sync_state` once all of the account's records have been read (`read_records`): the
+/// format they were read in (`FORMAT`), as those in a later one are passed over.
 pub(super) const RECORDS_READ: &str = "records_read";
-/// How many records one `Email/query` lists, and one `Email/set` writes.
+/// How many records one `Email/get` asks for, and one `Email/set` writes, at most.
 const PAGE: usize = 200;
 const WRITES: usize = 20;
 
@@ -32,8 +35,19 @@ const WRITES: usize = 20;
 const PROPERTIES: [&str; 5] = ["id", "threadId", "mailboxIds", "headers", "attachments"];
 const BODY_PROPERTIES: [&str; 4] = ["partId", "blobId", "name", "type"];
 
-/// What message `email`'s header says it is, if it's a record.
-pub(super) fn header_of(email: &jmap::Email) -> Option<RecordHeader> {
+/// Whether message `email` was delivered (`headers::delivered`).
+fn delivered(email: &jmap::Email) -> bool {
+    headers::delivered(email.headers.iter().map(|header| header.name.as_str()))
+}
+
+/// What message `email`'s header says it is, if it's a record: one that's `known` here by its id
+/// already, or one in `mailbox`, the records', that was never delivered. Mail with the header is
+/// mail: taken for a record, a stranger's could approve them or change who I am.
+fn record_in(email: &jmap::Email, mailbox: Option<&str>, known: bool) -> Option<RecordHeader> {
+    let in_place = mailbox.is_some_and(|id| email.mailbox_ids.get(id) == Some(&true));
+    if !known && (!in_place || delivered(email)) {
+        return None;
+    }
     (email.headers.iter())
         .find(|header| header.name.eq_ignore_ascii_case(HEADER))
         .and_then(|header| RecordHeader::parse(&header.value))
@@ -46,7 +60,25 @@ fn attachment<'a>(email: &'a jmap::Email, name: &str) -> Option<&'a str> {
         .and_then(|part| part.blob_id.as_deref())
 }
 
+/// Uploads what record `write` is made of: the blobs of its JSON and of its picture, if it has
+/// one, the one the server has already if it's the same.
+fn upload_record(client: &Client, write: &ToWrite) -> Result<(String, Option<String>)> {
+    let file = client.upload(&write.file.pack()?, FILE_TYPE)?;
+    let picture = match (&write.picture, &write.row.picture) {
+        (None, _) => None,
+        (Some(bytes), Some((had, blob))) if *had == digest(bytes) => Some(blob.clone()),
+        (Some(bytes), _) => Some(client.upload(bytes, PICTURE_TYPE)?),
+    };
+    Ok((file, picture))
+}
+
 impl Engine {
+    /// What record message `email` is, if it's one (`record_in`).
+    pub(super) fn record_of(&self, email: &jmap::Email) -> Result<Option<RecordHeader>> {
+        let known = self.store().is_record_message(&email.id)?;
+        Ok(record_in(email, self.records_mailbox.as_deref(), known))
+    }
+
     /// All of the server's mail, as `Email/query` filters it: what's in a mailbox other than
     /// the records'. (A record another app moved out is listed, and moved back as it's read.)
     pub(super) fn mail_filter(&self) -> Option<Value> {
@@ -59,76 +91,85 @@ impl Engine {
         if let Some(id) = &self.records_mailbox {
             return Ok(id.clone());
         }
-        let responses = client.request(vec![call(
-            "Mailbox/set",
-            json!({"accountId": client.account, "create": {"m": {
-                "name": MAILBOX, "parentId": null, "isSubscribed": false}}}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        if let Some(error) = set.not_created.get("m") {
-            anyhow::bail!("couldn't make the mailbox {MAILBOX}: {error}");
-        }
-        log::info!("sync: made mailbox {MAILBOX} on the server");
-        self.refresh_mailboxes(client)?;
+        let made = json!({"name": MAILBOX, "parentId": null, "isSubscribed": false});
+        self.make_mailbox(client, made)?;
         self.records_mailbox
             .clone()
             .with_context(|| format!("the server has no {MAILBOX} after making it"))
     }
 
+    /// Whether the account's records are still to be read, all of them, by this Waterway.
+    pub(super) fn records_to_read(&self) -> Result<bool> {
+        let read = self.store().sync_value(RECORDS_READ)?;
+        Ok(read != Some(FORMAT.to_string()))
+    }
+
     /// Every record the account has, in their mailbox (tombstones first, so a merge's goes
     /// before the contact it went into), before any of its mail is brought in: a blocked
-    /// sender's mail is then filed as theirs as it comes, not refiled after.
+    /// sender's mail is then filed as theirs as it comes, not refiled after. Mail delivered to
+    /// their mailbox comes in as mail does, after them.
     pub(super) fn read_records(&mut self, client: &Client) -> Result<()> {
         if let Some(mailbox) = self.records_mailbox.clone() {
+            let query = json!({"accountId": client.account, "filter": {"inMailbox": mailbox},
+                               "sort": [{"property": "receivedAt", "isAscending": true}]});
             let mut found = Vec::new();
-            let mut position = 0;
-            loop {
+            for ids in
+                (self.list_all(client, "Email/query", &query)?).chunks(client.max_get().min(PAGE))
+            {
                 self.go_on()?;
                 let responses = client.request(vec![call(
-                    "Email/query",
-                    json!({"accountId": client.account, "filter": {"inMailbox": mailbox},
-                           "sort": [{"property": "receivedAt", "isAscending": true}],
-                           "position": position, "limit": PAGE}),
-                    "q",
+                    "Email/get",
+                    json!({"accountId": client.account, "ids": ids,
+                           "properties": PROPERTIES, "bodyProperties": BODY_PROPERTIES}),
+                    "g",
                 )])?;
-                let queried: jmap::Queried = responses.get("q")?;
-                for ids in queried.ids.chunks(client.max_get().min(PAGE)) {
-                    let responses = client.request(vec![call(
-                        "Email/get",
-                        json!({"accountId": client.account, "ids": ids,
-                               "properties": PROPERTIES, "bodyProperties": BODY_PROPERTIES}),
-                        "g",
-                    )])?;
-                    let got: jmap::Got<jmap::Email> = responses.get("g")?;
-                    found.extend(got.list);
-                }
-                position += queried.ids.len();
-                if queried.ids.len() < PAGE {
-                    break;
+                let got: jmap::Got<jmap::Email> = responses.get("g")?;
+                found.extend(got.list);
+            }
+            let mut records: Vec<(jmap::Email, RecordHeader)> = Vec::new();
+            let mut mail: Vec<String> = Vec::new();
+            for email in found {
+                match self.record_of(&email)? {
+                    Some(header) => records.push((email, header)),
+                    None if delivered(&email) => mail.push(email.id),
+                    None => {}
                 }
             }
-            let mut records: Vec<(jmap::Email, RecordHeader)> = (found.into_iter())
-                .filter_map(|email| header_of(&email).map(|header| (email, header)))
-                .collect();
             // Tombstones first: a merge's goes before the contact it went into.
             records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
             log::info!("sync: the account has {} records", records.len());
             let mut changed = false;
             for (email, header) in &records {
-                changed |= self.take_record(client, email, header)?;
+                changed |= self.take_or_leave_record(client, email, header)?;
             }
             if changed {
-                self.tell(super::Event::Changed);
+                self.tell(Event::Changed);
+            }
+            for ids in mail.chunks(self.batch.min(client.max_get())) {
+                self.bring_in(client, ids, &[])?;
             }
         }
-        self.store().set_sync_value(RECORDS_READ, "1")
+        self.store()
+            .set_sync_value(RECORDS_READ, &FORMAT.to_string())
+    }
+
+    /// `take_record`, or, the record itself at fault (without its JSON, in a later format, not
+    /// what its header says), that's said and it's left: the mail mustn't wait for it.
+    pub(super) fn take_or_leave_record(
+        &mut self,
+        client: &Client,
+        email: &jmap::Email,
+        header: &RecordHeader,
+    ) -> Result<bool> {
+        let taken = self.take_record(client, email, header);
+        let what = format_args!("record {} not read", header.uid);
+        Ok(or_passed_over(taken, what)?.unwrap_or(false))
     }
 
     /// A record the server has, message `email`: applied if it's one this database doesn't
     /// have yet, destroyed if it lost, left as it is if it's the one it has. Moved out of the
     /// records' mailbox, it's moved back. Whether anything here changed.
-    pub(super) fn take_record(
+    fn take_record(
         &mut self,
         client: &Client,
         email: &jmap::Email,
@@ -196,6 +237,9 @@ impl Engine {
             header.revision,
             header.kind.code()
         );
+        if !header.kind.single() {
+            self.tell(Event::Pictures);
+        }
         Ok(true)
     }
 
@@ -208,9 +252,12 @@ impl Engine {
         mailboxes: &HashMap<String, bool>,
         uid: &str,
     ) -> Result<()> {
+        if client.read_only() {
+            return Ok(());
+        }
         let mailbox = self.records_mailbox_id(client)?;
         let elsewhere = mailboxes.len() != 1 || !mailboxes.get(&mailbox).copied().unwrap_or(false);
-        if !elsewhere || client.read_only() {
+        if !elsewhere {
             return Ok(());
         }
         let responses = client.request(vec![call(
@@ -243,33 +290,38 @@ impl Engine {
         let mailbox = self.records_mailbox_id(client)?;
         let me = self.store().identity()?;
         let me = json!([{"name": me.name.trim(), "email": me.email.trim()}]);
-        let mut batches: Vec<&[_]> = writes.chunks(WRITES).collect();
-        if batches.is_empty() {
-            batches.push(&[]);
-        }
-        for batch in batches {
+        // Each is made, and the one before it destroyed: two of what an `Email/set` may take.
+        let most = client.max_set();
+        let mut batches = writes.chunks(WRITES.min(most / 2).max(1));
+        loop {
             self.go_on()?;
+            let batch = batches.next().unwrap_or_default();
+            let room = most.saturating_sub(2 * batch.len());
+            let mut destroy = stale.split_off(stale.len().saturating_sub(room));
+            if batch.is_empty() && destroy.is_empty() {
+                return Ok(());
+            }
             let mut create = Map::new();
-            let mut destroy: Vec<String> = std::mem::take(&mut stale);
             let mut pictures: HashMap<String, String> = HashMap::new();
+            // Those that couldn't be uploaded: the next pass tries them again.
+            let mut left = BTreeSet::new();
             for (index, write) in batch.iter().enumerate() {
-                if let Some(old) = &write.row.jmap_id {
-                    destroy.push(old.clone());
-                }
                 if write.expired {
+                    destroy.extend(write.row.jmap_id.clone());
                     continue;
                 }
                 let header = (write.file.header()).context("a record of no type to write")?;
                 let key = format!("r{index}");
-                let file_blob = client.upload(&write.file.pack()?, FILE_TYPE)?;
+                let uploaded = upload_record(client, write);
+                let what = format_args!("record {} not uploaded", write.row.uid);
+                let Some((file_blob, picture_blob)) = or_passed_over(uploaded, what)? else {
+                    left.insert(index);
+                    continue;
+                };
+                destroy.extend(write.row.jmap_id.clone());
                 let mut attachments = vec![json!({"blobId": file_blob, "type": FILE_TYPE,
                                                   "name": FILE_NAME, "disposition": "attachment"})];
-                if let Some(bytes) = &write.picture {
-                    let wanted = digest(bytes);
-                    let blob = match &write.row.picture {
-                        Some((had, blob)) if *had == wanted => blob.clone(),
-                        _ => client.upload(bytes, PICTURE_TYPE)?,
-                    };
+                if let Some(blob) = picture_blob {
                     attachments.push(json!({"blobId": blob, "type": PICTURE_TYPE,
                                             "name": PICTURE_NAME, "disposition": "attachment"}));
                     pictures.insert(key.clone(), blob);
@@ -301,14 +353,10 @@ impl Engine {
                 "0",
             )])?;
             let set: jmap::Set = responses.get("0")?;
-            let gone = |id: &String| {
-                set.destroyed.contains(id)
-                    || (set.not_destroyed.get(id)).is_some_and(|error| error.kind == "notFound")
-            };
             let store = self.store();
             store.in_transaction(|store| {
                 for id in &destroy {
-                    if gone(id) {
+                    if set.gone(id) {
                         store.stale_destroyed(id)?;
                     } else {
                         // Tried again with the next records written.
@@ -316,8 +364,11 @@ impl Engine {
                     }
                 }
                 for (index, write) in batch.iter().enumerate() {
+                    if left.contains(&index) {
+                        continue;
+                    }
                     if write.expired {
-                        let done = write.row.jmap_id.as_ref().is_none_or(gone);
+                        let done = write.row.jmap_id.as_ref().is_none_or(|id| set.gone(id));
                         if done {
                             store.record_expired(&write.row.uid)?;
                             log::info!("sync: tombstone {} kept long enough", write.row.uid);
@@ -325,11 +376,7 @@ impl Engine {
                         continue;
                     }
                     let key = format!("r{index}");
-                    match set
-                        .created
-                        .get(&key)
-                        .and_then(|created| created["id"].as_str())
-                    {
+                    match set.created_id(&key) {
                         Some(id) => {
                             store.record_written(
                                 write,
@@ -344,8 +391,7 @@ impl Engine {
                             );
                         }
                         None => {
-                            let error = (set.not_created.get(&key))
-                                .map_or("not created".to_string(), ToString::to_string);
+                            let error = jmap::why_not(set.not_created.get(&key));
                             log::warn!(
                                 "sync: the server refused record {}: {error}",
                                 write.row.uid
@@ -356,6 +402,43 @@ impl Engine {
                 Ok(())
             })?;
         }
-        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn email(mailbox: &str, headers: &[(&str, &str)]) -> jmap::Email {
+        let headers: Vec<Value> = (headers.iter())
+            .map(|(name, value)| json!({"name": name, "value": value}))
+            .collect();
+        serde_json::from_value(json!({
+            "id": "M1", "threadId": "T1", "mailboxIds": {mailbox: true}, "headers": headers}))
+        .unwrap()
+    }
+
+    #[test]
+    fn mail_with_the_records_header_isnt_one() {
+        const RECORD: (&str, &str) = (HEADER, " contact urn:uuid:1; rev=1");
+        let ours = Some("waterway");
+        let header = record_in(&email("waterway", &[RECORD]), ours, false).expect("a record");
+        assert_eq!(header.uid, "urn:uuid:1");
+
+        // Anywhere else, it's mail, unless it's known: then it's one another app moved.
+        assert_eq!(record_in(&email("inbox", &[RECORD]), ours, false), None);
+        assert_eq!(record_in(&email("waterway", &[RECORD]), None, false), None);
+        assert_eq!(
+            record_in(&email("inbox", &[RECORD]), ours, true),
+            Some(header)
+        );
+        // Sent to an address the server files in that mailbox (`me+waterway@`): it was delivered.
+        for name in headers::DELIVERED {
+            for name in [name.to_string(), name.to_lowercase()] {
+                let sent = email("waterway", &[(&name, " <eve@example.com>"), RECORD]);
+                assert_eq!(record_in(&sent, ours, false), None, "{name}");
+            }
+        }
+        assert_eq!(record_in(&email("waterway", &[]), ours, false), None);
     }
 }

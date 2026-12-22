@@ -114,6 +114,35 @@ fn encoded_words_are_decoded_and_a_character_split_between_two_is_whole() {
     assert_eq!(decode_words("=?bogus"), "=?bogus", "not an encoded word");
     assert_eq!(decode_words("=?UTF-8?X?abc?="), "=?UTF-8?X?abc?=");
     assert_eq!(decode_words("50=?UTF-8?Q?=25?= off =QQ"), "50% off =QQ");
+    assert_eq!(
+        decode_words("=?a?q?b c?= =?UTF-8?Q?d?="),
+        "=?a?q?b c?= d",
+        "none with a space in it"
+    );
+    // One that never ends, over and over, takes no longer for it.
+    let endless = "=?UTF-8?Q?a".repeat(200_000);
+    assert_eq!(decode_words(&endless), endless);
+}
+
+#[test]
+fn only_my_servers_own_delivery_says_an_address_is_mine() {
+    let text = "Delivered-To: me@example.com\nX-Original-To: me+hey@example.com\n\
+                Delivered-To: list@example.org\nX-Original-To: eve@example.net\n\
+                From: Jana <jana@example.sk>\n\nHello.\n";
+    let mbox = mbox(&[("Mon Dec  7 09:04:07 2026", text)]);
+    assert_eq!(
+        mbox.messages[0].delivered_to,
+        ["me@example.com", "me+hey@example.com"]
+    );
+}
+
+#[test]
+fn the_header_ends_at_the_first_empty_line_however_lines_end() {
+    let file = "From a@example.com Fri Feb 28 12:46:30 2025\nFrom: A <a@example.com>\n\
+                Subject: One\n\nQuoted:\nSubject: Two\nList-Unsubscribe: <x>\r\n\r\nMore\n";
+    let mbox = Mbox::read(file.as_bytes().to_vec()).unwrap();
+    assert_eq!(mbox.messages[0].subject, "One");
+    assert!(!mbox.messages[0].bulk, "that's in its text");
 }
 
 #[test]

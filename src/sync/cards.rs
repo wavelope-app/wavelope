@@ -12,7 +12,8 @@ use std::sync::atomic::AtomicU64;
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
-use super::{Engine, Event, call};
+use super::{Engine, Event, call, or_passed_over};
+use crate::address;
 use crate::jmap::{self, Client};
 use crate::store::cards::{
     CardFields, CardPlan, CardWrite, NEWS_GROUP, NEWS_GROUP_NAME, ServerCard,
@@ -22,7 +23,7 @@ use crate::store::records::digest;
 /// `sync_state`'s: the address book's state as last read, and the default address book's id.
 const CARD_STATE: &str = "card_state";
 const ADDRESS_BOOK: &str = "address_book";
-/// How many cards one `ContactCard/query` lists, and one `ContactCard/set` writes.
+/// How many cards one `ContactCard/get` asks for, and one `ContactCard/set` writes, at most.
 const PAGE: usize = 500;
 const WRITES: usize = 50;
 /// What's read of a card.
@@ -152,8 +153,10 @@ fn in_step(write: &CardWrite, current: &Value, blob: Option<&str>) -> Map<String
             patch.insert("organizations".into(), Value::Null);
         }
     }
+    // What's no address there (`jana@`) isn't read, nor taken off.
     let on_card: Vec<String> = (shown.emails.iter())
         .map(|email| email.to_lowercase())
+        .filter(|email| address::is_valid(email))
         .collect();
     if on_card != fields.emails {
         let entries = current["emails"].as_object();
@@ -183,6 +186,13 @@ fn in_step(write: &CardWrite, current: &Value, blob: Option<&str>) -> Map<String
             };
             entry["pref"] = json!(index + 1);
             emails.insert(key, entry);
+        }
+        for (key, entry) in entries.into_iter().flatten() {
+            let no_address = (entry["address"].as_str())
+                .is_some_and(|it| !it.trim().is_empty() && !address::is_valid(it.trim()));
+            if no_address {
+                emails.insert(key.clone(), entry.clone());
+            }
         }
         patch.insert("emails".into(), Value::Object(emails));
     }
@@ -256,16 +266,10 @@ fn made(mut card: Map<String, Value>) -> Value {
 }
 
 impl Engine {
-    /// The address book's account, if Waterway reads and writes it: the token reaches it and
-    /// the operator said so.
-    fn cards_account(&self, client: &Client) -> Result<Option<String>> {
-        Ok(client.session.contacts_account())
-    }
-
     /// The cards the server has that changed since they were last read (all of them the first
     /// time, or when it can't say what changed): what each does here.
     pub(super) fn read_cards(&mut self, client: &Client) -> Result<()> {
-        let Some(account) = self.cards_account(client)? else {
+        let Some(account) = client.session.contacts_account() else {
             return Ok(());
         };
         let mut changed = false;
@@ -280,11 +284,7 @@ impl Engine {
                 )])?;
                 let changes: jmap::Changes = match responses.get("c") {
                     Ok(changes) => changes,
-                    Err(error)
-                        if error
-                            .downcast_ref::<jmap::MethodError>()
-                            .is_some_and(|error| error.kind == "cannotCalculateChanges") =>
-                    {
+                    Err(error) if jmap::is_method_error(&error, "cannotCalculateChanges") => {
                         log::warn!("cards: the server can't say what changed: all again");
                         changed |= self.read_all_cards(client, &account)?;
                         break;
@@ -300,7 +300,7 @@ impl Engine {
                     .cloned()
                     .collect();
                 for card in self.get_cards(client, &account, &ids)? {
-                    changed |= self.take_card(client, &account, &card)?;
+                    changed |= self.take_or_leave_card(client, &account, &card)?;
                 }
                 for id in &changes.destroyed {
                     changed |= self.store().card_gone(id)?;
@@ -328,25 +328,11 @@ impl Engine {
             "s",
         )])?;
         let state: jmap::Got<Value> = responses.get("s")?;
-        let mut ids = Vec::new();
-        loop {
-            self.go_on()?;
-            let responses = client.request(vec![call(
-                "ContactCard/query",
-                json!({"accountId": account, "position": ids.len(), "limit": PAGE}),
-                "q",
-            )])?;
-            let queried: jmap::Queried = responses.get("q")?;
-            let count = queried.ids.len();
-            ids.extend(queried.ids);
-            if count < PAGE {
-                break;
-            }
-        }
+        let ids = self.list_all(client, "ContactCard/query", &json!({"accountId": account}))?;
         log::info!("cards: the address book has {} cards", ids.len());
         let mut changed = false;
         for card in self.get_cards(client, account, &ids)? {
-            changed |= self.take_card(client, account, &card)?;
+            changed |= self.take_or_leave_card(client, account, &card)?;
         }
         let ids: BTreeSet<String> = ids.into_iter().collect();
         changed |= self.store().cards_not_in(&ids)?;
@@ -369,6 +355,18 @@ impl Engine {
         Ok(cards)
     }
 
+    /// `take_card`, or, the card itself at fault, that's said and it's left: the others are read.
+    fn take_or_leave_card(
+        &mut self,
+        client: &Client,
+        account: &str,
+        value: &Value,
+    ) -> Result<bool> {
+        let taken = self.take_card(client, account, value);
+        let what = format_args!("card {} not read", value["id"]);
+        Ok(or_passed_over(taken, what)?.unwrap_or(false))
+    }
+
     /// Card `value`, read: what it does here (`Store::card_seen`). On a contact's card, a photo
     /// put there elsewhere is their picture; on one made elsewhere and just linked to them, it is
     /// if they have none.
@@ -388,19 +386,24 @@ impl Engine {
             _ => None,
         };
         let mut changed = self.store().card_seen(&card, photo.as_deref())?;
+        let mut pictured = changed && photo.is_some();
         if contact.is_none()
             && let Some(blob) = &card.photo
             && let Some(linked) = self.store().card_contact(&card)?
             && self.store().contact_picture(linked)?.is_none()
             && let Some(picture) = self.card_picture(client, account, &card.id, blob, None)?
         {
-            changed |= self.store().card_photo_taken(linked, &picture)?;
+            pictured = self.store().card_photo_taken(linked, &picture)?;
+            changed |= pictured;
+        }
+        if pictured {
+            self.tell(Event::Pictures);
         }
         Ok(changed)
     }
 
     /// Card `id`'s photo, `blob`, as a contact's picture: none if it's `had` (Waterway's own, as
-    /// it was uploaded) or isn't a picture.
+    /// it was uploaded), isn't a picture, or the server doesn't give it.
     fn card_picture(
         &self,
         client: &Client,
@@ -409,7 +412,11 @@ impl Engine {
         blob: &str,
         had: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>> {
-        let bytes = client.download_from(account, blob, "photo", PHOTO_TYPE, &AtomicU64::new(0))?;
+        let photo = client.download_from(account, blob, "photo", PHOTO_TYPE, &AtomicU64::new(0));
+        let what = format_args!("card {id}'s photo not downloaded");
+        let Some(bytes) = or_passed_over(photo, what)? else {
+            return Ok(None);
+        };
         if had.map(digest) == Some(digest(&bytes)) {
             return Ok(None);
         }
@@ -454,7 +461,7 @@ impl Engine {
         if client.read_only() {
             return Ok(());
         }
-        let Some(account) = self.cards_account(client)? else {
+        let Some(account) = client.session.contacts_account() else {
             return Ok(());
         };
         // Not before the address book was read once: what's there decides what's made.
@@ -468,17 +475,22 @@ impl Engine {
         let book = self.address_book(client, &account)?;
         let CardPlan {
             write,
-            destroy,
-            group,
+            destroy: mut to_destroy,
+            mut group,
         } = plan;
-        let mut batches: Vec<&[CardWrite]> = write.chunks(WRITES).collect();
-        if batches.is_empty() {
-            batches.push(&[]);
-        }
-        let mut destroy = Some(destroy);
-        let mut group = group;
-        for batch in batches {
+        let most = client.max_set();
+        let mut batches = write.chunks(WRITES.min(most).min(client.max_get()));
+        loop {
             self.go_on()?;
+            // The group and the cards to destroy go where there's room for them.
+            let batch: &[CardWrite] = batches.next().unwrap_or_default();
+            let room = most - batch.len();
+            let group_write = if room > 0 { group.take() } else { None };
+            let room = room - usize::from(group_write.is_some());
+            let destroy = to_destroy.split_off(to_destroy.len().saturating_sub(room));
+            if batch.is_empty() && group_write.is_none() && destroy.is_empty() {
+                return Ok(());
+            }
             // Those made elsewhere, as they are now: written around what's on them.
             let elsewhere: Vec<&String> = (batch.iter())
                 .filter(|write| !write.ours)
@@ -506,9 +518,21 @@ impl Engine {
             // Written already (nothing differs on the card), or gone from the server.
             let mut settled = BTreeSet::new();
             let mut gone = BTreeSet::new();
+            // Its picture couldn't be uploaded: the next pass tries it again.
+            let mut left = BTreeSet::new();
             for (index, write) in batch.iter().enumerate() {
                 let blob = match &write.picture {
-                    Some(bytes) => Some(client.upload_to(&account, bytes, PHOTO_TYPE)?),
+                    Some(bytes) => {
+                        let uploaded = client.upload_to(&account, bytes, PHOTO_TYPE);
+                        let what = format_args!("contact {}'s card not written", write.contact);
+                        let blob = or_passed_over(uploaded, what)?;
+                        if blob.is_none() {
+                            left.insert(index);
+                            blobs.push(None);
+                            continue;
+                        }
+                        blob
+                    }
                     None => write.blob.clone().filter(|_| write.fields.photo.is_some()),
                 };
                 match &write.card {
@@ -541,7 +565,6 @@ impl Engine {
                 }
                 blobs.push(blob);
             }
-            let group_write = group.take();
             if let Some(group) = &group_write {
                 match &group.card {
                     Some(id) => {
@@ -558,7 +581,6 @@ impl Engine {
                     }
                 }
             }
-            let destroy = destroy.take().unwrap_or_default();
             let responses = client.request(vec![call(
                 "ContactCard/set",
                 json!({"accountId": account, "create": create, "update": update,
@@ -570,6 +592,9 @@ impl Engine {
             store.in_transaction(|store| {
                 for (index, write) in batch.iter().enumerate() {
                     let blob = blobs[index].as_deref();
+                    if left.contains(&index) {
+                        continue;
+                    }
                     if gone.contains(&index) {
                         log::info!(
                             "cards: contact {}'s card is gone from the server; read next",
@@ -580,9 +605,7 @@ impl Engine {
                     let done = match &write.card {
                         Some(id) if settled.contains(&index) => Some(id.clone()),
                         Some(id) => set.updated.contains_key(id).then(|| id.clone()),
-                        None => (set.created.get(&format!("c{index}")))
-                            .and_then(|created| created["id"].as_str())
-                            .map(str::to_string),
+                        None => set.created_id(&format!("c{index}")).map(str::to_string),
                     };
                     match done {
                         Some(id) => {
@@ -592,8 +615,8 @@ impl Engine {
                         None => {
                             let error = (write.card.as_ref())
                                 .and_then(|id| set.not_updated.get(id))
-                                .or_else(|| set.not_created.get(&format!("c{index}")))
-                                .map_or("not written".to_string(), ToString::to_string);
+                                .or_else(|| set.not_created.get(&format!("c{index}")));
+                            let error = jmap::why_not(error);
                             log::warn!(
                                 "cards: the server refused contact {}'s card: {error}",
                                 write.contact
@@ -604,9 +627,7 @@ impl Engine {
                 if let Some(group) = &group_write {
                     let id = match &group.card {
                         Some(id) => set.updated.contains_key(id).then(|| id.clone()),
-                        None => (set.created.get("g"))
-                            .and_then(|created| created["id"].as_str())
-                            .map(str::to_string),
+                        None => set.created_id("g").map(str::to_string),
                     };
                     match id {
                         Some(id) => {
@@ -617,10 +638,7 @@ impl Engine {
                     }
                 }
                 for id in &destroy {
-                    let gone = set.destroyed.contains(id)
-                        || (set.not_destroyed.get(id))
-                            .is_some_and(|error| error.kind == "notFound");
-                    if gone {
+                    if set.gone(id) {
                         store.card_destroyed(id)?;
                         log::info!("cards: deleted card {id}, its contact no longer approved");
                     } else {
@@ -630,7 +648,6 @@ impl Engine {
                 Ok(())
             })?;
         }
-        Ok(())
     }
 }
 

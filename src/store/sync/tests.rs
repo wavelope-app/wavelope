@@ -291,6 +291,105 @@ fn mine_sent_from_here_is_found_on_the_server_by_its_message_id() {
 }
 
 #[test]
+fn mine_whose_answer_was_lost_is_found_whatever_the_server_has_of_it() {
+    let (store, map) = store();
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Saturday?".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let tried = |id: EmailId, change: Change| {
+        let pending = (store.due_changes(at(100), 100).unwrap().into_iter())
+            .find(|pending| pending.email == id && pending.change == change)
+            .expect("queued");
+        store.tried(pending.id).unwrap();
+    };
+    let destroys = |old: &str| {
+        let destroy = Change::Destroy(old.parse().unwrap());
+        (store.due_changes(at(100), 100).unwrap().iter()).any(|pending| pending.change == destroy)
+    };
+    // Each has a draft on the server, replaced by one whose answer was lost: in Sent, archived
+    // since, or made and not sent yet.
+    let copies = [
+        ("S1", vec!["S"], vec!["$seen"]),
+        ("S2", vec!["A"], vec!["$seen"]),
+        ("S3", vec!["D"], vec!["$draft", "$seen"]),
+    ];
+    for (jmap_id, mailboxes, keywords) in copies {
+        let old = format!("D-{jmap_id}");
+        let id = store.save_draft(None, &draft, at(5)).unwrap();
+        store
+            .set_server_copy(id, &old.parse().unwrap(), &ids(&["D"]), &ids(&["$draft"]))
+            .unwrap();
+        store.send_draft(id, "", at(6)).unwrap();
+        let mut copy = server(jmap_id, jmap_id, &mailboxes, "me@example.com", 6);
+        copy.message_id = Some(store.outgoing(id).unwrap().unwrap().message_id);
+        copy.keywords = ids(&keywords);
+        // Mine that came to me too isn't the one sent.
+        let mut came = copy.clone();
+        came.jmap_id = format!("I-{jmap_id}").parse().unwrap();
+        came.mailboxes = ids(&["I"]);
+        came.keywords = Vec::new();
+        came.headers = "Return-Path: <me@example.com>\r\n".into();
+
+        tried(id, Change::Send);
+        let imported = store.import_server_email(&map, &came).unwrap();
+        assert!(matches!(imported, Imported::Added(_)), "{jmap_id}");
+        assert_eq!(
+            store.import_server_email(&map, &copy).unwrap(),
+            Imported::Adopted(id),
+            "{jmap_id}"
+        );
+        assert!(destroys(&old), "{jmap_id} replaces its draft");
+        assert!(store.waits_to_be_sent(id).unwrap(), "looked for, then done");
+    }
+
+    // A draft's revision too.
+    let id = store.save_draft(None, &draft, at(7)).unwrap();
+    let message_id = store.outgoing(id).unwrap().unwrap().message_id;
+    store
+        .set_server_copy(id, &"D1".parse().unwrap(), &ids(&["D"]), &ids(&["$draft"]))
+        .unwrap();
+    tried(id, Change::Draft);
+    let mut copy = server("D2", "D2", &["D"], "me@example.com", 7);
+    (copy.message_id, copy.keywords) = (Some(message_id), ids(&["$draft"]));
+    assert_eq!(
+        store.import_server_email(&map, &copy).unwrap(),
+        Imported::Adopted(id)
+    );
+    assert!(destroys("D1"));
+}
+
+#[test]
+fn a_copy_that_came_in_as_mail_of_its_own_goes_as_its_found_to_be_mine() {
+    let (store, map) = store();
+    let copy = server("S1", "X", &["A"], "me@example.com", 6);
+    let other = import(&store, &map, &copy);
+    let draft = Draft {
+        to: "Jana <jana@example.sk>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: "Saturday?".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, at(5)).unwrap();
+    store.send_draft(id, "", at(6)).unwrap();
+    store
+        .adopt_server_copy(id, &copy.jmap_id, &copy.mailboxes, &copy.keywords)
+        .unwrap();
+    assert!(store.email(other).unwrap().is_none());
+    assert_eq!(store.email_by_jmap_id(&copy.jmap_id).unwrap(), Some(id));
+}
+
+#[test]
 fn a_reply_to_mail_i_started_here_comes_in_to_its_thread() {
     let (store, map) = store();
     let draft = Draft {

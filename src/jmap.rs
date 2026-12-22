@@ -12,7 +12,7 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -65,6 +65,50 @@ impl fmt::Display for NoMail {
 
 impl std::error::Error for NoMail {}
 
+/// The server answered with a status that isn't success (nor 401 or 403: `Unauthorized`), and
+/// the start of what it said.
+#[derive(Debug)]
+pub struct HttpStatus {
+    pub status: u16,
+    pub body: String,
+}
+
+impl fmt::Display for HttpStatus {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "the server answered {}: {}", self.status, self.body)
+    }
+}
+
+impl std::error::Error for HttpStatus {}
+
+/// An answer longer than what's read of one, in bytes: asked for less, the server may fit it.
+#[derive(Debug)]
+pub struct TooLarge(pub u64);
+
+impl fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "the server's answer is longer than {} bytes", self.0)
+    }
+}
+
+impl std::error::Error for TooLarge {}
+
+/// Whether `error` is the connection's or the server's, whatever it was asked: not reached, the
+/// token refused, or it's busy or down for now. Any other is of what was asked alone, and what
+/// else there is to ask may go well.
+pub fn unreachable(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        if let Some(error) = cause.downcast_ref::<ureq::Error>() {
+            // Of the request itself: a header or an address that can't be sent.
+            return !matches!(error, ureq::Error::Http(_) | ureq::Error::BadUri(_));
+        }
+        cause.is::<Unauthorized>()
+            || cause.is::<std::io::Error>()
+            || (cause.downcast_ref::<HttpStatus>())
+                .is_some_and(|answer| matches!(answer.status, 429 | 502 | 503 | 504))
+    })
+}
+
 /// A method's error (`["error", {"type": …}, id]`): `kind` is its type, as RFC 8620 §3.6.2 and
 /// RFC 8621 name them (`notFound`, `cannotCalculateChanges`, `stateMismatch`, …).
 #[derive(Clone, Debug, Deserialize)]
@@ -84,6 +128,11 @@ impl fmt::Display for MethodError {
 }
 
 impl std::error::Error for MethodError {}
+
+/// Whether `error` is a method's, of the type `kind`.
+pub fn is_method_error(error: &anyhow::Error, kind: &str) -> bool {
+    (error.downcast_ref::<MethodError>()).is_some_and(|error| error.kind == kind)
+}
 
 /// What `Foo/set` says it couldn't do to one object (`notCreated`, `notUpdated`,
 /// `notDestroyed`): a `SetError`.
@@ -244,6 +293,8 @@ pub struct Client {
     pub session: Session,
     /// The account mail is in (the session's primary one for mail).
     pub account: String,
+    /// The most that's read of an answer (`LARGEST_ANSWER`, or less in a test).
+    largest_answer: u64,
 }
 
 /// Which of a template's variables (`{accountId}`) take which values: in a download's or the push
@@ -365,14 +416,22 @@ fn status_error(status: u16, body: &str) -> anyhow::Error {
         return Unauthorized.into();
     }
     let body: String = body.chars().take(300).collect();
-    anyhow!("the server answered {status}: {body}")
+    HttpStatus { status, body }.into()
 }
 
-/// An answer's body as text, up to `LARGEST_ANSWER`.
-fn text(response: &mut ureq::http::Response<ureq::Body>) -> Result<String> {
-    Ok((response.body_mut().with_config())
-        .limit(LARGEST_ANSWER)
-        .read_to_string()?)
+/// An answer's body as text, up to `limit` bytes (`TooLarge` past it), whatever in it isn't
+/// UTF-8 replaced: one bad byte in a message mustn't stop the sync.
+fn text(response: &mut ureq::http::Response<ureq::Body>, limit: u64) -> Result<String> {
+    let body = (response.body_mut().with_config())
+        .limit(limit)
+        .read_to_vec();
+    match body {
+        // ureq's own `lossy_utf8` is for `text/…` alone, and this is JSON.
+        Ok(bytes) => Ok(String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())),
+        Err(ureq::Error::BodyExceedsLimit(limit)) => Err(TooLarge(limit).into()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// What an upload's answer says: its blob's id.
@@ -383,7 +442,7 @@ fn uploaded(mut response: ureq::http::Response<ureq::Body>) -> Result<String> {
         blob_id: String,
     }
     let status = response.status().as_u16();
-    let text = text(&mut response)?;
+    let text = text(&mut response, LARGEST_ANSWER)?;
     if !(200..300).contains(&status) {
         return Err(status_error(status, &text));
     }
@@ -428,7 +487,7 @@ impl Client {
                 url = next;
                 continue;
             }
-            let body = text(&mut response)?;
+            let body = text(&mut response, LARGEST_ANSWER)?;
             if status != 200 {
                 return Err(status_error(status, &body));
             }
@@ -451,6 +510,7 @@ impl Client {
                 authorization,
                 session,
                 account,
+                largest_answer: LARGEST_ANSWER,
             });
         }
         bail!("too many redirects finding the session")
@@ -492,7 +552,7 @@ impl Client {
             .send(serde_json::to_vec(&body)?)
             .context("reaching the server")?;
         let status = response.status().as_u16();
-        let text = text(&mut response)?;
+        let text = text(&mut response, self.largest_answer)?;
         if status != 200 {
             return Err(status_error(status, &text));
         }
@@ -925,6 +985,9 @@ pub struct Got<T> {
 #[serde(rename_all = "camelCase")]
 pub struct Queried {
     pub ids: Vec<String>,
+    /// Another, and what it finds may be too: pages of it no longer fit together.
+    #[serde(default)]
+    pub query_state: String,
     /// How many the query finds in all, asked for with `calculateTotal`.
     #[serde(default)]
     pub total: Option<usize>,
@@ -955,6 +1018,24 @@ pub struct Set {
     pub not_updated: HashMap<String, SetError>,
     #[serde(default, deserialize_with = "null_default")]
     pub not_destroyed: HashMap<String, SetError>,
+}
+
+impl Set {
+    /// The id of what was created as `key`, if it was.
+    pub fn created_id(&self, key: &str) -> Option<&str> {
+        self.created.get(key)?["id"].as_str()
+    }
+
+    /// Whether `id`, which was to be destroyed, isn't there any more: destroyed now, or before.
+    pub fn gone(&self, id: &str) -> bool {
+        self.destroyed.iter().any(|destroyed| destroyed == id)
+            || (self.not_destroyed.get(id)).is_some_and(|error| error.kind == "notFound")
+    }
+}
+
+/// Why something wasn't done, as a `Set` answers it (`not_created`…), or that it doesn't say.
+pub fn why_not(error: Option<&SetError>) -> String {
+    error.map_or_else(|| "the server didn't say why".into(), ToString::to_string)
 }
 
 /// A session as Fastmail gives one, for the tests: a token made with `capabilities`, its account
@@ -1002,6 +1083,15 @@ impl Client {
             authorization: String::new(),
             account: session.mail_account().expect("a session with mail"),
             session,
+            largest_answer: LARGEST_ANSWER,
+        }
+    }
+
+    /// The same, reading no more of an answer than `limit` bytes.
+    pub fn answers_up_to(self, limit: u64) -> Self {
+        Client {
+            largest_answer: limit,
+            ..self
         }
     }
 }

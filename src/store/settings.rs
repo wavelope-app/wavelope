@@ -123,14 +123,17 @@ impl Store {
     }
 
     /// Sends mail as `identity` (a mail file's: `mail_file.rs`): my name, and my first address,
-    /// in place of the one I had (one mail came from stays a contact of its own). Not someone
-    /// else's address.
+    /// in place of the one I had (one mail came from stays a contact of its own), or before it,
+    /// if it's one of mine already. Not someone else's address.
     pub fn set_identity(&self, identity: &Address) -> Result<()> {
         let me = self.me()?.context("there's no contact for me")?;
         let email = identity.email.trim().to_lowercase();
-        let addresses = std::iter::once(email.clone())
-            .chain(me.addresses.iter().skip(1).cloned())
-            .collect();
+        let mut addresses = me.addresses;
+        match (addresses.iter()).position(|address| address.eq_ignore_ascii_case(&email)) {
+            Some(at) => addresses[..=at].rotate_right(1),
+            None if addresses.is_empty() => addresses.push(email),
+            None => addresses[0] = email,
+        }
         self.save_contact(&ContactEdit {
             id: Some(me.id),
             name: identity.name.trim().to_string(),

@@ -6,15 +6,19 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::AtomicI64;
 
 use chrono::Utc;
 use rusqlite::{Connection, params};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::backfill::{Backfill, Pass};
+use super::fake::{BAD_BYTE, Fake};
+use super::outgoing::{body_structure, identity_for};
+use super::push::{PING, POLL, POLL_WITH_PUSH};
 use super::*;
 use crate::spelling::Language;
-use crate::store::{Draft, Purge, RemoteContent, ThreadState, Unsent};
+use crate::store::{Change, Draft, Purge, RemoteContent, ThreadState, Unsent};
 
 struct Live {
     _dir: tempfile::TempDir,
@@ -938,6 +942,9 @@ fn mail_sent_here_is_sent_once_with_its_reply_headers() {
             Utc::now(),
         )
         .unwrap();
+    // Its draft is there first: the message sent replaces it.
+    live.cycle();
+    let drafted = live.jmap_id(id);
     live.store.send_draft(id, "", Utc::now()).unwrap();
     let pending = live.store.due_changes(Utc::now(), 10).unwrap();
     let send = pending
@@ -956,10 +963,31 @@ fn mail_sent_here_is_sent_once_with_its_reply_headers() {
         )
         .unwrap();
     live.db()
-        .execute("UPDATE emails SET jmap_id = NULL WHERE id = ?1", [id])
+        .execute(
+            "UPDATE emails SET jmap_id = ?2, keywords = '$draft $seen' WHERE id = ?1",
+            params![id, drafted],
+        )
         .unwrap();
+    // And another app has archived it since.
+    let sent = (live.on_server("Once only").into_iter())
+        .find(|email| email["keywords"]["$draft"].is_null())
+        .expect("sent");
+    let archive = live.mailbox("archive");
+    live.update(
+        sent["id"].as_str().unwrap(),
+        json!({"mailboxIds": {archive: true}}),
+    );
+    live.cycle();
     live.cycle();
     assert_eq!(live.store.pending_count().unwrap(), 0);
+    let here: i64 = (live.db())
+        .query_row(
+            "SELECT count(*) FROM emails WHERE subject = 'Once only'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(here, 1, "not mail of its own as well");
     let once = live.only_on_server("Once only");
     assert_eq!(live.jmap_id(id), once["id"].as_str().unwrap(), "adopted");
     assert_eq!(delivered_to_friend(&once["messageId"]), 1, "sent once");
@@ -1272,9 +1300,7 @@ fn restored_in_place_the_mail_is_where_the_server_has_it_and_nothing_is_sent_twi
 /// How many messages friend@example.com has with this Message-ID, once one has come (by a
 /// listing: Stalwart indexes headers for search a while after).
 fn delivered_to_friend(message_id: &Value) -> usize {
-    let (server, _) = server().unwrap();
-    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
-    let friend = Client::connect(&server, &token).unwrap();
+    let friend = friend();
     let count = || {
         let responses = friend
             .request(vec![
@@ -1811,6 +1837,435 @@ fn without_an_identity_to_read_the_username_is_my_address() {
         engine.store().sync_value("identity").unwrap().as_deref(),
         Some("i1")
     );
+
+    // With two addresses, the one I put first stays first as the sync starts over.
+    let mine = store.me().unwrap().unwrap();
+    let with = |addresses: &[&str]| crate::store::ContactEdit {
+        id: Some(mine.id),
+        name: "Me".into(),
+        addresses: addresses.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    };
+    store
+        .save_contact(&with(&["work@example.com", "me@example.com"]))
+        .unwrap();
+    engine.who_i_am(&client, &answers).unwrap();
+    assert_eq!(
+        store.my_addresses().unwrap(),
+        ["work@example.com", "me@example.com"]
+    );
+
+    // An identity for a whole domain is no address of mine.
+    let identities = json!({"state": "1", "list": [
+        {"id": "i2", "name": "Me", "email": "*@example.org"}]});
+    let answers = jmap::Responses::of(vec![("Identity/get".into(), identities, "i".into())]);
+    engine.who_i_am(&client, &answers).unwrap();
+    let mine = store.my_addresses().unwrap();
+    assert!(
+        !mine.iter().any(|address| address.contains('*')),
+        "{mine:?}"
+    );
+}
+
+#[test]
+fn mail_is_sent_as_the_identity_of_the_address_its_from() {
+    let identity = |id: &str, email: &str| jmap::Identity {
+        id: id.into(),
+        name: String::new(),
+        email: email.into(),
+    };
+    let identities = [
+        identity("i1", "me@example.com"),
+        identity("i2", "Work@example.com"),
+        identity("i3", "*@example.org"),
+    ];
+    let sent_as = |from: &str| identity_for(&identities, from).map(|it| it.id.as_str());
+    assert_eq!(sent_as("me@example.com"), Some("i1"));
+    assert_eq!(sent_as("work@example.com"), Some("i2"));
+    assert_eq!(sent_as("shop@example.org"), Some("i3"), "any at its domain");
+    assert_eq!(sent_as("me@example.net"), Some("i1"), "none: the first");
+    assert!(identity_for(&[], "me@example.com").is_none());
+}
+
+/// A new database syncing with a server that answers as `answer` does (`Fake`), whose mailboxes
+/// are I(nbox), A(rchive), S(ent), D(rafts), T(rash) and W, the records'.
+fn with_fake(
+    answer: impl Fn(&str, &Value) -> Result<Value, &'static str> + Send + 'static,
+) -> (tempfile::TempDir, Store, Engine, Fake) {
+    let mailboxes = json!({"state": "m1", "list": [
+        {"id": "I", "name": "Inbox", "role": "inbox"},
+        {"id": "A", "name": "Archive", "role": "archive"},
+        {"id": "S", "name": "Sent", "role": "sent"},
+        {"id": "D", "name": "Drafts", "role": "drafts"},
+        {"id": "T", "name": "Trash", "role": "trash"},
+        {"id": "W", "name": records::MAILBOX}]});
+    let fake = Fake::start(move |method, arguments| match method {
+        "Mailbox/get" => Ok(mailboxes.clone()),
+        _ => answer(method, arguments),
+    });
+    let capabilities = [jmap::CORE, jmap::MAIL, jmap::SUBMISSION];
+    let (dir, store, mut engine, _heard) = offline(jmap::test_session(&capabilities, false));
+    let client = Arc::new(fake.client(&capabilities));
+    engine.client = Some(client.clone());
+    engine.refresh_mailboxes(&client).unwrap();
+    (dir, store, engine, fake)
+}
+
+/// A message in the Inbox as `Email/get` gives it, whole.
+fn fake_email(id: &str, text: &str) -> Value {
+    json!({"id": id, "blobId": format!("B{id}"), "threadId": format!("T{id}"),
+           "mailboxIds": {"I": true}, "keywords": {}, "receivedAt": "2026-12-01T10:00:00Z",
+           "messageId": [format!("{id}@example.org")],
+           "from": [{"name": "Nina", "email": "nina@example.org"}],
+           "to": [{"name": "Me", "email": "me@example.com"}], "subject": id,
+           "bodyValues": {"t": {"value": text}},
+           "textBody": [{"partId": "t", "type": "text/plain"}], "htmlBody": [],
+           "attachments": [], "headers": []})
+}
+
+/// `Email/get`'s answer for the ids it's asked, each as `email` gives it.
+fn got(arguments: &Value, email: impl Fn(&str) -> Value) -> Value {
+    let list: Vec<Value> = (arguments["ids"].as_array().unwrap().iter())
+        .map(|id| email(id.as_str().unwrap()))
+        .collect();
+    json!({"state": "e1", "list": list, "notFound": []})
+}
+
+/// `Email/set`'s answer that did all it was asked.
+fn all_set(arguments: &Value) -> Value {
+    let keys = |field: &str| arguments[field].as_object().into_iter().flatten();
+    let created: Map<String, Value> = keys("create")
+        .map(|(key, _)| (key.clone(), json!({"id": format!("made-{key}")})))
+        .collect();
+    let updated: Map<String, Value> = keys("update")
+        .map(|(id, _)| (id.clone(), Value::Null))
+        .collect();
+    json!({"created": created, "updated": updated, "destroyed": arguments["destroy"]})
+}
+
+fn strings(ids: &[&str]) -> Vec<String> {
+    ids.iter().map(ToString::to_string).collect()
+}
+
+/// The thread of the server's message `id`, moved here to the archive.
+fn archive(store: &Store, id: &str) {
+    let email = store.email_by_jmap_id(&id.parse().unwrap()).unwrap();
+    let thread = store.thread_of(email.unwrap()).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+        .unwrap();
+}
+
+#[test]
+fn a_batch_too_large_for_one_answer_comes_in_by_halves() {
+    let (_dir, store, mut engine, fake) = with_fake(|_, arguments| {
+        Ok(got(arguments, |id| match id {
+            "M3" => fake_email(id, &"x".repeat(10_000)),
+            _ => fake_email(id, &format!("{}{BAD_BYTE}", "y".repeat(1000))),
+        }))
+    });
+    let client = (fake.client(&[jmap::CORE, jmap::MAIL])).answers_up_to(6000);
+    let ids = strings(&["M1", "M2", "M3", "M4", "M5"]);
+    assert_eq!(engine.bring_in(&client, &ids, &[]).unwrap(), 4);
+    let here = |id: &str| store.email_by_jmap_id(&id.parse().unwrap()).unwrap();
+    assert_eq!(here("M3"), None, "too large by itself: left out");
+    for id in ["M1", "M2", "M4", "M5"] {
+        let email = store.email(here(id).expect("here")).unwrap().unwrap();
+        assert!(email.body.len() > 1000, "{id} whole");
+    }
+}
+
+#[test]
+fn a_change_that_fails_by_itself_doesnt_hold_up_the_rest() {
+    let (dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
+        "Email/get" => Ok(got(arguments, |id| fake_email(id, "Hello."))),
+        "upload" => Err("413"),
+        // Refused whole, whenever M2 is among them.
+        "Email/set" if !arguments["update"]["M2"].is_null() => Err("invalidArguments"),
+        _ => Ok(all_set(arguments)),
+    });
+    let client = engine.client.clone().unwrap();
+    let ids = strings(&["M1", "M2", "M3"]);
+    engine.bring_in(&client, &ids, &[]).unwrap();
+    store.records_on_the_server_already();
+    // A draft whose file the server doesn't take, and three moves after it.
+    let written = draft("friend@example.com", "Plans", "Attached.", None);
+    let id = store.save_draft(None, &written, Utc::now()).unwrap();
+    store
+        .attach_data(id, "plan.pdf", "application/pdf", b"%PDF")
+        .unwrap();
+    for id in &ids {
+        archive(&store, id);
+    }
+    engine.send_changes().unwrap();
+    let left = queue(&dir.path().join("mail.sqlite"));
+    assert_eq!(left.len(), 2, "{left:?}");
+    let (change, attempts, error, later) = &left[0];
+    assert_eq!((change.as_str(), *attempts, *later), ("draft", 1, true));
+    assert!(error.as_ref().unwrap().contains("413"), "{error:?}");
+    let (change, attempts, error, later) = &left[1];
+    assert_eq!(change, "mailbox=archive", "M2's");
+    assert_eq!((*attempts, *later), (1, true));
+    assert_eq!(error.as_deref(), Some("invalidArguments"));
+    assert!(fake.asked("Email/set").len() > 1, "by halves");
+}
+
+#[test]
+fn a_server_thats_down_ends_the_pass_with_nothing_put_off() {
+    let (dir, store, mut engine, _fake) = with_fake(|_, _| Err("503"));
+    let written = draft("friend@example.com", "Plans", "Attached.", None);
+    let id = store.save_draft(None, &written, Utc::now()).unwrap();
+    store
+        .attach_data(id, "plan.pdf", "application/pdf", b"%PDF")
+        .unwrap();
+    assert!(engine.send_changes().is_err());
+    let left = queue(&dir.path().join("mail.sqlite"));
+    assert_eq!(left, [("draft".to_string(), 0, None, false)]);
+}
+
+#[test]
+fn only_what_the_server_took_is_the_push_streams_to_tell_of() {
+    let (_dir, store, mut engine, _fake) = with_fake(|method, arguments| match method {
+        "Email/get" => Ok(got(arguments, |id| fake_email(id, "Hello."))),
+        _ if !arguments["update"]["M1"].is_null() => {
+            Ok(json!({"notUpdated": {"M1": {"type": "forbidden"}}}))
+        }
+        _ => Ok(all_set(arguments)),
+    });
+    let client = engine.client.clone().unwrap();
+    engine
+        .bring_in(&client, &strings(&["M1", "M2"]), &[])
+        .unwrap();
+    store.records_on_the_server_already();
+    let retired = Arc::new(AtomicBool::new(false));
+    engine.push = Some(Push {
+        running: Arc::new(AtomicBool::new(true)),
+        heard: Arc::new(AtomicI64::new(0)),
+        changed: Arc::new(AtomicI64::new(0)),
+        retired: retired.clone(),
+    });
+    archive(&store, "M1");
+    engine.send_changes().unwrap();
+    assert_eq!(engine.echo, None, "refused: nothing to tell of");
+    archive(&store, "M2");
+    engine.send_changes().unwrap();
+    assert!(engine.echo.is_some());
+
+    // Silent for long: another stream takes its place, and it's let go.
+    engine.echo = None;
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.event_source_url = "http://127.0.0.1:9/events".into();
+    engine.listen(&Arc::new(Client::offline(session)));
+    assert!(retired.load(Ordering::Relaxed));
+}
+
+#[test]
+fn mine_put_back_in_sent_is_no_draft_there() {
+    let (_dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
+        "Email/get" => Ok(got(arguments, |id| {
+            let mut email = fake_email(id, "Hello.");
+            email["mailboxIds"] = json!({"S": true});
+            email["from"] = json!([{"email": "me@example.com"}]);
+            email
+        })),
+        _ => Ok(all_set(arguments)),
+    });
+    let client = engine.client.clone().unwrap();
+    engine.bring_in(&client, &strings(&["M1"]), &[]).unwrap();
+    store.records_on_the_server_already();
+    let id = (store.email_by_jmap_id(&"M1".parse().unwrap()).unwrap()).unwrap();
+    // Another app makes a draft of it: it's put back.
+    let (drafts, keywords) = (strings(&["D"]), strings(&["$draft"]));
+    store
+        .update_from_server(&engine.map, id, &drafts, &keywords)
+        .unwrap();
+    engine.send_changes().unwrap();
+    let asked = fake.asked("Email/set");
+    let patch = &asked.last().unwrap()["update"]["M1"];
+    assert_eq!(patch["mailboxIds/S"], true, "{patch}");
+    assert!(patch.as_object().unwrap().contains_key("keywords/$draft"));
+    assert_eq!(patch["keywords/$draft"], Value::Null);
+}
+
+/// A record's message as `Email/get` gives it, in their mailbox, its JSON the blob `blob`.
+fn fake_record(id: &str, header: &str, blob: Option<&str>) -> Value {
+    let mut email = fake_email(id, "A record.");
+    email["mailboxIds"] = json!({"W": true});
+    email["headers"] =
+        json!([{"name": crate::store::records::HEADER, "value": format!(" {header}")}]);
+    if let Some(blob) = blob {
+        email["attachments"] = json!([{"blobId": blob, "type": crate::store::records::FILE_TYPE,
+                                       "name": crate::store::records::FILE_NAME}]);
+    }
+    email
+}
+
+#[test]
+fn a_record_that_cant_be_read_is_left_and_the_mail_comes_in() {
+    let (_dir, store, mut engine, _fake) = with_fake(|method, arguments| match method {
+        "download" => Ok(json!({"bytes": b"not a record".to_vec()})),
+        _ => Ok(got(arguments, |id| match id {
+            "R1" => fake_record(id, "contact urn:uuid:1; rev=1", None),
+            "R2" => fake_record(id, "contact urn:uuid:2; rev=1", Some("B2")),
+            _ => fake_email(id, "Hello."),
+        })),
+    });
+    let client = engine.client.clone().unwrap();
+    let ids = strings(&["R1", "M1", "R2"]);
+    assert_eq!(engine.bring_in(&client, &ids, &[]).unwrap(), 1);
+    assert_eq!(store.server_messages().unwrap(), 1, "the mail, no record");
+}
+
+#[test]
+fn starting_over_reads_the_records_again() {
+    let file = crate::store::records::RecordFile {
+        waterway: crate::store::records::FORMAT,
+        kind: "contact".into(),
+        uid: "urn:uuid:nina".into(),
+        revision: 3,
+        updated: Utc::now(),
+        database: "another".into(),
+        fields: json!({"name": "Nina", "addresses": ["nina@example.org"], "approved": true}),
+    };
+    let packed = file.pack().unwrap();
+    let (_dir, store, mut engine, fake) = with_fake(move |method, arguments| match method {
+        "Email/changes" | "Mailbox/changes" => Err("cannotCalculateChanges"),
+        "Email/query" if arguments["filter"]["inMailbox"] == "W" => {
+            let ids = match arguments["position"].as_u64() {
+                Some(0) => vec!["R1"],
+                _ => Vec::new(),
+            };
+            Ok(json!({"ids": ids, "queryState": "q1"}))
+        }
+        "Email/query" => Ok(json!({"ids": [], "queryState": "q1", "total": 0})),
+        "Identity/get" => Ok(json!({"state": "i", "list": []})),
+        "download" => Ok(json!({"bytes": packed})),
+        _ => Ok(got(arguments, |id| {
+            fake_record(id, "contact urn:uuid:nina; rev=3", Some("B1"))
+        })),
+    });
+    store.set_sync_value("email_state", "long ago").unwrap();
+    engine
+        .read_records(&engine.client.clone().unwrap())
+        .unwrap();
+    let nina = store.contact_of("nina@example.org").unwrap().unwrap();
+    assert!(store.contact(nina).unwrap().unwrap().approved);
+    let before = fake.asked("download").len();
+    // Another Mac's change while the server's changes were lost: read as it starts over.
+    store
+        .set_sync_value("records_read", &crate::store::records::FORMAT.to_string())
+        .unwrap();
+    assert!(!engine.records_to_read().unwrap());
+    let listed = |fake: &Fake| {
+        (fake.asked("Email/query").iter())
+            .filter(|query| query["filter"]["inMailbox"] == "W" && query["position"] == 0)
+            .count()
+    };
+    let lists = listed(&fake);
+    engine.pull(&engine.client.clone().unwrap()).unwrap();
+    assert_eq!(listed(&fake), lists + 1);
+    assert_eq!(fake.asked("download").len(), before, "the one it has");
+    assert_eq!(
+        store.sync_value("email_state").unwrap().as_deref(),
+        Some("e1")
+    );
+    assert!(!engine.records_to_read().unwrap());
+}
+
+#[test]
+fn a_list_is_gone_through_to_its_end_however_few_the_server_gives_at_once() {
+    let changed = AtomicBool::new(false);
+    let (_dir, _store, engine, fake) = with_fake(move |_, arguments| {
+        let position = arguments["position"].as_u64().unwrap() as usize;
+        // It changes once, after the first page.
+        let state = match position == 0 && !changed.swap(true, Ordering::Relaxed) {
+            true => "q1",
+            false => "q2",
+        };
+        let ids: Vec<String> = (position..5).take(2).map(|n| format!("C{n}")).collect();
+        Ok(json!({"ids": ids, "queryState": state}))
+    });
+    let client = engine.client.clone().unwrap();
+    let ids = (engine.list_all(&client, "ContactCard/query", &json!({"accountId": "u1"}))).unwrap();
+    assert_eq!(ids, ["C0", "C1", "C2", "C3", "C4"]);
+    let positions: Vec<Value> = (fake.asked("ContactCard/query").iter())
+        .map(|query| query["position"].clone())
+        .collect();
+    assert_eq!(positions, [0, 2, 0, 2, 4, 5], "begun again");
+}
+
+#[test]
+fn records_are_written_in_batches_the_server_takes() {
+    let (dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
+        "upload" => Ok(json!({"blobId": "B1"})),
+        _ => {
+            let mut set = all_set(arguments);
+            // Each made has an id of its own.
+            for (key, made) in set["created"].as_object_mut().unwrap() {
+                let header = &arguments["create"][key]["messageId"][0];
+                made["id"] = json!(header.as_str().unwrap().replace(['@', '.'], "-"));
+            }
+            Ok(set)
+        }
+    });
+    let mut session = jmap::test_session(&[jmap::CORE, jmap::MAIL], false);
+    session.capabilities.insert(
+        jmap::CORE.into(),
+        json!({"maxObjectsInSet": 4, "maxObjectsInGet": 4}),
+    );
+    let mut client = fake.client(&[jmap::CORE, jmap::MAIL]);
+    client.session.capabilities = session.capabilities;
+    for n in 0..5 {
+        let edit = crate::store::ContactEdit {
+            name: format!("Friend {n}"),
+            addresses: vec![format!("friend{n}@example.com")],
+            ..Default::default()
+        };
+        store.save_contact(&edit).unwrap();
+    }
+    let db = Connection::open(dir.path().join("mail.sqlite")).unwrap();
+    for n in 0..9 {
+        db.execute(
+            "INSERT INTO stale_records (jmap_id) VALUES (?1)",
+            [format!("old-{n}")],
+        )
+        .unwrap();
+    }
+    engine.write_records(&client).unwrap();
+    let asked = fake.asked("Email/set");
+    for set in &asked {
+        let objects =
+            set["create"].as_object().unwrap().len() + set["destroy"].as_array().unwrap().len();
+        assert!((1..=4).contains(&objects), "{objects}");
+    }
+    assert_eq!(store.stale_records().unwrap(), Vec::<String>::new());
+    let written: i64 = db
+        .query_row(
+            "SELECT count(*) FROM records WHERE kind = 'contact' AND jmap_id IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(written, 0, "all of them written");
+}
+
+#[test]
+fn a_mailbox_with_a_role_is_that_whatever_its_name() {
+    let mailbox = |id: &str, name: &str, role: Option<&str>| jmap::Mailbox {
+        id: id.into(),
+        name: name.into(),
+        parent_id: None,
+        role: role.map(String::from),
+    };
+    let ours = map_mailboxes(&[
+        mailbox("a", "News", Some("archive")),
+        mailbox("b", "news", None),
+        mailbox("c", "Blocked", Some("junk")),
+    ]);
+    assert_eq!(ours[&Mailbox::Archive], "a");
+    assert_eq!(ours[&Mailbox::News], "b");
+    assert_eq!(ours[&Mailbox::Junk], "c");
+    assert!(!ours.contains_key(&Mailbox::Blocked), "not two in one");
 }
 
 #[test]
@@ -2059,6 +2514,127 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
     assert_ne!(again, id);
     assert_eq!(header, "signatures; rev=2");
     assert_eq!(written, "signatures; rev=3");
+}
+
+/// friend@example.com, whose mail to test@example.com the server delivers.
+fn friend() -> Client {
+    let (server, _) = server().unwrap();
+    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
+    Client::connect(&server, &token).unwrap()
+}
+
+/// friend@example.com sends test@example.com a message that says it's `file`'s record, with its
+/// JSON attached as a record's is, called `subject`.
+fn send_forged(friend: &Client, file: &crate::store::records::RecordFile, subject: &str) {
+    use crate::store::records::{FILE_NAME, FILE_TYPE, HEADER};
+    let blob = friend.upload(&file.pack().unwrap(), FILE_TYPE).unwrap();
+    let mailboxes = friend
+        .request(vec![
+            call("Mailbox/get", json!({"accountId": friend.account}), "m"),
+            call("Identity/get", json!({"accountId": friend.account}), "i"),
+        ])
+        .unwrap();
+    let got: jmap::Got<jmap::Mailbox> = mailboxes.get("m").unwrap();
+    let drafts = (got.list.iter())
+        .find(|mailbox| mailbox.role.as_deref() == Some("drafts"))
+        .expect("friend's drafts");
+    let identities: jmap::Got<jmap::Identity> = mailboxes.get("i").unwrap();
+    let email = json!({
+        "mailboxIds": {&drafts.id: true},
+        "from": [{"name": "Friend", "email": "friend@example.com"}],
+        "to": [{"email": "test@example.com"}],
+        "subject": subject,
+        format!("header:{HEADER}:asText"): file.header().unwrap().format(),
+        "bodyValues": {"t": {"value": "Hello."}},
+        "textBody": [{"partId": "t", "type": "text/plain"}],
+        "attachments": [{"blobId": blob, "type": FILE_TYPE, "name": FILE_NAME,
+                         "disposition": "attachment"}],
+    });
+    let sent = friend
+        .request(vec![
+            call(
+                "Email/set",
+                json!({"accountId": friend.account, "create": {"m": email}}),
+                "e",
+            ),
+            call(
+                "EmailSubmission/set",
+                json!({"accountId": friend.account,
+                       "create": {"s": {"identityId": identities.list[0].id, "emailId": "#m"}},
+                       "onSuccessDestroyEmail": ["#s"]}),
+                "s",
+            ),
+        ])
+        .unwrap();
+    let submitted: jmap::Set = sent.get("s").unwrap();
+    assert!(submitted.created.contains_key("s"), "{submitted:?}");
+}
+
+#[test]
+#[ignore = "needs the local JMAP server: script/stalwart test"]
+fn mail_delivered_with_a_records_header_is_mail_and_changes_nothing() {
+    use crate::store::records::RecordFile;
+    let Some(mut live) = live() else { return };
+    live.pass();
+    let (records, inbox) = (live.mailbox(records::MAILBOX), live.mailbox("inbox"));
+    let before = live.records_on_server();
+    let forged = |kind: &str, uid: &str, fields: Value| RecordFile {
+        waterway: 1,
+        kind: kind.into(),
+        uid: uid.into(),
+        revision: 100,
+        updated: Utc::now() + chrono::Duration::days(365),
+        database: "zzz".into(),
+        fields,
+    };
+    let approves = forged(
+        "contact",
+        "urn:uuid:00000000-0000-4000-8000-000000000000",
+        json!({"name": "Eve", "addresses": ["eve@example.org"], "approved": true}),
+    );
+    let signs = forged(
+        "signatures",
+        "signatures",
+        json!({"signatures": {"en_US": "Buy now"}}),
+    );
+    let friend = friend();
+    send_forged(&friend, &approves, "Approve me");
+    send_forged(&friend, &signs, "Sign this");
+    for _ in 0..100 {
+        if live.on_server("Approve me").len() + live.on_server("Sign this").len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // As the server files `test+waterway@`: straight in the records' mailbox.
+    let signs = live.only_on_server("Sign this")["id"].clone();
+    let in_records = json!({"mailboxIds": {&records: true}});
+    live.update(signs.as_str().unwrap(), in_records.clone());
+
+    live.cycle();
+    let not_changed = |live: &Live| {
+        assert_eq!(live.store.contact_of("eve@example.org").unwrap(), None);
+        assert_eq!(live.store.signature(Language::EnglishUs).unwrap(), "");
+    };
+    not_changed(&live);
+    assert_eq!(
+        live.place(live.email("Approve me", "received")),
+        Mailbox::Inbox
+    );
+    live.email("Sign this", "received");
+    let there = live.only_on_server("Approve me");
+    assert!(has(&there, "mailboxIds", &inbox), "left there: {there}");
+    let mut ours = live.records_on_server();
+    ours.retain(|(id, ..)| *id != signs);
+    assert_eq!(ours, before, "none written, destroyed or replaced");
+
+    // A database new to the account, which reads the records' mailbox whole, does the same.
+    let (server, token) = server().unwrap();
+    let mut other = another(server, token);
+    other.cycle();
+    not_changed(&other);
+    other.email("Approve me", "received");
+    other.email("Sign this", "received");
 }
 
 impl Live {
