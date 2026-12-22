@@ -13,14 +13,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ClickEvent, ClipboardItem, ContentMask, Context,
-    CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla, KeyBinding,
-    KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, ShapedLine,
-    SharedString, Size, StrikethroughStyle, Style, Subscription, Task, TextAlign, TextRun,
-    UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, anchored, deferred, div, fill,
-    point, prelude::*, px, relative, size,
+    AnyElement, App, AvailableSpace, Bounds, ClickEvent, ClipboardEntry, ClipboardItem,
+    ContentMask, Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
+    EventEmitter, FocusHandle, Focusable, Font, FontStyle, FontWeight, GlobalElementId, Hsla,
+    KeyBinding, KeyDownEvent, Keystroke, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, PathBuilder, Pixels, Point, RenderImage, ScrollEvent, ScrollHandle,
+    ShapedLine, SharedString, Size, StrikethroughStyle, Style, Subscription, Task, TextAlign,
+    TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, anchored, deferred, div,
+    fill, point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -92,13 +92,18 @@ const MAX_DEPTH: u8 = 4;
 fn link_url(text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() || text.contains(char::is_whitespace) {
-        None
-    } else if ["https://", "http://", "mailto:"]
-        .iter()
-        .any(|scheme| text.starts_with(scheme))
+        return None;
+    }
+    // Without its scheme, whatever case that's in. A scheme alone goes nowhere.
+    let after = |start: &str| {
+        let head = text.get(..start.len())?;
+        (head.eq_ignore_ascii_case(start) && text.len() > start.len()).then(|| &text[start.len()..])
+    };
+    let schemes = ["https://", "http://", "mailto:"];
+    if let Some((scheme, rest)) = (schemes.iter()).find_map(|scheme| Some((scheme, after(scheme)?)))
     {
-        Some(text.to_string())
-    } else if text.starts_with("www.") {
+        Some(format!("{scheme}{rest}"))
+    } else if after("www.").is_some() {
         Some(format!("https://{text}"))
     } else if address::is_valid(text) {
         Some(format!("mailto:{text}"))
@@ -114,9 +119,11 @@ fn typed_url(text: &str) -> Option<String> {
     if let Some(url) = link_url(text) {
         return Some(url);
     }
-    if text.contains(char::is_whitespace) || text.contains(':') {
+    if text.contains(char::is_whitespace) {
         return None;
     }
+    // A colon is the path's to have (`en.wikipedia.org/wiki/Help:Contents`), not the host's: a
+    // scheme not taken, or a port.
     let host = text.split(['/', '?', '#']).next().unwrap_or_default();
     let labels: Vec<&str> = host.split('.').collect();
     let tld = labels.last().copied().unwrap_or_default();
@@ -131,6 +138,19 @@ fn typed_url(text: &str) -> Option<String> {
         && tld.chars().count() >= 2
         && tld.chars().all(char::is_alphabetic);
     domain.then(|| format!("https://{text}"))
+}
+
+/// The text on the clipboard. Not a file's path, which `ClipboardItem::text` gives where files
+/// were copied: nobody pastes that, least of all into a message.
+fn clipboard_text(cx: &App) -> Option<String> {
+    let item = cx.read_from_clipboard()?;
+    let text: Vec<&str> = (item.entries().iter())
+        .filter_map(|entry| match entry {
+            ClipboardEntry::String(string) => Some(string.text().as_str()),
+            _ => None,
+        })
+        .collect();
+    (!text.is_empty()).then(|| text.concat())
 }
 
 /// How many suggestions the spelling menu lists: one for each of the keys 1–9.
@@ -627,6 +647,8 @@ pub struct TextField {
     /// The text `layout` was laid out for (its `content_version`).
     laid_out: usize,
     spell_key: Option<SpellKey>,
+    /// The words looked up for it, and whether each is right: an edit looks up only its own.
+    checked_words: HashMap<String, bool>,
     /// Where the user is typing. The word ending here isn't flagged until they move on,
     /// like native spellchecking, so half-typed words don't flash red.
     typing_offset: Option<usize>,
@@ -712,11 +734,10 @@ impl TextField {
     pub fn set_rich_text(&mut self, rich: &Rich, muted: Vec<Range<usize>>, cx: &mut Context<Self>) {
         if self.content != rich.text {
             self.content = rich.text.clone();
-            self.selected_range = 0..0;
-            self.selection_reversed = false;
+            self.close_read_only_menu(cx);
+            self.text_changed(0..0);
             self.found.clear();
             self.found_current = None;
-            self.content_changed();
         }
         self.paragraphs = rich.paragraphs.clone();
         self.spans = rich.spans.clone();
@@ -947,6 +968,7 @@ impl TextField {
             found_current: None,
             laid_out: 0,
             spell_key: None,
+            checked_words: HashMap::new(),
             typing_offset: None,
             context_menu: None,
             revision: 0,
@@ -1008,13 +1030,13 @@ impl TextField {
         self
     }
 
-    /// Soft-wraps, grows with its text, and takes line breaks (for a body).
     /// Keeps the cursor `room` above the scroll container's bottom as it scrolls to it.
     pub fn keep_above(mut self, room: f32) -> Self {
         self.bottom_room = px(room);
         self
     }
 
+    /// Soft-wraps, grows with its text, and takes line breaks (for a body).
     pub fn multiline(self, scroll_handle: ScrollHandle) -> Self {
         let mut this = self.wrapping(scroll_handle);
         this.newlines = true;
@@ -1077,13 +1099,48 @@ impl TextField {
         result
     }
 
-    /// After a change to the text.
-    fn content_changed(&mut self) {
+    /// The text changed, and `selection` is what's selected in it now: nothing known of the text
+    /// before (the characters being composed, the styles for what's typed next, the word being
+    /// typed, a menu's word) holds any more. Every change to the text comes through here.
+    fn text_changed(&mut self, selection: Range<usize>) {
+        self.selected_range = selection;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        self.goal_x = None;
+        self.cursor_upstream = false;
+        self.typing_offset = None;
+        self.typing_styles = None;
+        self.context_menu = None;
         self.content_version += 1;
+        self.revision += 1;
+    }
+
+    /// After an edit of the text (`text_changed`): the cursor shown, and it's said.
+    fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autoscroll = true;
+        self.restart_blink(window, cx);
+        self.refresh_spelling(cx);
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
+    }
+
+    /// Changes how the text looks, not what it says: a step of its own to undo.
+    fn restyle(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rich)) {
+        self.start_undo_step();
+        self.with_rich(change);
+        self.revision += 1;
+        cx.emit(TextFieldEvent::Changed);
+        cx.notify();
     }
 
     pub fn selection(&self) -> Range<usize> {
         self.selected_range.clone()
+    }
+
+    /// `offset`, kept within the text and off the middle of a character.
+    fn within_text(&self, offset: usize) -> usize {
+        self.content.floor_char_boundary(offset)
     }
 
     /// Selects `range` (kept within the text) and scrolls it into view.
@@ -1093,16 +1150,9 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let clamp = |mut offset: usize| {
-            offset = offset.min(self.content.len());
-            while !self.content.is_char_boundary(offset) {
-                offset -= 1;
-            }
-            offset
-        };
-        let end = clamp(range.end);
+        let end = self.within_text(range.end);
         self.goal_x = None;
-        self.selected_range = clamp(range.start).min(end)..end;
+        self.selected_range = self.within_text(range.start).min(end)..end;
         self.selection_reversed = false;
         self.selection_changed(window, cx);
     }
@@ -1143,11 +1193,9 @@ impl TextField {
             self.paragraphs = vec![Paragraph::default(); text.split('\n').count()];
             self.spans.clear();
         }
-        self.selected_range = cursor..cursor;
-        self.content_changed();
-        self.typing_offset = None;
-        self.context_menu = None;
-        self.revision += 1;
+        let cursor = self.within_text(cursor);
+        self.text_changed(cursor..cursor);
+        self.last_edit = None;
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.refresh_spelling(cx);
@@ -1492,19 +1540,21 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let new_text = if self.newlines {
-            new_text.to_owned()
-        } else {
-            new_text.replace(['\n', '\r'], " ")
-        };
+        // Line breaks as they're kept, each one character, whatever wrote them.
+        let mut new_text = new_text.replace("\r\n", "\n").replace('\r', "\n");
+        if !self.newlines {
+            new_text = new_text.replace('\n', " ");
+        }
         if kind == EditKind::Other || self.last_edit != Some(kind) {
             self.push_undo();
         }
         self.last_edit = Some(kind);
         self.redo_stack.clear();
+        // Typing goes on in the styles picked for it (⌘B, then a word).
+        let typing_styles = self.typing_styles.take();
 
         if self.rich {
-            let styles = self.typing_styles.clone();
+            let styles = typing_styles.clone();
             self.with_rich(|rich| {
                 let styles = styles.unwrap_or_else(|| rich.typing_styles(range.start));
                 rich.replace(range.clone(), &new_text, &styles);
@@ -1517,23 +1567,12 @@ impl TextField {
             self.content.replace_range(range.clone(), &new_text);
         }
         let cursor = range.start + new_text.len();
-        self.selected_range = cursor..cursor;
-        self.selection_reversed = false;
-        self.marked_range = None;
-        self.goal_x = None;
-        self.cursor_upstream = false;
-        self.content_changed();
+        self.text_changed(cursor..cursor);
+        self.typing_styles = typing_styles;
         self.typing_offset = (kind == EditKind::Typing
             && new_text.chars().last().is_some_and(char::is_alphanumeric))
         .then_some(cursor);
-        self.context_menu = None;
-        self.revision += 1;
-        self.autoscroll = true;
-        self.restart_blink(window, cx);
-        self.refresh_spelling(cx);
-        window.notify_text_input_changed(&self.focus_handle);
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
+        self.edited(window, cx);
         if self.rich && kind == EditKind::Typing && new_text == " " {
             self.autoformat(cursor, window, cx);
         }
@@ -1548,20 +1587,15 @@ impl TextField {
         let Some(paragraph) = self.paragraphs.get(line).cloned() else {
             return;
         };
-        let typed = &self.content[start..cursor];
-        let numbered = typed.len() > 2
-            && typed.ends_with(". ")
-            && typed[..typed.len() - 2]
-                .bytes()
-                .all(|byte| byte.is_ascii_digit());
-        let kind = match typed {
+        let kind = match &self.content[start..cursor] {
             "- " | "* " | "• " => Some(Kind::Item {
                 depth: 0,
                 numbered: false,
                 continued: false,
             }),
             "> " => None,
-            _ if numbered => Some(Kind::Item {
+            // Not another number: `24. ` starts a date as often as a list, which would be 1.
+            "1. " => Some(Kind::Item {
                 depth: 0,
                 numbered: true,
                 continued: false,
@@ -1598,25 +1632,21 @@ impl TextField {
         }
     }
 
+    /// What's next is an edit of its own to undo, whatever came before it.
+    fn start_undo_step(&mut self) {
+        self.push_undo();
+        self.redo_stack.clear();
+        self.last_edit = None;
+    }
+
     fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         self.content = snapshot.content;
         self.paragraphs = snapshot.paragraphs;
         self.spans = snapshot.spans;
-        self.selected_range = snapshot.selection;
-        self.selection_reversed = false;
-        self.marked_range = None;
-        self.cursor_upstream = false;
-        self.content_changed();
-        self.typing_offset = None;
+        self.text_changed(snapshot.selection);
         self.last_edit = None;
-        self.context_menu = None;
-        self.revision += 1;
-        self.autoscroll = true;
-        self.refresh_spelling(cx);
-        window.notify_text_input_changed(&self.focus_handle);
+        self.edited(window, cx);
         self.follow_link_popup(window, cx);
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
     }
 
     fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
@@ -1692,9 +1722,7 @@ impl TextField {
         cx: &mut Context<Self>,
         change: impl FnMut(&mut Paragraph),
     ) {
-        self.push_undo();
-        self.redo_stack.clear();
-        self.last_edit = None;
+        self.start_undo_step();
         let count = self.content.split('\n').count();
         self.paragraphs.resize(count, Paragraph::default());
         let end = lines.end.min(count);
@@ -1800,7 +1828,7 @@ impl TextField {
                 return self.paste_rich(&fragment, window, cx);
             }
         }
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        if let Some(text) = clipboard_text(cx) {
             let start = self.selected_range.start;
             self.edit(
                 self.selected_range.clone(),
@@ -1821,24 +1849,12 @@ impl TextField {
     /// Puts `fragment` where the selection is, its formatting and its paragraphs' kinds too.
     fn paste_rich(&mut self, fragment: &Rich, window: &mut Window, cx: &mut Context<Self>) {
         let range = self.selected_range.clone();
-        self.push_undo();
-        self.last_edit = None;
-        self.redo_stack.clear();
+        self.start_undo_step();
         self.with_rich(|rich| rich.replace_with(range.clone(), fragment, true));
         let cursor = range.start + fragment.text.len();
-        self.selected_range = cursor..cursor;
-        self.selection_reversed = false;
-        self.marked_range = None;
-        self.goal_x = None;
-        self.content_changed();
-        self.context_menu = None;
-        self.revision += 1;
-        self.autoscroll = true;
-        self.restart_blink(window, cx);
-        self.refresh_spelling(cx);
-        window.notify_text_input_changed(&self.focus_handle);
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
+        self.text_changed(cursor..cursor);
+        self.edited(window, cx);
+        self.follow_link_popup(window, cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -1907,13 +1923,7 @@ impl TextField {
             cx.notify();
             return;
         }
-        self.push_undo();
-        self.redo_stack.clear();
-        self.last_edit = None;
-        self.with_rich(|rich| rich.toggle_style(range, style));
-        self.revision += 1;
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
+        self.restyle(cx, |rich| rich.toggle_style(range, style));
     }
 
     fn toggle_bold(&mut self, _: &ToggleBold, _: &mut Window, cx: &mut Context<Self>) {
@@ -2000,7 +2010,7 @@ impl TextField {
             (start..end, links.first().map(|(_, url)| (*url).clone()))
         };
         let prefill = url.clone().unwrap_or_else(|| {
-            let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
+            let clipboard = clipboard_text(cx);
             [clipboard.as_deref(), Some(&self.content[range.clone()])]
                 .into_iter()
                 .flatten()
@@ -2060,8 +2070,14 @@ impl TextField {
                 return;
             }
         };
-        let range = popup.range.clone();
-        if url != popup.url {
+        let (range, was_link) = (popup.range.clone(), popup.url.is_some());
+        // Not if that's what all of the words link to already. One link's URL isn't all of them:
+        // a selection can go past it, or over another.
+        let linked = url.as_ref().is_some_and(|url| {
+            (self.link_span_around(range.start))
+                .is_some_and(|(link, to)| to == *url && link.end >= range.end)
+        });
+        if !linked && (url.is_some() || was_link) {
             self.set_link(range.clone(), url, cx);
         }
         // Typing goes on after the words, not over them (a link doesn't go on as typed).
@@ -2103,13 +2119,7 @@ impl TextField {
                 range.start, range.end
             )),
         }
-        self.push_undo();
-        self.redo_stack.clear();
-        self.last_edit = None;
-        self.with_rich(|rich| rich.set_link(range, url));
-        self.revision += 1;
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
+        self.restyle(cx, |rich| rich.set_link(range, url));
     }
 
     /// Closes the link popup, if it's open, the text's words as they are: the keyboard back in
@@ -2254,13 +2264,7 @@ impl TextField {
         if plain.spans == self.spans {
             return;
         }
-        self.push_undo();
-        self.redo_stack.clear();
-        self.last_edit = None;
-        self.with_rich(|rich| rich.unstyle(range));
-        self.revision += 1;
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
+        self.restyle(cx, |rich| rich.unstyle(range));
     }
 
     /// ⌘⌥1–3 a heading (again: text), ⌘⌥0 text, ⌘⇧7 and ⌘⇧8 a numbered or bulleted list (again:
@@ -2338,10 +2342,14 @@ impl TextField {
 
     // MARK: Mouse
 
-    /// The place in the text under the mouse (see `cursor_upstream`).
+    /// The place in the text under the mouse (see `cursor_upstream`): in the text as it is now,
+    /// which a click can be ahead of (it isn't drawn again first, as it is for a key).
     fn place_for_mouse_position(&self, position: Point<Pixels>) -> (usize, bool) {
         match &self.layout {
-            Some(layout) => layout.place_for_position(position - layout.text_origin),
+            Some(layout) => {
+                let (offset, upstream) = layout.place_for_position(position - layout.text_origin);
+                (self.within_text(offset), upstream)
+            }
             None => (0, false),
         }
     }
@@ -2359,6 +2367,8 @@ impl TextField {
         self.hide_link_tip(cx);
         self.context_menu = None;
         self.goal_x = None;
+        // What was being composed (`´` before its letter) stays as it is: macOS isn't told.
+        self.marked_range = None;
         let place = self.place_for_mouse_position(event.position);
         let offset = place.0;
         match event.click_count {
@@ -2599,13 +2609,8 @@ impl TextField {
         };
         crate::debug_log(format_args!("added diacritics: {word} → {fixed}"));
         let (selection, reversed) = (self.selected_range.clone(), self.selection_reversed);
-        // The word keeps its own styles (bold, say), not those of what's before it.
-        let first = word.chars().next().map_or(0, char::len_utf8);
-        let styles = self
-            .rich
-            .then(|| self.rich_text().typing_styles(range.start + first));
-        let typing_styles = std::mem::replace(&mut self.typing_styles, styles);
-        self.edit(range.clone(), &fixed, EditKind::Other, window, cx);
+        let typing_styles = self.typing_styles.take();
+        self.replace_word(range.clone(), &fixed, window, cx);
         self.typing_styles = typing_styles;
         let shift = |offset: usize| {
             if offset >= range.end {
@@ -2617,6 +2622,23 @@ impl TextField {
         self.selected_range = shift(selection.start)..shift(selection.end);
         self.selection_reversed = reversed;
         window.notify_text_selection_changed(&self.focus_handle);
+    }
+
+    /// Puts `text` in place of the word at `range`, as it looks: with the styles over all of it
+    /// (bold, say, and a link), not those of what's before it, which is what's typed there.
+    fn replace_word(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let over =
+            |span: &&rich::Span| span.range.start <= range.start && range.end <= span.range.end;
+        let styles = (self.spans.iter().filter(over)).map(|span| span.style.clone());
+        self.typing_styles = Some(styles.collect());
+        self.edit(range, text, EditKind::Other, window, cx);
+        self.typing_styles = None;
     }
 
     // MARK: Spelling
@@ -2639,22 +2661,29 @@ impl TextField {
         if self.spell_key.as_ref() == Some(&key) {
             return;
         }
-        self.misspelled = self.find_misspellings(spelling, true);
+        // Looked up in another language, or before a word was learned: not to go by.
+        let same_words = self.spell_key.as_ref().is_some_and(|before| {
+            before.language == key.language && before.spelling_generation == key.spelling_generation
+        });
+        if !same_words {
+            self.checked_words.clear();
+        }
+        let being_typed = (self.typing_offset).filter(|_| self.selected_range.is_empty());
+        let mut misspelled = words_to_check(&self.content);
+        misspelled.retain(|range| {
+            if Some(range.end) == being_typed {
+                return false;
+            }
+            let word = &self.content[range.clone()];
+            let correct = self.checked_words.get(word).copied().unwrap_or_else(|| {
+                let correct = spelling.is_correct(self.language, word);
+                self.checked_words.insert(word.to_string(), correct);
+                correct
+            });
+            !correct
+        });
+        self.misspelled = misspelled;
         self.spell_key = Some(key);
-    }
-
-    /// The misspelled words; with `skip_typing`, not the word being typed.
-    fn find_misspellings(&self, spelling: &Spelling, skip_typing: bool) -> Vec<Range<usize>> {
-        let being_typed = self
-            .typing_offset
-            .filter(|_| skip_typing && self.selected_range.is_empty());
-        words_to_check(&self.content)
-            .into_iter()
-            .filter(|range| {
-                let word = &self.content[range.clone()];
-                Some(range.end) != being_typed && !spelling.is_correct(self.language, word)
-            })
-            .collect()
     }
 
     /// The misspelled word whose menu is open (from ⌘S or a right-click), if one is.
@@ -2665,10 +2694,12 @@ impl TextField {
 
     /// Every misspelled word, including the one being typed: what ⌘S goes through.
     pub fn misspellings(&self, cx: &App) -> Vec<Range<usize>> {
-        match cx.try_global::<Spelling>() {
-            Some(spelling) if self.spellcheck => self.find_misspellings(spelling, false),
-            _ => Vec::new(),
-        }
+        let Some(spelling) = cx.try_global::<Spelling>().filter(|_| self.spellcheck) else {
+            return Vec::new();
+        };
+        let mut words = words_to_check(&self.content);
+        words.retain(|range| !spelling.is_correct(self.language, &self.content[range.clone()]));
+        words
     }
 
     pub fn revision(&self) -> usize {
@@ -2976,13 +3007,7 @@ impl TextField {
         };
         // The text may have changed while the menu was open.
         if self.content.get(misspelling.range.clone()) == Some(misspelling.word.as_str()) {
-            self.edit(
-                misspelling.range.clone(),
-                &replacement,
-                EditKind::Other,
-                window,
-                cx,
-            );
+            self.replace_word(misspelling.range.clone(), &replacement, window, cx);
             resolved(menu.anchor, misspelling.range, replacement.len(), cx);
         }
         cx.notify();
@@ -3253,7 +3278,11 @@ impl TextField {
             );
             items.push(
                 menu_item("paste", key, "Paste", true, &colors)
-                    .on_click(close_and(|this, window, cx| this.paste(&Paste, window, cx)))
+                    // As ⌘V: what the field's in may take what's copied itself (files).
+                    .on_click(close_and(|this, window, cx| {
+                        window.focus(&this.focus_handle, cx);
+                        window.dispatch_action(Box::new(Paste), cx);
+                    }))
                     .into_any_element(),
             );
         }
@@ -3414,6 +3443,19 @@ impl TextField {
 
     fn range_from_utf16(&self, range_utf16: &Range<usize>) -> Range<usize> {
         self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
+    }
+}
+
+/// Off screen, text being composed (a dead key's `´`), as macOS's text system gives it.
+#[cfg(feature = "ui-tests")]
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = text_field, no_json)]
+pub struct ComposeText(pub String);
+
+#[cfg(feature = "ui-tests")]
+impl TextField {
+    fn compose_text(&mut self, text: &ComposeText, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_and_mark_text_in_range(None, &text.0, None, window, cx);
     }
 }
 
@@ -4065,6 +4107,34 @@ fn shaped_text(
     shown
 }
 
+/// The numbers of a text's list items, counted as its paragraphs go by (`rich::item_number` says
+/// one alone, looking back over its list).
+#[derive(Default)]
+struct ItemNumbers {
+    /// The last number at each depth of the list.
+    last: Vec<usize>,
+}
+
+impl ItemNumbers {
+    /// The number of the next paragraph, of `kind`: 0 if it isn't a list's item.
+    fn next(&mut self, kind: &Kind) -> usize {
+        let Kind::Item {
+            depth, continued, ..
+        } = kind
+        else {
+            self.last.clear();
+            return 0;
+        };
+        let depth = *depth as usize;
+        self.last.resize(depth + 1, 0);
+        // A paragraph that goes on with an item is that item's.
+        if !continued {
+            self.last[depth] += 1;
+        }
+        self.last[depth]
+    }
+}
+
 /// Shapes the field's text line by line, wrapped to `width` if given: its lines, their total
 /// height, and the images drawn among text. A paragraph of images alone that load (or don't, but
 /// are nothing then) is a figure: the images, as big as they are, side by side as many as fit
@@ -4122,6 +4192,7 @@ fn layout_lines(
     let mut start = 0;
     let mut y = px(0.);
     let mut gap_top = None;
+    let mut numbers = ItemNumbers::default();
     for (index, text) in content.split('\n').enumerate() {
         if let Some((line, height)) = field.gap
             && line == index
@@ -4151,6 +4222,7 @@ fn layout_lines(
 
         let mut indent = px(BAR_INDENT) * paragraph.quote as f32;
         let mut marker = None;
+        let number = numbers.next(&paragraph.kind);
         if let Kind::Item {
             depth,
             numbered,
@@ -4160,7 +4232,7 @@ fn layout_lines(
             indent += font_size * ITEM_INDENT * (depth as f32 + 1.);
             if !continued {
                 let shown: SharedString = if numbered {
-                    format!("{}.", rich::item_number(&field.paragraphs, index)).into()
+                    format!("{number}.").into()
                 } else {
                     bullet(depth).to_string().into()
                 };
@@ -4576,6 +4648,18 @@ fn runs(
         drawn,
     } = context;
     let marked = field.marked_range.as_ref();
+    // Of what the text has all along it, what's over this stretch: each run looks through that.
+    let over = |other: &&Range<usize>| other.start < range.end && range.start < other.end;
+    let over_range = |ranges: &'_ [Range<usize>]| -> Vec<Range<usize>> {
+        ranges.iter().filter(over).cloned().collect()
+    };
+    let spans: Vec<&Span> = (field.spans.iter())
+        .filter(|span| over(&&span.range))
+        .collect();
+    let drawn = over_range(drawn);
+    let misspelled = over_range(&field.misspelled);
+    let muted_parts = over_range(&field.muted);
+    let faint_parts = over_range(&field.faint);
     let mut runs = Vec::new();
     let mut run_start = range.start;
     let first = boundaries.partition_point(|&boundary| boundary <= range.start);
@@ -4593,7 +4677,7 @@ fn runs(
             bold,
             ..RunStyle::default()
         };
-        for span in field.spans.iter().filter(|span| within(&span.range)) {
+        for span in spans.iter().filter(|span| within(&span.range)) {
             match &span.style {
                 rich::Style::Bold => style.bold = true,
                 rich::Style::Italic => style.italic = true,
@@ -4623,13 +4707,13 @@ fn runs(
             continue;
         }
         let is_marked = marked.is_some_and(within);
-        let is_misspelled = field.misspelled.iter().any(within);
-        let is_muted = muted || style.image || field.muted.iter().any(within);
-        let is_faint = field.faint.iter().any(within);
+        let is_misspelled = misspelled.iter().any(within);
+        let is_muted = muted || style.image || muted_parts.iter().any(within);
+        let is_faint = faint_parts.iter().any(within);
         // The em space an image's picture is drawn over: in the system's font, where it's an em
         // wide (the app's font has none).
         let is_picture = run.len() == rich::IMAGE.len_utf8()
-            && field.spans.iter().any(|span| {
+            && spans.iter().any(|span| {
                 matches!(span.style, rich::Style::Image(_)) && span.range.start == run.start
             });
         let is_found =
@@ -5216,7 +5300,7 @@ impl Render for TextField {
                 })
                 .on_action(cx.listener(Self::copy))
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-                // An image's menu (`open_image_menu`).
+                // An image's menu, or a link's (`open_read_only_menu`).
                 .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
@@ -5237,7 +5321,7 @@ impl Render for TextField {
                 .into_any_element();
         }
         self.refresh_spelling(cx);
-        div()
+        let field = div()
             .key_context("TextField")
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
@@ -5293,7 +5377,10 @@ impl Render for TextField {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_move(cx.listener(Self::on_mouse_move));
+        #[cfg(feature = "ui-tests")]
+        let field = field.on_action(cx.listener(Self::compose_text));
+        field
             .child(TextFieldElement { field: cx.entity() })
             .children(self.render_context_menu(cx))
             .children(self.render_link_popup(window, cx))
@@ -5532,6 +5619,12 @@ mod tests {
             Some("mailto:me@example.com".into())
         );
         assert_eq!(url("kód.sk"), Some("https://kód.sk".into()));
+        // A scheme in capitals is one, and a path may have a colon.
+        assert_eq!(url("HTTPS://A.example"), Some("https://A.example".into()));
+        assert_eq!(
+            url("en.wikipedia.org/wiki/Help:Contents"),
+            Some("https://en.wikipedia.org/wiki/Help:Contents".into())
+        );
         for words in [
             "our site",
             "hello",
@@ -5540,9 +5633,54 @@ mod tests {
             "-a.com",
             "a..com",
             "x:y.com",
+            "example.com:8080",
+            "https://",
+            "MAILTO:",
+            "www.",
             "",
         ] {
             assert_eq!(url(words), None, "{words}");
+        }
+    }
+
+    #[test]
+    fn list_items_count_as_their_text_goes_by() {
+        let item = |depth, continued| Kind::Item {
+            depth,
+            numbered: true,
+            continued,
+        };
+        let kinds = [
+            item(0, false),
+            item(0, true),
+            item(1, false),
+            item(1, false),
+            item(2, false),
+            item(0, false),
+            item(1, false),
+            Kind::Text,
+            item(1, false),
+            item(0, false),
+        ];
+        let paragraphs: Vec<Paragraph> = (kinds.iter())
+            .map(|kind| Paragraph {
+                kind: kind.clone(),
+                ..Paragraph::default()
+            })
+            .collect();
+        let mut numbers = ItemNumbers::default();
+        let counted: Vec<usize> = kinds.iter().map(|kind| numbers.next(kind)).collect();
+        assert_eq!(counted, [1, 1, 1, 2, 1, 2, 1, 0, 1, 1]);
+        for (index, number) in counted.iter().enumerate() {
+            if !matches!(
+                kinds[index],
+                Kind::Item {
+                    continued: true,
+                    ..
+                }
+            ) {
+                assert_eq!(rich::item_number(&paragraphs, index), *number, "{index}");
+            }
         }
     }
 

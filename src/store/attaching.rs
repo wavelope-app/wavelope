@@ -34,9 +34,7 @@ impl Store {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "attachment".into());
         self.attach(id, &name, &mime_type_of(&name), meta.len(), |path| {
-            fs::copy(source, path)
-                .with_context(|| format!("copying {}", source.display()))
-                .map(|_| ())
+            copy_file(source, path)
         })
     }
 
@@ -101,22 +99,27 @@ impl Store {
     }
 
     /// Rows for `files` (another message's: a forward's), on draft `id`: each the same blob,
-    /// no file of its own (opened, it downloads as any attachment does). Returns them.
+    /// no file of its own (opened, it downloads as any attachment does), or for one that's still
+    /// to upload, a copy of its file. One that's neither is left out. Returns them.
     pub fn carry_attachments(&self, id: EmailId, files: &[Attachment]) -> Result<Vec<Attachment>> {
         self.in_transaction(|store| {
             store.ensure_draft(id)?;
             let mut carried = Vec::new();
             for file in files {
-                let Some(blob_id) = file.blob_id.as_deref() else {
-                    continue;
+                let (name, mime_type) = (&file.name, &file.mime_type);
+                let blob = file.blob_id.as_deref();
+                let copy = file.path.as_deref().filter(|path| path.is_file());
+                let attachment = match (blob, copy) {
+                    (Some(blob), _) => {
+                        store.add_attachment(id, name, mime_type, file.size, Some(blob))?
+                    }
+                    (None, Some(path)) => {
+                        let copied = store
+                            .attach(id, name, mime_type, file.size, |to| copy_file(path, to))?;
+                        copied.id
+                    }
+                    (None, None) => continue,
                 };
-                let attachment = store.add_attachment(
-                    id,
-                    &file.name,
-                    &file.mime_type,
-                    file.size,
-                    Some(blob_id),
-                )?;
                 if let Some(content_id) = &file.content_id {
                     store.set_content_id(attachment, content_id)?;
                 }
@@ -231,6 +234,11 @@ impl Store {
         }
         Ok(())
     }
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<()> {
+    fs::copy(from, to).with_context(|| format!("copying {}", from.display()))?;
+    Ok(())
 }
 
 /// A file's type by its name's extension, as macOS would say it for the common ones; anything

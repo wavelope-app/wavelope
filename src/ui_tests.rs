@@ -27,6 +27,7 @@ mod copies;
 mod delete;
 mod diacritics;
 mod dock;
+mod drafts;
 mod drawers;
 mod edit_contact;
 mod empty;
@@ -58,6 +59,7 @@ mod thread;
 mod trash;
 mod vacuum;
 mod wheel;
+mod writing;
 
 use std::{
     collections::BTreeMap,
@@ -108,6 +110,8 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
     ("compose", compose::run),
+    ("drafts", drafts::run),
+    ("writing", writing::run),
     ("recipients", recipients::run),
     ("pills", pills::run),
     ("copies", copies::run),

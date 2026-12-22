@@ -489,14 +489,16 @@ pub fn words_to_check(text: &str) -> Vec<Range<usize>> {
         }
     }
 
+    // Both in the text's order: each word is held against the next one skipped.
+    let mut skipped = skipped.into_iter().peekable();
     text.unicode_word_indices()
-        .filter(|(_, word)| !word.chars().any(|c| c.is_numeric()))
-        .map(|(start, word)| start..start + word.len())
-        .filter(|word| {
-            !skipped
-                .iter()
-                .any(|skip| skip.start < word.end && word.start < skip.end)
+        .map(|(start, word)| (start..start + word.len(), word))
+        .filter(|(range, word)| {
+            while skipped.next_if(|skip| skip.end <= range.start).is_some() {}
+            let skip = skipped.peek().is_some_and(|skip| skip.start < range.end);
+            !skip && !word.chars().any(char::is_numeric)
         })
+        .map(|(range, _)| range)
         .collect()
 }
 
@@ -515,6 +517,10 @@ mod tests {
             ["I'm", "at", "in", "room", "today"]
         );
         assert_eq!(words("see https://gpui.rs now"), ["see", "now"]);
+        assert_eq!(
+            words("a@b.sk to www.c.sk and https://d.sk/e?f=g, then me@h.sk"),
+            ["to", "and", "then"]
+        );
         assert_eq!(
             words("—a dash is not a signature"),
             ["a", "dash", "is", "not", "a", "signature"]

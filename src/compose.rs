@@ -154,8 +154,8 @@ struct Suggesting {
     /// What they were suggested for.
     query: String,
     items: Vec<Suggestion>,
-    /// The one Return picks.
-    selected: usize,
+    /// The one Return picks: none for an address typed whole that none of them is.
+    selected: Option<usize>,
 }
 
 /// A contact's picture in the suggestions, across.
@@ -335,7 +335,7 @@ impl Field {
         matches!(self, Field::Subject | Field::Body)
     }
 
-    /// Addresses, shown as the app shows them (`TextField::address_list`).
+    /// Addresses: its recipients are pills, before what's typed.
     fn addresses(self) -> bool {
         matches!(self, Field::To | Field::Cc | Field::Bcc)
     }
@@ -500,7 +500,7 @@ fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<
 pub enum ComposeEvent {
     /// Closed: what's written is kept as a draft, `kept` (or dropped, if there's nothing).
     Closed { kept: Option<EmailId> },
-    /// Discarded: its draft went to the trash.
+    /// Discarded: its draft is deleted for good (⌘Z brings it back).
     Discarded,
     /// Sent, as the message `id` (`MailEvent::Sent` says where its sheet was, for the
     /// envelope).
@@ -834,7 +834,6 @@ impl ComposeView {
         this
     }
 
-    /// What's being written, in its sheet's top right corner (where a message's date is).
     /// What's being written, under my name beside its sheet.
     pub fn heading(&self) -> &'static str {
         match self.kind {
@@ -994,7 +993,7 @@ impl ComposeView {
                 .suggesting
                 .take()
                 .filter(|suggesting| suggesting.field == field && suggesting.query == before.trim())
-                .and_then(|suggesting| suggesting.items.get(suggesting.selected).cloned());
+                .and_then(|suggesting| suggesting.items.get(suggesting.selected?).cloned());
             let done = match suggested {
                 Some(suggestion) if done.len() == 1 => {
                     debug_log(format_args!("picked suggestion {}", suggestion.address));
@@ -1111,6 +1110,18 @@ impl ComposeView {
     ) {
         let Some(slot) = field.slot().filter(|slot| index < self.pills[*slot].len()) else {
             return;
+        };
+        // What's typed already goes in as pills first, not lost to the one to edit: before it, if
+        // they go where another being edited was.
+        let index = if edit {
+            let count = self.pills[slot].len();
+            let editing = self.editing.as_ref().filter(|(other, ..)| *other == field);
+            let at = editing.map_or(count, |(_, at, _)| *at);
+            self.finish_typing(field, window, cx);
+            let added = self.pills[slot].len() - count;
+            if at <= index { index + added } else { index }
+        } else {
+            index
         };
         let address = self.pills[slot].remove(index);
         let input = self.field(field).clone();
@@ -1296,11 +1307,11 @@ impl ComposeView {
             "suggested for \"{query}\": {}",
             shown.join(", ")
         ));
-        // An address typed whole is the one highlighted, whatever comes before it.
-        let selected = items
-            .iter()
+        // An address typed whole is the one highlighted, whatever comes before it. If it's none of
+        // theirs (only in one: `novakova@…` in `jana.novakova@…`), nothing is: it goes in as typed.
+        let selected = (items.iter())
             .position(|item| item.address.eq_ignore_ascii_case(query))
-            .unwrap_or(0);
+            .or_else(|| (!address::is_valid(query)).then_some(0));
         self.suggesting = Some(Suggesting {
             field,
             query: query.to_string(),
@@ -1309,11 +1320,17 @@ impl ComposeView {
         });
     }
 
-    /// ↓ (or ↑, `step` -1) in the suggestions: the next one, around.
+    /// ↓ (or ↑, `step` -1) in the suggestions: the next one, around; from none, the first (or
+    /// last).
     fn step_suggestion(&mut self, step: isize, cx: &mut Context<Self>) {
         if let Some(suggesting) = &mut self.suggesting {
             let count = suggesting.items.len() as isize;
-            suggesting.selected = (suggesting.selected as isize + step).rem_euclid(count) as usize;
+            let from = match suggesting.selected {
+                Some(index) => index as isize,
+                None if step > 0 => -1,
+                None => 0,
+            };
+            suggesting.selected = Some((from + step).rem_euclid(count) as usize);
             cx.notify();
         }
     }
@@ -1350,7 +1367,7 @@ impl ComposeView {
     fn render_suggestions(&self, suggesting: &Suggesting, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme(cx).clone();
         let rows = suggesting.items.iter().enumerate().map(|(index, item)| {
-            let selected = index == suggesting.selected;
+            let selected = suggesting.selected == Some(index);
             let (text, faint) = if selected {
                 (theme.accent_text, theme.accent_text.opacity(0.75))
             } else {
@@ -1409,7 +1426,7 @@ impl ComposeView {
                 .child(address)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if let Some(suggesting) = this.suggesting.as_mut().filter(|_| *hovered) {
-                        suggesting.selected = index;
+                        suggesting.selected = Some(index);
                         cx.notify();
                     }
                 }))
@@ -1477,7 +1494,7 @@ impl ComposeView {
             .suggesting
             .as_ref()
             .filter(|suggesting| Some(suggesting.field) == self.focused_field(window, cx))
-            .map(|suggesting| suggesting.selected);
+            .and_then(|suggesting| suggesting.selected);
         if let Some(index) = highlighted {
             self.pick_suggestion(index, window, cx);
         }
@@ -1561,13 +1578,15 @@ impl ComposeView {
         if self.language_fixed {
             return;
         }
-        let to = self.recipients(Field::To, cx);
+        let mut to = self.recipients(Field::To, cx);
+        to.retain(|recipient| address::is_valid(&recipient.email));
+        if to.is_empty() {
+            return;
+        }
         let rules = cx.global::<Store>().language_rules();
         let rules = rules.log_err("read the language rules").unwrap_or_default();
-        let language = to
-            .iter()
-            .filter(|recipient| address::is_valid(&recipient.email))
-            .find_map(|recipient| languages::language_for(&recipient.email, &rules));
+        let language =
+            (to.iter()).find_map(|recipient| languages::language_for(&recipient.email, &rules));
         if let Some(language) = language
             && language != self.language
         {
@@ -1626,19 +1645,37 @@ impl ComposeView {
         {
             return Ok(());
         }
-        let id = cx
+        self.keep(draft, cx)?;
+        Ok(())
+    }
+
+    /// `draft` saved, with the files it carries: its id. As a new one if it's no longer a draft
+    /// here (deleted on the server, sent from another window): nothing written is lost.
+    fn keep(&mut self, draft: Draft, cx: &mut App) -> Result<EmailId> {
+        let (id, files) = cx
             .global::<Store>()
-            .save_draft(self.draft_id, &draft, Utc::now())
+            .save_draft_with_files(self.draft_id, &draft, &self.files, Utc::now())
             .context("Couldn't save the draft")?;
-        if self.draft_id.is_none() {
+        if self.draft_id != Some(id) {
             log::debug!("saved draft {id}");
         }
         self.draft_id = Some(id);
         self.saved = Some(draft);
-        self.carry_files(id, cx);
+        if let Some(files) = files {
+            self.files_carried(files);
+        }
         self.error = None;
         mail::draft_changed(cx);
-        Ok(())
+        Ok(id)
+    }
+
+    /// Whether the draft saved is still one here. A failed read says it is: what's done with it
+    /// next fails, and says so.
+    fn still_draft(&self, cx: &App) -> bool {
+        self.draft_id.is_some_and(|id| {
+            let in_drafts = cx.global::<Store>().in_drafts(id);
+            in_drafts.log_err("look for the draft").unwrap_or(true)
+        })
     }
 
     /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied.
@@ -1659,6 +1696,10 @@ impl ComposeView {
             }
         } else {
             self.save(cx)?;
+        }
+        // Deleted or sent elsewhere, with nothing written since: there's none to keep.
+        if !self.still_draft(cx) {
+            self.draft_id = None;
         }
         if let Some(id) = self.draft_id {
             let from = self.visible_sheet_bounds().map(|bounds| flight::Origin {
@@ -1716,19 +1757,14 @@ impl ComposeView {
         if self.finished {
             return;
         }
-        if !self.try_save(cx) {
+        // Deleted or sent elsewhere already: nothing to delete, and that message is left alone.
+        let gone = self.draft_id.is_some() && !self.still_draft(cx);
+        if !gone && !self.try_save(cx) {
             return;
         }
-        if let Some(id) = self.draft_id {
-            // Another editor may already have sent it. Never trash its sent thread.
-            let result = cx.global::<Store>().in_drafts(id).and_then(|in_drafts| {
-                if in_drafts {
-                    mail::mail(cx).update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx))
-                } else {
-                    Ok(None)
-                }
-            });
-            match result {
+        if let Some(id) = self.draft_id.filter(|_| !gone) {
+            let mail = mail::mail(cx);
+            match mail.update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
                 Ok(Some(_)) => log::info!("discarded draft {id}"),
                 Ok(None) => {}
                 Err(error) => {
@@ -1750,6 +1786,15 @@ impl ComposeView {
         // Saved first, as it is (sent as it started, all the same): a save still to come would
         // take away what's said here.
         self.touched = true;
+        // The draft deleted meanwhile (on the server, say): kept again, to send. One that's been
+        // sent stays as it is, and sending it again is refused.
+        let gone = self.draft_id.is_some_and(|id| {
+            let email = cx.global::<Store>().email(id);
+            email.is_ok_and(|email| email.is_none())
+        });
+        if gone {
+            self.saved = None;
+        }
         if !self.try_save(cx) {
             return;
         }
@@ -1807,12 +1852,12 @@ impl ComposeView {
         cx.emit(ComposeEvent::Sent { id });
     }
 
-    /// The part of the sheet on screen, in the window.
     /// How tall its sheet was drawn last (a reply's, to fold up in its thread once it's sent).
     pub fn sheet_height(&self) -> Option<f32> {
         Some(self.sheet_bounds.get()?.size.height.as_f32())
     }
 
+    /// The part of the sheet on screen, in the window.
     fn visible_sheet_bounds(&self) -> Option<Bounds<Pixels>> {
         let sheet = self.sheet_bounds.get()?;
         let visible = sheet.intersect(&self.scroll.bounds());
@@ -1985,11 +2030,7 @@ impl ComposeView {
             .map(|(_, index)| index);
         (self.pills(field).iter().enumerate())
             .map(|(index, address)| {
-                let (kind, label) = pills::label(address, &self.contacts);
-                let contact = matches!(kind, pills::Kind::Contact | pills::Kind::Blocked)
-                    .then(|| pills::contact_of(address, &self.contacts))
-                    .flatten()
-                    .map(|contact| contact.id);
+                let (kind, label, contact) = pills::label(address, &self.contacts);
                 let picture = contact
                     .filter(|_| kind == pills::Kind::Contact)
                     .and_then(|contact| avatars::of(contact, cx));
@@ -2343,8 +2384,11 @@ impl Render for ComposeView {
             .on_action(cx.listener(|this, _: &SuggestNext, _, cx| this.step_suggestion(1, cx)))
             .on_action(cx.listener(|this, _: &SuggestPrevious, _, cx| this.step_suggestion(-1, cx)))
             .on_action(cx.listener(|this, _: &PickSuggestion, window, cx| {
-                let index = this.suggesting.as_ref().map_or(0, |s| s.selected);
-                this.pick_suggestion(index, window, cx)
+                match this.suggesting.as_ref().and_then(|s| s.selected) {
+                    Some(index) => this.pick_suggestion(index, window, cx),
+                    // An address typed whole: as Return with nothing suggested.
+                    None => this.next_field(&NextField, window, cx),
+                }
             }))
             .on_action(
                 cx.listener(|this, _: &DismissSuggestions, _, cx| this.dismiss_suggestions(cx)),
@@ -2356,7 +2400,8 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::pill_escape))
             .on_action(cx.listener(Self::pill_undo))
             .on_action(cx.listener(Self::attach_files))
-            .on_action(cx.listener(Self::paste_files))
+            // Before the field it's pasted in takes it, from ⌘V, the Edit menu or the field's.
+            .capture_action(cx.listener(Self::paste_files))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             // Escape closes the band's menu first.
             .on_action(

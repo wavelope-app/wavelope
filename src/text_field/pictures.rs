@@ -163,11 +163,11 @@ pub(super) const ROOM_LETTER: &str = "M";
 
 /// The text an image among text is shaped as, `bytes` long (its character and alt text, so every
 /// offset stays where it is): about `width` wide, `em` an em space's width and `letter` an `M`'s
-/// (`ROOM_LETTER`), or a little wider. `M`s, which a row doesn't break between (a word, never drawn: its run is
-/// transparent), then what takes no room (a combining grapheme joiner, word joiners), and an em
-/// space (or an en space, for a narrow one) last, after which a row may break, as after an image.
-/// Decoration (its character alone, three bytes) wider than two ems is three `M`s. With few bytes,
-/// it's as wide as they make it.
+/// (`ROOM_LETTER`), or a little wider. `M`s, which a row doesn't break between (a word, never
+/// drawn: its run is transparent), then what takes no room (a combining grapheme joiner, word
+/// joiners), and an em space (or an en space, for a narrow one) last, after which a row may break,
+/// as after an image. Decoration (its character alone, three bytes) wider than two ems is three
+/// `M`s. With few bytes, it's as wide as they make it.
 pub(super) fn room(bytes: usize, width: Pixels, em: Pixels, letter: Pixels) -> String {
     const WORD_JOINER: char = '\u{2060}';
     const GRAPHEME_JOINER: char = '\u{034F}';

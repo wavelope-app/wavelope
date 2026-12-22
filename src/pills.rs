@@ -2,7 +2,7 @@
 //! `references/address-pills.html` (Outlined, long lists wrapping), and since, a contact's picture
 //! at its left end (theirs or their face: `avatars.rs`):
 //! each a rounded outline in the accent's tint, with its contact's name, and an × to take it
-//! away. An address no contact has is a gray pill of the address (in mono); what
+//! away. An address no contact has is a gray pill of the address; what
 //! isn't an address at all is red, a wavy line under it, to fix before sending; a blocked
 //! contact's is red too, Blocked's icon in place of their picture, as nothing's sent to them
 //! (`Store::blocked_recipients`). Selected (⌫, ←, a
@@ -51,7 +51,7 @@ pub enum Kind {
 }
 
 /// The contact among `contacts` whose `address` is.
-pub fn contact_of<'a>(address: &Address, contacts: &'a [Contact]) -> Option<&'a Contact> {
+fn contact_of<'a>(address: &Address, contacts: &'a [Contact]) -> Option<&'a Contact> {
     contacts.iter().find(|contact| {
         (contact.addresses.iter()).any(|theirs| theirs.eq_ignore_ascii_case(&address.email))
     })
@@ -59,10 +59,10 @@ pub fn contact_of<'a>(address: &Address, contacts: &'a [Contact]) -> Option<&'a 
 
 /// What a pill for `address` is, among `contacts`, and what it says: a contact's name (the name
 /// it came with, or the address, if theirs has none); for no contact's, the address; for what
-/// isn't an address, what was typed.
-pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
+/// isn't an address, what was typed. The contact, if it's one's, with them.
+pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String, Option<ContactId>) {
     if !address::is_valid(&address.email) {
-        return (Kind::Invalid, address.email.clone());
+        return (Kind::Invalid, address.email.clone(), None);
     }
     let contact = contact_of(address, contacts);
     let named = |name: &str| {
@@ -79,8 +79,9 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String) {
             named(&contact.name)
                 .or_else(|| named(&address.name))
                 .unwrap_or_else(|| address.email.clone()),
+            Some(contact.id),
         ),
-        None => (Kind::Unknown, address.email.clone()),
+        None => (Kind::Unknown, address.email.clone(), None),
     }
 }
 
@@ -277,15 +278,15 @@ mod tests {
         let label = |name: &str, email: &str| super::label(&Address::new(name, email), &contacts);
         assert_eq!(
             label("Jana", "JANA@praca.example"),
-            (Kind::Contact, "Jana Nováková".into())
+            (Kind::Contact, "Jana Nováková".into(), Some(contacts[0].id))
         );
         assert_eq!(
             label("Marek Veselý", "marek@vesely.sk"),
-            (Kind::Unknown, "marek@vesely.sk".into())
+            (Kind::Unknown, "marek@vesely.sk".into(), None)
         );
         assert_eq!(
             label("", "maria@acme-design"),
-            (Kind::Invalid, "maria@acme-design".into())
+            (Kind::Invalid, "maria@acme-design".into(), None)
         );
         // Blocked, she's still by name, in a pill of its own.
         let blocked = [Contact {
@@ -295,7 +296,7 @@ mod tests {
         let address = Address::new("", "jana.novakova@zoznam.sk");
         assert_eq!(
             super::label(&address, &blocked),
-            (Kind::Blocked, "Jana Nováková".into())
+            (Kind::Blocked, "Jana Nováková".into(), Some(blocked[0].id))
         );
     }
 

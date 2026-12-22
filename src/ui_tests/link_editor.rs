@@ -111,6 +111,26 @@ pub fn run(ui: &mut Ui) -> Checked {
     let left = ui.log_since("closed compose");
     ui.check("not the message", !left)?;
 
+    ui.step("⌘K over a link and the words around it, Return: all of them linked, to its URL");
+    ui.key("cmd-a");
+    ui.log_mark();
+    ui.key("cmd-k");
+    let lines = ui.lines_since();
+    let opened = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("opened the link popup on "))
+        .unwrap_or_default();
+    let range = opened.trim_end_matches(", a link").to_string();
+    ui.check(
+        "the popup, for all that's selected",
+        range.starts_with("0.."),
+    )?;
+    let linked = format!("linked {range} to https://example.com/plans");
+    ui.key_logs("enter", "Return links all of it", &linked)?;
+    ui.key("cmd-z");
+    ui.key("cmd-a");
+    ui.key("right");
+
     ui.step("Sent: the link in its HTML");
     ui.key_logs("cmd-enter", "⌘Return sends it", "sent email")?;
     let html = ui.sql("select html from emails where subject = 'Plans'");
