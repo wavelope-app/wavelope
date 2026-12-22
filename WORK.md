@@ -77,6 +77,17 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-22 — Phase 8.1: what merged contacts differ in is picked (`phase-8.1`)
+
+- [x] **Merging contacts that differ** in name, picture, company, where their mail goes or language has each value to pick from in the question, a line for each: a click, or `←` `→` in a line and `↑` `↓` between them (`h` `l` `k` `j` and Tab too). The one's they merge into is picked at first. Contacts that agree are asked about as before (`store/merge.rs`, `confirm/choices.rs`).
+- [x] **What's picked stays picked on another Mac.** That one read the merge's tombstone first, merged the two its own way, took that for a change of its own and would have written its name over the one picked. A merge that follows a tombstone isn't a change here any more.
+- [x] A question too tall to go over or under what it's about is in the middle of the window, not off its edge.
+- Decision: a name, company or picture only one of them has is kept without asking, as before.
+- Decision: a drawn face isn't a picture to pick. It's made for a contact, and the one they merge into keeps its own.
+- Decision: a language picked is for all the merged contact's addresses, as in the editor, also when the first one is left picked. Before, each address kept its own.
+- Decision: merged into me, where mail goes and the language aren't asked.
+- [x] Checks: 616 Rust tests; 22 against Stalwart; 2,366 off screen (`merge` has the picking); VM full 594, 0 failed (`target/e2e-vm/20261222-200320/`). Picking was tried off screen only: no VM scenario merges.
+
 ### 2026-12-22 — The countdown waits for pictures still loading
 
 - [x] A message with a long picture was counted down as read with its end off the page. A picture whose HTML doesn't say its size takes no room until it's loaded, so the end was on the page for a moment, and a countdown goes on once started. It now waits while a picture in the message, in what it forwards or in a message above it is still to come (`Texts::grow`). One that fails holds nothing up, and one from the web has 20 seconds at most.
