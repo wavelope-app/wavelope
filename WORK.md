@@ -81,17 +81,17 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [x] `⇧⌘Z`, or Edit → Redo, does what `⌘Z` undid again, on mail and contacts, back and forth without end. It flies, gathers and goes on to the next message as the action did the first time.
 - [x] Decisions: undoing records what it replaces, and so does redoing (`put_one_back`), so each is the other's opposite. Redo doesn't ask again. What's back in the Trash keeps the date it first went there. Any new action, a draft written, a message sent or a contact edited or merged clears it; mail coming in or being marked read doesn't. What's deleted for good drops out of it.
-- [x] Checks: 629 Rust tests, among them every action on every sample message, undone and redone twice over; 2,462 off screen; VM core 248, 0 failed (`target/e2e-vm/20261222-205646/`). Several rows or contacts at once are tested off screen only.
+- [x] Checks: 629 Rust tests, among them every action on every sample message, undone and redone twice over; 2,462 off screen; VM core 248, 0 failed. Several rows or contacts at once are tested off screen only.
 
 ### 2026-12-22 — A signature a little smaller than the text
 
 - [x] A message's signature, and a sign-off with its sender's name, is at 90% of the text's size, 18 points for 20 (`FAINT_SCALE`), its lines closer to match: read, in a forward, and under what's being written. Tables and images in one shrink with it.
-- [x] Checks: 621 Rust tests; 2,403 off screen; VM core 243, 0 failed (`target/e2e-vm/20261222-204411/`).
+- [x] Checks: 621 Rust tests; 2,403 off screen; VM core 243, 0 failed.
 
 ### 2026-12-22 — Contacts undone together come back as they went
 
 - [x] **Contacts moved together** (marked, or a count's) gather their pictures into the one that flies to the drawer, and `⌘Z` has it come back out, split into theirs, and each card unfold out of its own. The same moves as mail's rows (`flight::Other`), on the index and in a search's results.
-- [x] Checks: 620 Rust tests; 2,403 off screen (`contact-moves`); VM core 243, 0 failed (`target/e2e-vm/20261222-203815/`). No VM scenario moves several contacts.
+- [x] Checks: 620 Rust tests; 2,403 off screen (`contact-moves`); VM core 243, 0 failed. No VM scenario moves several contacts.
 
 ### 2026-12-22 — Several rows undone together come back as they went
 
@@ -99,7 +99,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] **Going, they gather.** Each row's envelope moves into the one that flies as it lifts off (`Flight::gathering`). Before, the others vanished where they had folded. Both ways are the same moves, so undo is the reverse.
 - [x] Undone while still folding, a row no longer counts as leaving, so it can't show twice.
 - Decision: going, the envelope flies from the cursor's row; back, it comes to the first row, which is the one selected.
-- [x] Checks: 620 Rust tests; 2,401 off screen (`marks`); VM core 243, 0 failed (`target/e2e-vm/20261222-203145/`). No VM scenario deletes several rows.
+- [x] Checks: 620 Rust tests; 2,401 off screen (`marks`); VM core 243, 0 failed. No VM scenario deletes several rows.
 
 ### 2026-12-22 — Marking with the mouse (`phase-8.1`, merged)
 
@@ -107,7 +107,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] Not marking, a `⇧`-click starts marking at its row.
 - Decision: a row unmarked with a click leaves marking on, even with none left marked. `j`, `k` and a `⇧`-click go on from it without marking it again.
 - Decision: while marking, a `⌘`-click marks or unmarks too, opening no window.
-- [x] Checks: 619 Rust tests; 2,392 off screen (`marks`); VM full 594, 0 failed (`target/e2e-vm/20261222-202119/`). No VM scenario marks with the mouse.
+- [x] Checks: 619 Rust tests; 2,392 off screen (`marks`); VM full 594, 0 failed. No VM scenario marks with the mouse.
 
 ### 2026-12-22 — Phase 8.1: what merged contacts differ in is picked (`phase-8.1`, merged)
 
@@ -118,12 +118,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: a drawn face isn't a picture to pick. It's made for a contact, and the one they merge into keeps its own.
 - Decision: a language picked is for all the merged contact's addresses, as in the editor, also when the first one is left picked. Before, each address kept its own.
 - Decision: merged into me, where mail goes and the language aren't asked.
-- [x] Checks: 616 Rust tests; 22 against Stalwart; 2,366 off screen (`merge` has the picking); VM full 594, 0 failed (`target/e2e-vm/20261222-200320/`). Picking was tried off screen only: no VM scenario merges.
+- [x] Checks: 616 Rust tests; 22 against Stalwart; 2,366 off screen (`merge` has the picking); VM full 594, 0 failed. Picking was tried off screen only: no VM scenario merges.
 
 ### 2026-12-22 — The countdown waits for pictures still loading
 
 - [x] A message with a long picture was counted down as read with its end off the page. A picture whose HTML doesn't say its size takes no room until it's loaded, so the end was on the page for a moment, and a countdown goes on once started. It now waits while a picture in the message, in what it forwards or in a message above it is still to come (`Texts::grow`). One that fails holds nothing up, and one from the web has 20 seconds at most.
-- [x] Checks: 610 Rust tests; 2,329 off screen, `long-picture` new and failing without the fix; VM core, `news`, `new-sender` and `window` 326, 0 failed (`target/e2e-vm/20261222-184943/`); full before the merge 594, 0 failed (`target/e2e-vm/20261222-190538/`).
+- [x] Checks: 610 Rust tests; 2,329 off screen, `long-picture` new and failing without the fix; VM core, `news`, `new-sender` and `window` 326, 0 failed; full before the merge 594, 0 failed.
 
 ### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`, merged)
 
@@ -135,7 +135,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: log lines keep the areas they had (`sync`, `mail`), whichever crate they're from.
 - Decision: elsewhere than on a Mac, a picture only NSImage reads (HEIC) isn't read, and files aren't marked as downloaded. An iPhone app would have to read HEIC its own way.
 - Not done: neither `ios/` nor `rune-poc/` uses the core yet. It was built for an iPhone, never run on one.
-- [x] Checks: 610 Rust tests (the 609 there were, and one for images' pixels as gpui wants them); 22 against Stalwart; 2,302 off screen; 52 in `rune-poc/`; VM full 594, 0 failed (`target/e2e-vm/20261222-183849/`).
+- [x] Checks: 610 Rust tests (the 609 there were, and one for images' pixels as gpui wants them); 22 against Stalwart; 2,302 off screen; 52 in `rune-poc/`; VM full 594, 0 failed.
 
 ### 2026-12-22 — The editor and the animations in Rune, compared with gpui
 
@@ -159,7 +159,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: what else asks stays as it is, and a contact being edited is still dropped by a tab, a menu or a search.
 - Decision: a record forged before today's fix is an acceptable risk. The operator's database isn't looked at for them.
 - Decision: approved senders' mail isn't taken out of Spam (gone from Phase 7.12).
-- [x] Checks: 609 Rust tests; 2,302 off screen; 22 against Stalwart; VM full 594, 0 failed (`target/e2e-vm/20261222-161820/`). Not tried with real forged mail: the results Fastmail writes are the tests' own.
+- [x] Checks: 609 Rust tests; 2,302 off screen; 22 against Stalwart; VM full 594, 0 failed. Not tried with real forged mail: the results Fastmail writes are the tests' own.
 
 ### 2026-12-22 — The whole code reviewed: security, bugs, Rust, documentation
 
@@ -173,18 +173,18 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: migration 32 files the spammers' mail in Sort through again, once, in case the app quit between 31 and that. A spammer's thread put back there by hand goes to Spam again.
 - Decision: only `1. ` starts a numbered list (`24. ` starts a date as often).
 - Decision: a contact picture over 8,192 pixels a side, 50 megapixels or 25 MB is refused, large panoramas included.
-- [x] Checks: 604 Rust tests; 2,271 off screen; 22 against Stalwart; 14 for the iPhone. VM full 579 passed, 1 failed (`target/e2e-vm/20261222-154519/`). The one was the `recovery` scenario's own: its `sqlite3` wrote to the database between a restore and the next launch, so the archive rightly started again. The scenario only reads it now, and passes, 28 (`target/e2e-vm/20261222-155125/`). Not tried in the VM: a real dead key, and files pasted from the Edit menu.
+- [x] Checks: 604 Rust tests; 2,271 off screen; 22 against Stalwart; 14 for the iPhone. VM full 579 passed, 1 failed. The one was the `recovery` scenario's own: its `sqlite3` wrote to the database between a restore and the next launch, so the archive rightly started again. The scenario only reads it now, and passes, 28. Not tried in the VM: a real dead key, and files pasted from the Edit menu.
 
 ### 2026-12-22 — Moving to the Trash and out of the news asked first (`phase-7.11`, merged)
 
 - [x] `⌫` asks for any thread it would put in the Trash, mine too, but not for a draft or a thread already there. `⇧N` asks before taking a sender out of the news (96b8b33). Marked rows are asked about once. Discarding while writing (`⇧⌘⌫`) still doesn't ask.
-- [x] Checks: 540 Rust tests; 2,137 off screen; VM core 243 (`target/e2e-vm/20261222-141113/`), full 588, 0 failed (`target/e2e-vm/20261222-141611/`).
+- [x] Checks: 540 Rust tests; 2,137 off screen; VM core 243, full 588, 0 failed.
 
 ### 2026-12-22 — Phase 7.11: questions in a bubble, pill buttons, marking as read on the sheet's edge (`phase-7.11`, merged)
 
 - [x] The operator picked from mockups (`references/questions.html`, `buttons.html`, `read-countdown.html`): the countdown as a tinted pill on the sheet's bottom edge, gone at once (91fbe45); raised pills with the key at the right and the reviewed colors (52e7574); questions in a bubble pointing at what they're about, the page dimmed around it (8a7426d). The picture cropper stays a card in the middle.
 - [x] Spam with nothing older than 30 seconds says "Nothing to delete yet" in a bubble instead of shaking its button.
-- [x] Checks: 539 Rust tests; 2,124 off screen; VM core and five scenarios 379 (`target/e2e-vm/20261222-135135/`), full 586, 0 failed (`target/e2e-vm/20261222-135427/`).
+- [x] Checks: 539 Rust tests; 2,124 off screen; VM core and five scenarios 379, full 586, 0 failed.
 
 ### 2026-12-22 — Trash and Spam retention against Fastmail's: not in its API
 
@@ -199,25 +199,25 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - Decision, reversing 59a52dc at the operator's word: mail the server's filter or another app puts in Junk does as `x` does. Fastmail's filter alone can now file a new sender's Sort through in Spam. Approved, blocked and my own senders are never made spammers.
 - [x] `Store::spammer_by_spam`; migration 31 did the same once for the mail already there.
-- [x] Checks: 537 Rust tests; 21 live; 2,113 off screen; VM core with `spam`, `contacts` and `jmap` 377, 0 failed (`target/e2e-vm/20261222-111900/`).
+- [x] Checks: 537 Rust tests; 21 live; 2,113 off screen; VM core with `spam`, `contacts` and `jmap` 377, 0 failed.
 
 ### 2026-12-22 — Phase 7.10: Spam emptied but for the last 30 seconds; a contact's picture zoomed out (`phase-7.10`, merged)
 
 - [x] "Permanently delete all spam" (356e366) goes by `threads.arrived_at` (migration 30, kept by triggers), with the cutoff taken at the click. Mine in a thread there stays in Sent. The Trash's button keeps nothing back: only Spam's was asked for.
 - [x] The cropper zooms out past a picture's edges and fills in the color most of its edges are, or transparency (6b1eb37).
-- [x] Checks: 535 Rust tests; 2,111 off screen; VM core and `spam` 253 (`target/e2e-vm/20261222-103630/`), full 582, 0 failed (`target/e2e-vm/20261222-104822/`).
+- [x] Checks: 535 Rust tests; 2,111 off screen; VM core and `spam` 253, full 582, 0 failed.
 
 ### 2026-12-22 — Links written in a popup, and a link's URL under the mouse (`link-url-popup`, merged)
 
 - [x] `⌘K` or a click on a link being written opens a popup for its URL, with an X that takes the link off (7b65e6e). It used to link to the clipboard's URL at once.
 - [x] A link in a message shows its URL after the mouse rests on it 0.3 seconds (aedde31).
-- [x] Checks: 528 Rust tests; 2,077 off screen; VM core 241 (`target/e2e-vm/20261222-101433/`), core and `new-sender` 256, 0 failed (`target/e2e-vm/20261222-095235/`).
+- [x] Checks: 528 Rust tests; 2,077 off screen; VM core 241, core and `new-sender` 256, 0 failed.
 
 ### 2026-12-22 — Phase 7.9: small square images left out; contacts merged into the gold dot (`phase-7.9`, merged)
 
 - Decision: 32 pixels by default, from 2,626 images in the operator's mail: social icons and survey buttons go up to 32, a shop's thumbnails start at 40.
 - [x] Small squares (7a26c1a, 4cd348a), their setting kept in the settings record (migration 29). `m` merges into the selected contact when it's marked, or into me (c3bc0da).
-- [x] Checks: 526 Rust tests; 2,041 off screen; VM core and `settings` 239 (`target/e2e-vm/20261222-085001/`), full 564, 0 failed (`target/e2e-vm/20261222-085302/`).
+- [x] Checks: 526 Rust tests; 2,041 off screen; VM core and `settings` 239, full 564, 0 failed.
 
 ### 2026-12-22 — Signatures and sign-offs
 
@@ -228,26 +228,26 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [x] A right-click on a link offers Copy URL (9868900), and on a drawn image Open Image in Browser, Use as Contact's Picture and Save to Downloads (19ae346). `Store::remote_content` is asked again before anything's done.
 - [x] Escape on any other list, or Contacts' index, goes to Sort through (30d9e3d).
-- [x] Checks: 520 Rust tests; 2,018 off screen; VM core and `new-sender` 253 (`target/e2e-vm/20261221-213159/`), full 554 (`target/e2e-vm/20261221-150210/`), core and `news` 232 (`target/e2e-vm/20261221-145726/`), 0 failed.
+- [x] Checks: 520 Rust tests; 2,018 off screen; VM core and `new-sender` 253, full 554, core and `news` 232, 0 failed.
 
 ### 2026-12-21 — New mail comes in while Fastmail's push stream is deaf
 
 - Finding: a push stream went on pinging for 20 minutes but told of no change, while two others opened beside it did. Why isn't known; the account had changed meanwhile. The 5-minute poll also started its wait again after each change sent from here.
 - [x] Fixed (dc815e0): the poll goes by when the server was last asked, and a stream that misses a change sent from here within 60 seconds is polled around and started again.
-- [x] Checks: 519 Rust tests; 21 live, the new one failing without the restart; VM `jmap` 53, 0 failed (`target/e2e-vm/20261221-125038/`).
+- [x] Checks: 519 Rust tests; 21 live, the new one failing without the restart; VM `jmap` 53, 0 failed.
 
 ### 2026-12-21 — Phase 7.8: HEY's export imported into the account (`phase-7.8`, merged)
 
 - Decisions: our own import, not Fastmail's; the Imbox's and Paper Trail's mail to the archive, read; senders likely still in HEY's Screener as new senders. More in [doc/hey-import.md](doc/hey-import.md).
 - [x] `--import FILE [--dry-run]` (99f8584). A sender known but undecided has their mail in Sort through (f2e43fd).
 - [x] Imported into the operator's Fastmail account: 2,162 messages in about 4 minutes, none refused, 348 contacts made and written as cards, 12 new senders. A dry run after it found nothing to import.
-- [x] Checks: 517 Rust tests; 20 live; VM full 544, 0 failed (`target/e2e-vm/20261221-111922/`).
+- [x] Checks: 517 Rust tests; 20 live; VM full 544, 0 failed.
 
 ### 2026-12-20 — Mail sent from here: held in the Trash, and its replies in its thread
 
 - [x] A message not sent yet is held while it's in the Trash, and can be deleted for good there (fe84f2c). Decision: out of the Trash it's tried again, however late.
 - [x] A send keeps the thread the server gave it, so a reply comes in to it. Ones sent before are asked for (30c7510).
-- [x] Checks: 506 Rust tests; 19 live, each new one failing without its fix; 1,932 off screen; VM core and `jmap` 275, 0 failed (`target/e2e-vm/20261220-221946/`).
+- [x] Checks: 506 Rust tests; 19 live, each new one failing without its fix; 1,932 off screen; VM core and `jmap` 275, 0 failed.
 
 ### 2026-12-20 — Phase 7.7: attachments read, quoted, forwarded and attached while writing (`phase-7.7`, merged)
 
@@ -259,7 +259,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [x] "you" is linked to my contact (fbe4167), reversing an earlier decision at the operator's word. `⇧V` unmarks the selected row and takes no count (264eeea).
 - [x] The e2e kit's `log_since` failed when much log followed its match (`grep -q` and `pipefail`): fixed in the skill's kit and vendored here (a246070).
-- [x] Checks: 496 Rust tests; 1,861 off screen; VM core and `contacts` 291 (`target/e2e-vm/20261220-200225/`), full 526, 0 failed (`target/e2e-vm/20261220-200723/`).
+- [x] Checks: 496 Rust tests; 1,861 off screen; VM core and `contacts` 291, full 526, 0 failed.
 
 ### 2026-12-20 — Attachments in a box, photos in the text, HEY's quote
 
@@ -268,25 +268,25 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] A quote HEY splits around the quoted message's photos is hidden whole. Previews kept from before stay as they were.
 - Rule: an interface link has no hover effect unless the operator asks for one (the waterway-ui skill).
 - [x] Attachment security recommendations written, not built ([doc/attachment-security.md](doc/attachment-security.md)).
-- [x] Checks: 495 Rust tests; 1,849 off screen; VM, 0 failed at the end: `target/e2e-vm/20261220-164405/`, `target/e2e-vm/20261220-164654/`, `target/e2e-vm/20261220-171056/`, `target/e2e-vm/20261220-171634/`, `target/e2e-vm/20261220-171930/`.
+- [x] Checks: 495 Rust tests; 1,849 off screen; VM, 0 failed at the end.
 
 ### 2026-12-20 — A contact's card lists all their addresses; a forward no stop for the gold dot
 
 - [x] The card (de67e3e), and the keys and the mouse passing a forward by (0fe242d).
-- [x] Checks: 491 Rust tests; 1,837 off screen; VM core 224 (`target/e2e-vm/20261220-151438/`) and 222 (`target/e2e-vm/20261220-152141/`).
+- [x] Checks: 491 Rust tests; 1,837 off screen; VM core 224 and 222.
 
 ### 2026-12-20 — Cards made elsewhere kept in step; config.toml
 
 - Decisions: a card made elsewhere whose addresses are all one approved contact's, or mine, is linked and kept in step, never deleted (b1169a4). The address book is kept whenever the token reaches it, without asking. The account's server and username are in `config.toml`, read as the app starts and as Settings opens, only for my own database.
-- [x] Checks: 490 Rust tests; 16 live; 1,836 off screen; VM core, `jmap` and `settings` 284 (`target/e2e-vm/20261220-145540/`), `installed`, `settings` and `jmap` 84 (`target/e2e-vm/20261220-150634/`).
+- [x] Checks: 490 Rust tests; 16 live; 1,836 off screen; VM core, `jmap` and `settings` 284, `installed`, `settings` and `jmap` 84.
 
 ### 2026-12-20 — Phase 7.5: records on the server, approved contacts as cards, News as a group (`phase-7.5`, merged)
 
 - Decisions, in [doc/remote-sync.md](doc/remote-sync.md): blocked senders and spammers in records only, never on a card; a card added elsewhere approves, one deleted elsewhere makes a new sender; leaving Approved deletes only the cards Waterway made.
 - [x] Records (5a7afc9, migration 26), cards (598ba23, migration 27), checked on Fastmail (243aaaf), a restore keeping the address book's state (16a480c).
-- [x] Checks: 482 Rust tests; 16 live; 1,828 off screen; VM core 224 (`target/e2e-vm/20261220-140446/`), `jmap` and `recovery` 81 (`target/e2e-vm/20261220-140613/`), full 523, 0 failed (`target/e2e-vm/20261220-142020/`).
+- [x] Checks: 482 Rust tests; 16 live; 1,828 off screen; VM core 224, `jmap` and `recovery` 81, full 523, 0 failed.
 
 ### 2026-12-20 — Phase 7.4: a contact's addresses in an order, no primary (`phase-7.4`, merged)
 
 - Decisions: the first address is the one shown on the index, whose language rule counts and, mine, the one mail is sent from. Only addresses that match what's typed are suggested (c4b0eda, 9bfae00).
-- [x] Checks: 461 Rust tests; 1,823 off screen; VM core and `contacts` 293 (`target/e2e-vm/20261220-124055/`), full 523, 0 failed (`target/e2e-vm/20261220-124443/`).
+- [x] Checks: 461 Rust tests; 1,823 off screen; VM core and `contacts` 293, full 523, 0 failed.

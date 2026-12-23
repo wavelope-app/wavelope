@@ -2,7 +2,7 @@
 # Which of the VM's e2e runs (target/e2e-vm/<YYYYMMDD-HHMMSS>/, as script/vm/e2e copies them out)
 # can go: it lists them and what they hold, and with --delete removes them. It keeps
 # - the newest 10 runs (--keep N), by the time in the name;
-# - every run a tracked file names (`e2e-vm/<run>`: WORK.md's records of what was checked);
+# - every run a tracked file names (`e2e-vm/<run>`), to keep one for longer;
 # - everything while a run holds the VM: it takes the VM's lock as script/vm/e2e does (fd 9 on
 #   ~/Library/Caches/macos-vm-e2e/macos-dev.lock) and holds it to the end, or stops;
 # and never touches what isn't a run's folder (another name, a link), nor a folder of runs that
