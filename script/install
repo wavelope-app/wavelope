@@ -6,6 +6,10 @@
 # the token in the Keychain are never touched, so what's there stays from one build to the next.
 # A Waterway open from there is waited for to quit (⌘Q, which saves what's being written), and
 # opened again once the new build is in.
+# It's signed with the Keychain's first valid code-signing certificate, so macOS takes each build
+# for the same app and the Keychain's "Always Allow" lasts. With none it stays signed ad hoc, as
+# script/bundle leaves it, and macOS asks again for each build. The certificate can name its
+# owner's email address: don't share the installed app.
 #   script/install             build and install
 #   script/install --no-build  install the build there is (target/release/bundle.noindex/)
 #   script/install --to DIR    install in DIR instead of /Applications, to try the script:
@@ -50,6 +54,16 @@ fi
 next="$to/.Waterway.app.installing"
 rm -rf "$next"
 ditto "$app" "$next"
+identity=$(security find-identity -v -p codesigning | awk '/"/ && !found++ { print $2 }')
+if [[ -n "$identity" ]]; then
+  codesign --force --timestamp=none --sign "$identity" "$next" || {
+    rm -rf "$next"
+    echo "couldn't sign the new build: $installed is as it was" >&2
+    exit 1
+  }
+else
+  echo "no valid code-signing certificate: signed ad hoc, so macOS asks before it reads the token"
+fi
 rm -rf "$installed"
 mv "$next" "$installed"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$installed" >/dev/null 2>&1 || true

@@ -6,6 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
+- [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
@@ -33,7 +34,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Search stops at 200 threads and says "200 messages" as if that were all.
 - [ ] The time a message has been read counts down in a window behind another, and under a question.
 - [ ] Bound `MailList::reload` around the selection, and page Sort through and Get back to, or show when the drawer's count is over `INBOX_LIMIT` (2,000).
-- [ ] Sign the app with an identity that stays the same from build to build. `script/bundle` signs ad hoc, so macOS asks for the login password before each new build reads the token.
 - [ ] An empty Sort through with no account says "All sorted.": say where the account goes (Settings) instead.
 - [ ] `threads.arrived_at` goes by this Mac's clock: set back, what came since stays longer in Spam's 30 seconds; set forward, it goes sooner.
 - [ ] `x` done from my own message's row stays on `⌘Z`'s stack after its thread's spam is deleted for good. Undone, it moves the thread, only mine now, back where it was.
@@ -76,6 +76,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-23 — The installed app signed with a certificate
+
+- [x] `script/install` signs the app with the Keychain's first valid code-signing certificate, so its identity stays the same from build to build and Always Allow for the token should last. It was signed ad hoc, a new identity each build.
+- Decisions: only the installed copy is signed so, as the certificate can hold an email address. `script/bundle`, and so the preview and the VM's builds, stay ad hoc. With no valid certificate the install goes on, ad hoc, and says so. If signing fails, the installed app is left as it was.
+- [x] Checked in a scratch folder: installed twice, the same designated requirement and a valid signature both times; no certificate and a failed signing, with stand-ins for `security` and `codesign`. `cargo test` passes. The VM's `installed` scenario wasn't run, nor the Keychain's question tried.
 
 ### 2026-12-23 — The app icon drawn as SVG
 
