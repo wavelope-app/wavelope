@@ -60,9 +60,12 @@ scenario_start() {
 }
 # What the app opened: Preview (an attachment), Safari (a link), which would stay open, and come
 # back at the next boot. And what the installed scenario made in the VM's own folders, where it
-# found nothing of Waterway's before it began ($dir/own says where it installed the app).
+# found nothing of Waterway's before it began ($dir/own says where it installed the app). And the
+# vacuum scenario's database, 1.6 GB of zeros with its log, unless a check failed.
 after_scenario() {
   killall Preview Safari 2>/dev/null
+  [[ "$scenario" != vacuum ]] || grep -q "^✗ vacuum " "$results" ||
+    rm -f "$db" "$db-wal" "$db-shm"
   [[ -s "$dir/own" ]] || return 0
   rm -rf "$(cat "$dir/own")/Waterway.app" "$HOME/Library/Application Support/Waterway" \
     "$HOME/Library/Logs/Waterway"
