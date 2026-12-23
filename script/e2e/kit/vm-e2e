@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs a project's script/e2e/run in the macOS VM (macos-dev; E2E_VM names another) and copies its
-# output to target/e2e-vm/<timestamp>/. Your own mouse and keyboard stay yours. (The macos-vm-e2e
+# Runs a project's script/e2e/run in the macOS VM (macos-dev; E2E_VM names another) and moves its
+# output to target/e2e-vm/<timestamp>/ here: once copied, it's removed from the VM. Your own mouse and keyboard stay yours. (The macos-vm-e2e
 # skill's kit: edit it there, never in a project's copy, and vendor it again.)
 #
 #   script/vm/e2e [--no-build] [script/e2e/run's options and scenarios...]
@@ -105,6 +105,9 @@ cd ~/$project
 script/e2e/run --no-build$run_options 2>&1 | tee ~/e2e-$project.log
 echo \${pipestatus[1]} > ~/e2e-$project.status
 EOF
+# The VM's time now: this run's output has a later name than any before it.
+started=$(in_vm 'date +%Y%m%d-%H%M%S')
+
 # A fresh Terminal each run, and no test app left from an earlier one (of any project: one cut
 # short). Let the old Terminal quit completely first: open fails with error -600 on a Terminal
 # that's still quitting. Killed, not quit, it comes back with every window it had, as after a
@@ -126,10 +129,26 @@ status=$(in_vm "tail -n +1 -f ~/e2e-$project.log >&2 & tailer=\$!
   cat ~/e2e-$project.status 2>/dev/null ||
     echo 'no result after ${E2E_TIMEOUT:-20} minutes: look at the VM window (limactl in the Dock)' >&2")
 
-run=$(in_vm "ls -1d ~/$project/target/e2e/2*/ 2>/dev/null | tail -1")
-if [[ -n "$run" ]]; then
+# This run's output, never an earlier one's (a run that ended before it made its folder has none).
+# Once it's all here, the VM's copy goes: 497 runs left there once filled its disk (53 GB). A run
+# that never finished is copied as it is and stays there, still being written, as does one whose
+# copy failed.
+run=$(in_vm "find ~/$project/target/e2e -mindepth 1 -maxdepth 1 -type d -name '2*' 2>/dev/null |
+  sort | tail -1" || true)
+run=$(basename "$run")
+if [[ "$run" =~ ^[0-9]{8}-[0-9]{6}$ && ! "$run" < "$started" ]]; then
   mkdir -p target/e2e-vm
-  rsync -a -e "ssh -F $ssh_config" "lima-$vm:$run" "target/e2e-vm/$(basename "$run")/"
-  echo "Output: target/e2e-vm/$(basename "$run")/"
+  rsync -a -e "ssh -F $ssh_config" "lima-$vm:$project/target/e2e/$run/" "target/e2e-vm/$run/"
+  if [[ -n "$status" ]]; then
+    in_vm "rm -rf ~/$project/target/e2e/$run" || echo "couldn't remove $run from the VM" >&2
+  fi
+  echo "Output: target/e2e-vm/$run/"
+fi
+# What runs cut short have left there: said once it's worth clearing.
+left=$(in_vm "find ~/$project/target/e2e -mindepth 1 -maxdepth 1 -type d -name '2*' \
+  -exec du -sk {} + 2>/dev/null | awk '{kb += \$1} END {print kb + 0}'" || true)
+if ((${left:-0} > 5 * 1024 * 1024)); then
+  echo "Runs cut short hold $((left / 1024 / 1024)) GB in the $vm VM, in ~/$project/target/e2e/:" \
+    "clear what isn't needed" >&2
 fi
 exit "${status:-1}"
