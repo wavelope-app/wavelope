@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] The app icon with the app's paper in it: pick one in [references/app-icon.html](references/app-icon.html), which copies it as SVG for the new `assets/app-icon/icon.svg`.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
@@ -81,6 +80,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 ### 2026-12-23 — The app icon drawn as SVG
 
 - Decisions: `assets/app-icon/icon.svg` is the master for every size, the whole square with nothing cut, and `macos.svg` frames it for the Mac. The iPhone's icon is the same picture now, not a closer crop of it. `references/logo.png` stays as what it was drawn after.
+- Picked from [references/app-icon.html](references/app-icon.html): the blue sky kept and the letter made of the app's paper, 8% larger, the big wave raised to keep clear of it.
 - [x] Checked: the new icon beside the old as macOS 27 frames both, and the mockup's nine variations drawn by librsvg as well as by Chrome.
 
 ### 2026-12-22 — Redo, `⇧⌘Z`
