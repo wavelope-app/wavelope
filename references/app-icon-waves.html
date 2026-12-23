@@ -70,8 +70,6 @@
   <p>Pick one to see it large and in the Dock.</p>
   <label id="sky-label">Sky</label>
   <div class="segmented" id="skies" role="group" aria-labelledby="sky-label"></div>
-  <label id="water-label">Water</label>
-  <div class="segmented" id="waters" role="group" aria-labelledby="water-label"></div>
 </header>
 <main>
   <section id="stage">
@@ -106,13 +104,8 @@ const SKIES = {
   pale: ["Pale", ["#c9ecff", "#bfe8ff", "#b9e5ff"], ["#1a9deb", "#2ab4f3"], "#f6fcff"],
 };
 
-// The water's colors, each from its light end to its dark one. Blue's light band is the sky's.
-const WATERS = {
-  blue: ["Blue", { pale: ["#4db4fb", "#8edcff"], body: ["#1c9cf0", "#0a6fd4"], wave: ["#1f8df0", "#0f72dc", "#044ba8"], middle: ["#1a95ee", "#0672d6"], blue: ["#0d7bdc", "#0562c4"], deep: ["#0a62c6", "#01449b"] }],
-  lagoon: ["Turquoise on blue", { light: ["#14bfcb", "#37d6d2"], pale: ["#5cdcdc", "#8eebe2"], body: ["#0f98d2", "#0a74c4"], wave: ["#19bccb", "#0f86cc", "#044ba8"], middle: ["#12a5cf", "#0a7cc6"], blue: ["#0b84cc", "#0666b8"], deep: ["#0a62c6", "#01449b"] }],
-  turquoise: ["Turquoise", { light: ["#1cc3c6", "#3cd8cf"], pale: ["#5fdfd8", "#92eee2"], body: ["#0ea6b4", "#0787a0"], wave: ["#1cbcc2", "#0b95a8", "#045a78"], middle: ["#12adb8", "#078aa2"], blue: ["#0b93a8", "#057691"], deep: ["#077d98", "#03506e"] }],
-  teal: ["Deep teal", { light: ["#12aaa8", "#27beb2"], pale: ["#45cbc0", "#7fe0d1"], body: ["#0a8b92", "#076f7c"], wave: ["#129fa1", "#087c87", "#033f52"], middle: ["#0c9398", "#06717d"], blue: ["#087c86", "#045c6a"], deep: ["#066370", "#033a4b"] }],
-};
+// The water's colors, each from its light end to its dark one. Its light band is the sky's.
+const WATER = { pale: ["#4db4fb", "#8edcff"], body: ["#1c9cf0", "#0a6fd4"], wave: ["#1f8df0", "#0f72dc", "#044ba8"], middle: ["#1a95ee", "#0672d6"], blue: ["#0d7bdc", "#0562c4"], deep: ["#0a62c6", "#01449b"] };
 
 // A line of water through its crests and troughs, each a [x, y] where it's level: the curves
 // between them are close to a sine's.
@@ -194,16 +187,16 @@ const down1 = (id, y1, y2, a, b) => `<linearGradient id="${id}" gradientUnits="u
 const across = (id, x1, y1, x2, y2, ...colors) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${colors.map((c, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${c}"/>`).join("")}</linearGradient>`;
 
 // The whole square, as the master is: 1024 by 1024, nothing cut.
-function art(v, sky, water) {
+function art(v, sky) {
   if (v.before) return BEFORE;
-  const w = WATERS[water][1];
+  const w = WATER;
   const place = v.place || "translate(519 680) scale(1.08) translate(-519 -680)";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <title>Waterway</title>
 <defs>
 ${across("sky", 430, 0, 560, 640, ...SKIES[sky][1])}
 ${across("pale", 0, 520, 1024, 400, ...w.pale)}
-${across("light", 0, 520, 1024, 640, ...(w.light || SKIES[sky][2]))}
+${across("light", 0, 520, 1024, 640, ...SKIES[sky][2])}
 ${across("body", 200, 100, 300, 1000, ...w.body)}
 ${across("wave", 260, 100, 420, 1024, ...w.wave)}
 ${down1("middle", 600, 860, ...w.middle)}
@@ -351,12 +344,12 @@ function framed(svg) {
 const $ = id => document.getElementById(id);
 const url = svg => "data:image/svg+xml," + encodeURIComponent(svg);
 const image = (src, size, alt = "") => { const i = new Image(size, size); i.src = src; i.alt = alt; return i; };
-const [wanted, tone, wet] = location.hash.slice(1).split(",");
-let sky = SKIES[tone] ? tone : "brighter", water = WATERS[wet] ? wet : "lagoon";
+const [wanted, tone] = location.hash.slice(1).split(",");
+let sky = SKIES[tone] ? tone : "brighter";
 let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS[1];
 
 function show() {
-  const src = v => url(framed(art(v, sky, water)));
+  const src = v => url(framed(art(v, sky)));
   const now = src(picked);
   $("big").src = now; $("big").alt = picked.name;
   $("name").textContent = picked.name;
@@ -383,12 +376,11 @@ function show() {
     b.onclick = () => { pick(key); show(); }; return b;
   }));
   choice("skies", SKIES, sky, key => sky = key);
-  choice("waters", WATERS, water, key => water = key);
-  history.replaceState(null, "", "#" + picked.id + "," + sky + "," + water);
+  history.replaceState(null, "", "#" + picked.id + "," + sky);
 }
 $("copy").onclick = async () => {
   let done = "Copied";
-  try { await navigator.clipboard.writeText(art(picked, sky, water)); } catch { done = "Couldn't copy"; }
+  try { await navigator.clipboard.writeText(art(picked, sky)); } catch { done = "Couldn't copy"; }
   $("copy").textContent = done; setTimeout(() => $("copy").textContent = "Copy SVG", 1500);
 };
 show();
