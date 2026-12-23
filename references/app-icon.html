@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the app icon on paper</title>
+<!--
+  Ideas for the app icon with the app's paper in it. Each is drawn here as SVG from the shapes of
+  assets/app-icon/icon.svg (the master every size is made from, by script/make-icon), so the one
+  picked can go in as the new master: "Copy SVG" puts it on the clipboard.
+
+  Paper is src/theme.rs's background: oklch(0.973 0.008 88), #f8f6f0. Colors are hex here, as
+  librsvg, which draws the sizes, needs them.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f8f6f0; --card: #fefefc; --line: #e9e5dd; --edge: #dad5cc; --ink: #24211c; --muted: #6d6860; --accent: #0871c9;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 28px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 240px; }
+  label { font-size: 13px; color: var(--muted); }
+  button { font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .segmented { display: inline-flex; border: 1px solid var(--edge); border-radius: 9px; overflow: hidden; margin-left: 6px; }
+  .segmented button { border: 0; background: transparent; padding: 6px 12px; }
+  .segmented button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+  main { padding: 24px 28px 80px; max-width: 1360px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 36px 0 12px; }
+
+  #stage { display: grid; grid-template-columns: minmax(260px, 420px) minmax(0, 1fr); gap: 36px; align-items: center; }
+  #big { width: 100%; display: block; }
+  #stage h3 { margin: 0 0 8px; font-size: 24px; }
+  #stage p { margin: 0 0 12px; font-size: 15px; line-height: 1.5; max-width: 60ch; }
+  #stage p.watch { color: var(--muted); }
+  #copy { border: 1px solid var(--edge); background: var(--card); border-radius: 8px; padding: 7px 14px; }
+  .sizes { display: flex; align-items: flex-end; gap: 22px; margin: 22px 0 0; flex-wrap: wrap; }
+  .sizes figure { margin: 0; text-align: center; font-size: 11px; color: var(--muted); }
+  .sizes img { display: block; margin: 0 auto 6px; }
+
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+  .variant { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .variant:hover { border-color: var(--edge); }
+  .variant[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent); }
+  .variant .row { display: flex; align-items: flex-end; gap: 10px; }
+  .variant .row img:first-child { flex: 1; min-width: 0; width: 0; height: auto; max-width: 220px; margin-right: auto; }
+  .variant b { display: block; margin: 10px 2px 2px; font-size: 14px; }
+  .variant span { display: block; margin: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+
+  .desks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 18px; }
+  .desk { border-radius: 14px; padding: 54px 16px 14px; display: flex; justify-content: center; overflow: hidden; }
+  .desk.day { background: linear-gradient(160deg, #cfe0ea, #e9dccb 60%, #d9b99b); }
+  .desk.night { background: linear-gradient(160deg, #1b2436, #2b2233 60%, #3b2430); }
+  .dock { display: flex; gap: 4px; padding: 6px; border-radius: 22px; background: rgb(255 255 255 / .32); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .5); }
+  .night .dock { background: rgb(255 255 255 / .13); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .25); }
+  .dock img { width: 64px; height: 64px; }
+  .dock i { width: 50px; height: 50px; margin: 7px; border-radius: 13px; display: block; }
+  @media (max-width: 760px) { #stage { grid-template-columns: 1fr; } header { position: static; } main, header { padding-left: 16px; padding-right: 16px; } .dock i:nth-of-type(n+4) { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>The app icon on paper</h1>
+  <p>Pick one to see it large and in the Dock.</p>
+  <label id="paper-label">Paper</label>
+  <div class="segmented" id="papers" role="group" aria-labelledby="paper-label"></div>
+</header>
+<main>
+  <section id="stage">
+    <img id="big" alt="">
+    <div>
+      <h3 id="name"></h3>
+      <p id="about"></p>
+      <p id="watch" class="watch"></p>
+      <button id="copy">Copy SVG</button>
+      <div class="sizes" id="sizes"></div>
+    </div>
+  </section>
+  <h2>Variations</h2>
+  <div id="grid"></div>
+  <h2>In the Dock</h2>
+  <div class="desks">
+    <div class="desk day"><div class="dock"></div></div>
+    <div class="desk night"><div class="dock"></div></div>
+  </div>
+</main>
+
+<script id="art">
+const PAPERS = { app: ["The app's", "#f8f6f0"], warm: ["Warmer", "#f7f1e2"], deep: ["Deeper", "#f4e8d0"] };
+
+// The colors of today's icon. A variation says what it changes.
+const TODAY = {
+  sky: ["#56bbfe", "#2d9bf8", "#036fe0"],
+  hollow: ["#0277dc", "#0274d2", "#0052b4"], hollowFades: true,
+  face: ["#12a2e8", "#2cbbf4", "#4ad2fe"],
+  foam: ["#7fd4ff", "#cdecfe", "#f4faff"], foamRight: ["#ffffff", "#e2f4ff", "#84d2ff"],
+  drop: ["#ffffff", "#cfe8fd"],
+  swell: ["#19a6f1", "#22aaf3", "#46d6fd", "#2fc2f8"], swellTop: "#0897ea",
+  middle: ["#0070d6", "#007adf"], deep: ["#0a6acd", "#01449b"],
+  side: ["#f3f7fe", "#c9defb"], pocket: ["#eef4fe", "#bcd8fa"], flap: ["#ffffff", "#f6f9fe", "#ffffff"],
+  seam: "#ffffff", flapShade: ["#3a78c4", .6], shadow: ["#013f97", .42],
+};
+// On paper, white foam and drops need some blue to show, and the hollow a clean end.
+const ON_PAPER = {
+  sky: ["PAPER", "PAPER", "PAPER"], hollowFades: false,
+  foam: ["#8fd8ff", "#bfe6ff", "#dcf1ff"], foamRight: ["#e6f5ff", "#c9eaff", "#8bd4ff"],
+  drop: ["#8fd2fb", "#4db2f2"], shadow: ["#0b3f7d", .5],
+};
+const FLAT = c => [c, c, c, c];
+
+const VARIATIONS = [
+  { id: "today", name: "Today", about: "The current icon, redrawn as SVG. Here to compare with.", watch: "", colors: {} },
+  { id: "paper-sky", name: "Paper sky", about: "Today's picture with the app's paper for its sky. The foam and drops take on some blue so they still show.",
+    watch: "The letter's white is close to the paper, so its right side is held only by its shadow.", colors: ON_PAPER },
+  { id: "blue-letter", name: "Blue letter", about: "Paper sky, and the letter in the blues of the app's folded corner. The letter is what you see first at every size.",
+    watch: "The letter is no longer white paper, and blue on blue is softer where it meets the wave.",
+    colors: { ...ON_PAPER, side: ["#5fb4f0", "#1f86dc"], pocket: ["#6fbdf3", "#2a8fe2"], flap: ["#a5d8fa", "#8fcdf8", "#79c0f1"], seam: "#c4e6fc", flapShade: ["#04468f", .6], hollow: ["#0463bd", "#03559f", "#023f86"] } },
+  { id: "horizon", name: "Paper horizon", about: "Paper at the top, turning to pale blue at the water, so the white letter has something to stand against.",
+    watch: "Less of the paper is left: it's a morning sky more than a page.",
+    colors: { ...ON_PAPER, sky: ["PAPER", "PAPER", "#8fccf5"], skyAt: [0, .22, .95] } },
+  { id: "sun", name: "Low sun", about: "Paper sky with a sun in the amber of the app's selection dot, behind the letter. It gives the letter's right side an edge and the icon its one warm color.",
+    watch: "A new thing in the picture, and at 16 px there's little of it left.",
+    colors: { ...ON_PAPER, sun: ["#f6c65a", "#e0a61e"] } },
+  { id: "open", name: "Open water", about: "The big wave gone, the letter afloat on the swell with paper all around. The most paper, and the simplest shape.",
+    watch: "Quieter, and the furthest from today's icon.",
+    colors: { ...ON_PAPER, bare: true, side: ["#e6f0fd", "#b7d5f8"], pocket: ["#dfecfd", "#a9cdf6"], shadow: ["#0b3f7d", .55] } },
+  { id: "cut", name: "Cut paper", about: "Everything cut from sheets of paper: flat colors and small shadows between the layers, like the app's own sheets on its page.",
+    watch: "Flat next to macOS's glassy icons, on purpose.",
+    colors: { ...ON_PAPER, layered: true, hollow: FLAT("#0a5fb0"), face: FLAT("#35aeea"), foam: FLAT("#cfeafb"), foamRight: FLAT("#cfeafb"), drop: FLAT("#79c0f1"),
+      swell: FLAT("#5cc6f2"), swellTop: "#5cc6f2", middle: FLAT("#0d7dd4"), deep: FLAT("#0a559f"), side: FLAT("#e3edf7"), pocket: FLAT("#f1f6fb"), flap: FLAT("#fefefc"), seam: "#d3e1ef" } },
+  { id: "paper-letter", name: "Paper letter", about: "The other way round: today's blue sky, and the letter made of the app's paper.",
+    watch: "Safest and easiest to read, but the paper is a detail and not the ground.",
+    colors: { side: ["#f6f1e4", "#ddd3bd"], pocket: ["#f3ecdc", "#d5c9b0"], flap: ["#fefdf9", "PAPER", "#fefdf9"], seam: "#fffdf6", flapShade: ["#6b5a37", .5] } },
+  { id: "night", name: "Paper sky, at night", about: "The paper icon's dark twin: the dark theme's page for a sky. For the iPhone's dark icons, and the Mac's if we go on to layered icons.",
+    watch: "A companion to a paper icon, not one on its own.",
+    colors: { ...ON_PAPER, sky: FLAT("#1b1917"), foam: ["#3f9fdc", "#8fcdf2", "#cfeafb"], foamRight: ["#e2f3fd", "#a5d8f5", "#4ba9e2"], drop: ["#bfe4fa", "#6fbdee"],
+      side: ["#dfe6ee", "#a9c0da"], pocket: ["#d6e0eb", "#9bb6d4"], flap: ["#f4f4f1", "#e6e9ec", "#f0f1ef"], shadow: ["#000000", .6],
+      face: ["#0d7fbd", "#1b98d3", "#2fb0e6"], swell: ["#1184c6", "#178dcf", "#33b4e6", "#219fd6"], swellTop: "#0a74b5", middle: ["#0058a8", "#0060b2"], deep: ["#07488f", "#022d69"] } },
+];
+
+const stops = (colors, at) => colors.map((c, i) =>
+  `<stop offset="${at ? at[i] : colors.length > 1 ? +(i / (colors.length - 1)).toFixed(3) : 0}" stop-color="${c}"/>`).join("");
+const line = (id, x1, y1, x2, y2, colors, at) =>
+  `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops(colors, at)}</linearGradient>`;
+
+const LETTER = "M148 418C141 374.600 171 333.700 214.600 327.300L727 251.300C770.400 244.900 812.400 275 820.300 318.300L869.700 589.300C877.600 632.600 848.400 673.200 804.800 679.500L282.200 755.500C238.600 761.800 197.400 731.400 190.500 688Z";
+const FLAP = "M120 374L456 555.500C485 571.500 512 572 537 558.500C545 554 553 545 562 536L800 321C812 310 818 300 822 284L840 180L120 180Z";
+const SWELL = "M0 567C50 625 115 672 192 706C240 757 300 786 362 786C500 784 590 708 724 708C775 708 812 690 829 655C838 635 830 626 812 628L880 585C950 585 1000 612 1024 640L1024 860L320 860C230 780 90 720 0 704Z";
+// With no big wave the swell starts level and comes up in front of the letter.
+const OPEN_SWELL = "M0 668C110 630 200 645 300 672C420 704 550 694 660 674C740 660 812 676 829 655C838 635 830 626 812 628L880 585C950 585 1000 612 1024 640L1024 900L0 900Z";
+
+// The whole square, as the master is: 1024 by 1024, nothing cut.
+function art(variation, paper) {
+  const c = JSON.parse(JSON.stringify({ ...TODAY, ...variation.colors }).replaceAll("PAPER", paper));
+  const cut = c.layered ? ' filter="url(#cut)"' : "";
+  const swell = c.bare ? OPEN_SWELL : SWELL;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Waterway</title>
+<defs>
+${line("sky", 430, 0, c.sky[0] === c.sky[1] ? 430 : 560, 640, c.sky, c.skyAt || [0, .45, 1])}
+${line("hollow", 250, 240, 330, 790, c.hollow)}
+${line("face", 260, 200, 60, 620, c.face)}
+${line("foam", 30, 340, 330, 150, c.foam)}
+${line("foam-right", 800, 590, 1024, 640, c.foamRight)}
+<linearGradient id="drop" x1=".7" y1="0" x2=".3" y2="1">${stops(c.drop)}</linearGradient>
+${line("swell", 0, 0, 1024, 0, c.swell, [0, .3, .64, 1])}
+<linearGradient id="swell-top" gradientUnits="userSpaceOnUse" x1="0" y1="615" x2="0" y2="704"><stop offset="0" stop-color="${c.swellTop}"/><stop offset="1" stop-color="${c.swellTop}" stop-opacity="0"/></linearGradient>
+${line("middle", 0, 720, 0, 890, c.middle)}
+${line("deep", 0, 730, 0, 1024, c.deep)}
+${line("side", 480, 330, 540, 720, c.side)}
+${line("pocket", 480, 500, 520, 735, c.pocket)}
+${line("flap", 470, 280, 510, 570, c.flap)}
+<linearGradient id="in-from-left" gradientUnits="userSpaceOnUse" x1="620" y1="0" x2="780" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="out-to-right" gradientUnits="userSpaceOnUse" x1="395" y1="0" x2="500" y2="0"><stop offset="0" stop-opacity="0"/><stop offset="1"/></linearGradient>
+<mask id="right" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect x="620" y="540" width="404" height="484" fill="url(#in-from-left)"/></mask>
+<mask id="hollow-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><rect x="395" y="180" width="300" height="190" fill="url(#out-to-right)"/></mask>
+<filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="16"/></filter>
+<filter id="near" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="${c.layered ? 7 : 13}"/></filter>
+${c.layered ? '<filter id="cut" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur in="SourceAlpha" stdDeviation="9" result="b"/><feOffset in="b" dy="-5" result="o"/><feFlood flood-color="#0a2f5c" flood-opacity=".42"/><feComposite in2="o" operator="in" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' : ""}
+<path id="envelope" d="${LETTER}"/>
+<path id="flap-edge" d="${FLAP}"/>
+<path id="swell-edge" d="${swell}"/>
+<clipPath id="in-envelope"><use href="#envelope"/></clipPath>
+${c.sun ? `<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">${stops(c.sun)}</linearGradient>` : ""}
+</defs>
+<rect width="1024" height="1024" fill="url(#sky)"/>
+${c.sun ? '<circle cx="782" cy="286" r="138" fill="url(#sun)"/>' : ""}
+${c.bare ? "" : `<g id="big-wave">
+<path fill="url(#hollow)"${c.hollowFades ? ' mask="url(#hollow-fade)"' : ""} d="${c.hollowFades
+    ? "M40 480C40 330 190 215 345 215L452 235C470 262 560 300 620 420L840 640L840 800L40 800Z"
+    : "M40 480C40 330 190 215 345 215L455 232C446 262 462 300 520 400L800 640L800 800L40 800Z"}"/>
+<path fill="url(#face)"${cut} d="M0 352C70 230 190 190 300 200L425 246C395 239 360 236 330 238C170 248 56 370 56 482C56 565 118 640 200 682L240 760L0 760Z"/>
+<path fill="url(#foam)"${cut} d="M0 360C50 235 160 134 310 134C400 134 469 190 469 236C469 252 460 262 448 262C420 262 412 224 392 224C380 224 386 247 360 247C330 247 310 213 250 213C150 213 60 280 0 360Z"/>
+<g fill="url(#drop)">
+<path d="M408 132C411 108 425 80 449 80C461 80 467 89 466 100C465 112 455 118 442 119C428 120 416 124 408 132Z"/>
+<path d="M458 157C470 143 485 131 503 131C515 131 522 138 522 146C522 155 515 160 505 160C490 160 475 153 458 157Z"/>
+<path d="M477 182C495 179 512 186 512 199C512 205 508 208 503 208C490 208 489 190 477 182Z"/>
+</g>
+</g>
+<use href="#swell-edge" fill="url(#swell)"${cut}/>`}
+<g id="letter"${c.bare ? ' transform="translate(-22 -12)"' : ""}>
+<use href="#envelope" transform="translate(4 20)" fill="${c.shadow[0]}" opacity="${c.shadow[1]}" filter="url(#soft)"/>
+<use href="#envelope" fill="url(#side)"/>
+<g clip-path="url(#in-envelope)">
+<path d="M195 800L206 722C207 709 212 702 222 691L380 518L500 400L619 487L900 655L900 800Z" fill="url(#pocket)" stroke="${c.seam}" stroke-width="4"/>
+<use href="#flap-edge" transform="translate(0 14)" fill="${c.flapShade[0]}" opacity="${c.flapShade[1]}" filter="url(#near)"/>
+<use href="#flap-edge" fill="url(#flap)"/>
+<path d="M776 642C800 640 806 620 840 622L850 700L740 720Z" fill="#2f69b8" opacity=".5" filter="url(#near)"/>
+</g>
+</g>
+<g id="sea">
+${c.bare ? '<use href="#swell-edge" fill="url(#swell)"/><use href="#swell-edge" fill="url(#swell-top)"/>' : '<g mask="url(#right)"><use href="#swell-edge" fill="url(#swell)"/><use href="#swell-edge" fill="url(#swell-top)"/></g>'}
+<path fill="url(#foam-right)"${cut} d="M770 632C770 595 825 553 896 553C950 553 995 585 1024 622L1024 657C990 622 960 610 929 610C905 610 895 624 877 624C865 624 862 617 846 617C815 617 805 642 782 643C774 643 770 639 770 632Z"/>
+<g fill="url(#drop)">
+<path d="M925 526C926 505 935 482 952 482C961 482 965 488 965 494C964 504 955 508 947 509C938 511 930 516 925 526Z"/>
+<path d="M945 539C951 526 960 517 971 517C978 517 981 522 981 526C981 532 976 535 971 535C962 535 954 534 945 539Z"/>
+</g>
+<path fill="url(#middle)"${cut} d="${c.bare ? "M0 790C160 760 300 843 455 843" : "M192 771C290 818 370 843 455 843"}C680 843 780 720 959 720C985 720 1005 720 1024 722L1024 1024L${c.bare ? 0 : 192} 1024Z"/>
+<path fill="url(#deep)"${cut} d="${c.bare ? "M0 872C130 838 260 888 400 896C500 900 560 888 640 880" : "M0 704C120 712 240 800 340 834C430 866 500 888 610 888"}C760 ${c.bare ? 868 : 888} 840 823 949 823C980 823 1005 827 1024 833L1024 1024L0 1024Z"/>
+</g>
+</svg>`;
+}
+
+// As macOS shows it: 824 of 1024, its corners cut, a light rim and a shadow.
+function framed(svg) {
+  const inner = svg.replace("<svg ", '<svg x="100" y="100" width="824" height="824" ');
+  const box = 'x="100" y="100" width="824" height="824" rx="225"';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><clipPath id="frame"><rect ${box}/></clipPath>
+<filter id="under" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="14"/></filter>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#fff" stop-opacity=".4"/></linearGradient></defs>
+<rect ${box} transform="translate(0 10)" opacity=".34" filter="url(#under)"/>
+<g clip-path="url(#frame)">${inner}<rect ${box} fill="none" stroke="url(#rim)" stroke-width="10"/></g></svg>`;
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const url = svg => "data:image/svg+xml," + encodeURIComponent(svg);
+const image = (src, size, alt = "") => { const i = new Image(size, size); i.src = src; i.alt = alt; return i; };
+const [wanted, tone] = location.hash.slice(1).split(",");
+let paper = PAPERS[tone] ? tone : "app";
+let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS[1];
+
+function show() {
+  const src = v => url(framed(art(v, PAPERS[paper][1])));
+  const now = src(picked);
+  $("big").src = now; $("big").alt = picked.name;
+  $("name").textContent = picked.name;
+  $("about").textContent = picked.about;
+  $("watch").textContent = picked.watch; $("watch").hidden = !picked.watch;
+  $("sizes").replaceChildren(...[128, 64, 32, 16].map(size => {
+    const f = document.createElement("figure"); f.append(image(now, size), size + " px"); return f;
+  }));
+  $("grid").replaceChildren(...VARIATIONS.map(v => {
+    const b = document.createElement("button"); b.className = "variant"; b.setAttribute("aria-pressed", v === picked);
+    const row = document.createElement("div"); row.className = "row"; row.append(image(src(v), 180), image(src(v), 32), image(src(v), 16));
+    const name = document.createElement("b"); name.textContent = v.name;
+    const about = document.createElement("span"); about.textContent = v.about;
+    b.append(row, name, about); b.onclick = () => { picked = v; show(); scrollTo({ top: 0, behavior: "smooth" }); };
+    return b;
+  }));
+  document.querySelectorAll(".dock").forEach(dock => {
+    const other = color => { const i = document.createElement("i"); i.style.background = color; return i; };
+    dock.replaceChildren(other("linear-gradient(#fdfdfd,#d9dde2)"), other("linear-gradient(#5ee07a,#17b53c)"), image(now, 64, picked.name),
+      other("linear-gradient(#ffb340,#ff8a00)"), other("linear-gradient(#4a4a4f,#1d1d20)"), other("linear-gradient(#ff6b6b,#e0263c)"));
+  });
+  $("papers").replaceChildren(...Object.entries(PAPERS).map(([id, [name]]) => {
+    const b = document.createElement("button"); b.textContent = name; b.setAttribute("aria-pressed", id === paper);
+    b.onclick = () => { paper = id; show(); }; return b;
+  }));
+  history.replaceState(null, "", "#" + picked.id + "," + paper);
+}
+$("copy").onclick = async () => {
+  let done = "Copied";
+  try { await navigator.clipboard.writeText(art(picked, PAPERS[paper][1])); } catch { done = "Couldn't copy"; }
+  $("copy").textContent = done; setTimeout(() => $("copy").textContent = "Copy SVG", 1500);
+};
+show();
+</script>
+</body>
+</html>
