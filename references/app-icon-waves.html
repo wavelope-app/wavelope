@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: the app icon's water</title>
+<!--
+  The second round, after app-icon.html: the paper letter kept as it is, and other water under it.
+  Each is drawn here as SVG, so the one picked can go in as the new master,
+  assets/app-icon/icon.svg, which every size is made from: "Copy SVG" puts it on the clipboard.
+  Colors are hex, as librsvg, which draws the sizes, needs them.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f8f6f0; --card: #fefefc; --line: #e9e5dd; --edge: #dad5cc; --ink: #24211c; --muted: #6d6860; --accent: #0871c9;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+    padding: 12px 28px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 650; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 240px; }
+  button { font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { padding: 24px 28px 80px; max-width: 1360px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 36px 0 12px; }
+
+  #stage { display: grid; grid-template-columns: minmax(260px, 420px) minmax(0, 1fr); gap: 36px; align-items: center; }
+  #big { width: 100%; display: block; }
+  #stage h3 { margin: 0 0 8px; font-size: 24px; }
+  #stage p { margin: 0 0 12px; font-size: 15px; line-height: 1.5; max-width: 60ch; }
+  #stage p.watch { color: var(--muted); }
+  #copy { border: 1px solid var(--edge); background: var(--card); border-radius: 8px; padding: 7px 14px; }
+  .sizes { display: flex; align-items: flex-end; gap: 22px; margin: 22px 0 0; flex-wrap: wrap; }
+  .sizes figure { margin: 0; text-align: center; font-size: 11px; color: var(--muted); }
+  .sizes img { display: block; margin: 0 auto 6px; }
+
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+  .variant { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .variant:hover { border-color: var(--edge); }
+  .variant[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent); }
+  .variant .row { display: flex; align-items: flex-end; gap: 10px; }
+  .variant .row img:first-child { flex: 1; min-width: 0; width: 0; height: auto; max-width: 220px; margin-right: auto; }
+  .variant b { display: block; margin: 10px 2px 2px; font-size: 14px; }
+  .variant span { display: block; margin: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+
+  .desks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 18px; }
+  .desk { border-radius: 14px; padding: 54px 16px 14px; display: flex; justify-content: center; overflow: hidden; }
+  .desk.day { background: linear-gradient(160deg, #cfe0ea, #e9dccb 60%, #d9b99b); }
+  .desk.night { background: linear-gradient(160deg, #1b2436, #2b2233 60%, #3b2430); }
+  .dock { display: flex; gap: 4px; padding: 6px; border-radius: 22px; background: rgb(255 255 255 / .32); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .5); }
+  .night .dock { background: rgb(255 255 255 / .13); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .25); }
+  .dock img { width: 64px; height: 64px; }
+  .dock i { width: 50px; height: 50px; margin: 7px; border-radius: 13px; display: block; }
+  @media (max-width: 760px) { #stage { grid-template-columns: 1fr; } header { position: static; } main, header { padding-left: 16px; padding-right: 16px; } .dock i:nth-of-type(n+4) { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>The app icon's water</h1>
+  <p>Pick one to see it large and in the Dock.</p>
+</header>
+<main>
+  <section id="stage">
+    <img id="big" alt="">
+    <div>
+      <h3 id="name"></h3>
+      <p id="about"></p>
+      <p id="watch" class="watch"></p>
+      <button id="copy">Copy SVG</button>
+      <div class="sizes" id="sizes"></div>
+    </div>
+  </section>
+  <h2>Variations</h2>
+  <div id="grid"></div>
+  <h2>In the Dock</h2>
+  <div class="desks">
+    <div class="desk day"><div class="dock"></div></div>
+    <div class="desk night"><div class="dock"></div></div>
+  </div>
+</main>
+
+<script id="art">
+const LETTER = "M148 418C141 374.600 171 333.700 214.600 327.300L727 251.300C770.400 244.900 812.400 275 820.300 318.300L869.700 589.300C877.600 632.600 848.400 673.200 804.800 679.500L282.200 755.500C238.600 761.800 197.400 731.400 190.500 688Z";
+const FLAP = "M120 374L456 555.500C485 571.500 512 572 537 558.500C545 554 553 545 562 536L800 321C812 310 818 300 822 284L840 180L120 180Z";
+
+// A line of water through its crests and troughs, each a [x, y] where it's level: the curves
+// between them are close to a sine's.
+const swell = points => points.map(([x, y], i) => {
+  if (!i) return `M${x} ${y}`;
+  const [px, py] = points[i - 1], k = Math.round((x - px) * .3642);
+  return `C${px + k} ${py} ${x - k} ${y} ${x} ${y}`;
+}).join("");
+const down = "L1024 1024L0 1024Z";
+// The water under such a line, to the bottom.
+const sea = points => `${swell(points)}V1024H${points[0][0]}Z`;
+// Foam lying on a line's crests: thickest there, nothing in the troughs.
+const foam = (points, crest, depth) => {
+  const under = points.map(([x, y], i) => [x, y + (crest.includes(i) ? depth : 0)]).reverse();
+  return `${swell(points)}${swell(under).replace("M", "L")}Z`;
+};
+const fill = (d, color, more = "") => `<path fill="${color.startsWith("#") ? color : `url(#${color})`}" d="${d}"${more}/>`;
+
+const ROLL = { back: [[-150, 610], [120, 505], [610, 660], [1080, 455]], mid: [[-160, 640], [240, 738], [830, 628], [1200, 740]], front: [[-260, 890], [130, 800], [600, 884], [1050, 776]] };
+
+// One wave: up the left, over, and back down its inside into the sea to the right.
+const INSIDE = "C452 214 392 196 330 204C178 222 66 350 66 500C66 660 214 782 430 782C640 782 800 690 1024 590";
+const BREAKER = `M0 392C52 226 174 108 326 108C420 108 486 166 488 232C489 250 480 252 472 240${INSIDE}${down}`;
+const FACE = `M472 240${INSIDE}L1024 700C800 770 640 850 440 850C170 850 6 690 6 500C6 330 140 170 330 158C400 154 452 190 472 240Z`;
+
+// The same wave with the letter dipped in its trough.
+const TROUGH = "C66 640 190 716 380 716C600 716 800 650 1024 540";
+const PLAIN = `M0 392C52 226 174 104 326 104C420 104 486 160 488 224C489 240 480 243 472 232C452 208 392 196 330 204C178 222 66 350 66 500${TROUGH}${down}`;
+// A small breaker at the front left, its back coming in from the edge and its foot running on as the swell.
+const CURL = "M-20 640C40 520 130 452 226 456C300 459 344 508 336 560C334 574 324 574 316 564C294 536 254 536 236 564C206 612 244 676 316 704C420 742 540 726 660 690C780 654 900 636 1050 664L1050 1024L-20 1024Z";
+const CURL_FOAM = "M-20 640C40 520 130 452 226 456C300 459 344 508 336 560C334 574 324 574 316 564C290 520 240 502 188 512C110 526 40 576 -20 640Z";
+
+const VARIATIONS = [
+  { id: "before", name: "As it is", about: "The icon now, to compare with. Two crests curl toward each other, and neither grows out of the sea under it.", watch: "", before: true },
+  { id: "breaker", name: "One breaker", about: "One wave in one line: it rises on the left, curls over the letter, and runs down its inside into the sea on the right. Today's wave, finished, without the second one.",
+    watch: "Still the busiest of these, but every edge now leads somewhere.",
+    place: "translate(521 697) scale(1.08) translate(-519 -680)",
+    behind: fill(BREAKER, "body") + fill(FACE, "light") + fill("M0 392C52 226 174 108 326 108C420 108 486 166 488 232C490 262 466 262 452 234C430 190 390 164 330 170C190 178 60 268 0 392Z", "white"),
+    front: fill(sea([[-120, 760], [420, 884], [1100, 740]]), "deep") },
+  { id: "rolling", name: "Rolling swell", about: "Three soft swells and nothing else. The letter sits in the water, tilted as the swell lifts it.",
+    watch: "Calm. The most plain of them, so the letter does all the talking.",
+    behind: fill(sea(ROLL.back), "light"), front: fill(sea(ROLL.mid), "middle") + fill(sea(ROLL.front), "deep") },
+  { id: "foam-line", name: "Foam line", about: "The rolling swell with foam along the one crest that carries the letter. It keeps some white water without a curl.",
+    watch: "The foam is thin, and gone by 16 px.",
+    behind: fill(sea(ROLL.back), "light"), front: fill(sea(ROLL.mid), "middle") + fill(foam(ROLL.mid, [2], 40), "white") + fill(sea(ROLL.front), "deep") },
+  { id: "current", name: "Current", about: "A waterway more than a sea: one stream comes in on the left and widens as it carries the letter up and out.",
+    watch: "The furthest from a wave, the nearest to the name.",
+    behind: fill(`M0 520C260 700 640 640 1024 300${down}`, "pale") + fill(`M0 570C260 760 660 720 1024 440${down}`, "light"),
+    front: fill(`M0 625C250 815 680 800 1024 585${down}`, "middle") + fill(`M0 690C240 870 690 890 1024 745${down}`, "blue") + fill(`M0 765C230 930 700 975 1024 900${down}`, "deep") },
+
+  { id: "near-curl", name: "Near curl", about: "One small breaker in front, going the letter's way, with the letter coming up behind it. The rest is a plain swell.",
+    watch: "It covers a corner of the letter.",
+    behind: fill(sea(ROLL.back), "light"),
+    front: fill(CURL, "middle") + fill(CURL_FOAM, "white") + fill(sea(ROLL.front), "deep") },
+  { id: "plain-breaker", name: "Plain breaker", about: "The big wave as one shape in one blue on a lighter sky: no foam, no bands, the letter dipped in its trough.",
+    watch: "Strong and simple, more a sign than a scene.", sky: ["#a5dfff", "#74c8ff", "#4bb0fa"],
+    place: "translate(523 701) scale(1.08) translate(-519 -680)",
+    behind: fill(PLAIN, "wave"), front: fill(`M66 500${TROUGH}V1024H66Z`, "wave") },
+  { id: "one-line", name: "One line", about: "The least there can be: sky, one swell, and the letter dipped in it.",
+    watch: "Nearly a flat sign. Little of today's icon is left but the letter.", sky: ["#8ad6ff", "#5dbdfd", "#3aa3f7"],
+    behind: "", front: fill(sea([[-190, 590], [250, 712], [850, 590], [1240, 700]]), "wave") },
+];
+
+const down1 = (id, y1, y2, a, b) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+const across = (id, x1, y1, x2, y2, ...colors) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${colors.map((c, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${c}"/>`).join("")}</linearGradient>`;
+
+// The whole square, as the master is: 1024 by 1024, nothing cut.
+function art(v) {
+  if (v.before) return BEFORE;
+  const place = v.place || "translate(519 680) scale(1.08) translate(-519 -680)";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Waterway</title>
+<defs>
+${across("sky", 430, 0, 560, 640, ...(v.sky || ["#56bbfe", "#2d9bf8", "#0a78e6"]))}
+${across("pale", 0, 520, 1024, 400, "#4db4fb", "#8edcff")}
+${across("light", 0, 520, 1024, 640, "#2bb4f5", "#52d6fe")}
+${across("body", 200, 100, 300, 1000, "#1c9cf0", "#0a6fd4")}
+${across("wave", 260, 100, 420, 1024, "#1f8df0", "#0f72dc", "#044ba8")}
+${down1("middle", 600, 860, "#1a95ee", "#0672d6")}
+${down1("blue", 690, 900, "#0d7bdc", "#0562c4")}
+${down1("deep", 740, 1024, "#0a62c6", "#01449b")}
+${across("white", 0, 380, 1024, 500, "#bfe8ff", "#ffffff", "#ffffff", "#d8f1ff")}
+<!-- The letter is the app's paper: #f8f6f0, the background in src/theme.rs. -->
+${across("side", 480, 330, 540, 720, "#f6f1e4", "#ddd3bd")}
+${across("pocket", 480, 500, 520, 735, "#f3ecdc", "#d5c9b0")}
+${across("flap", 470, 280, 510, 570, "#fefdf9", "#f8f6f0", "#fefdf9")}
+<filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="16"/></filter>
+<filter id="near" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="13"/></filter>
+<path id="envelope" d="${LETTER}"/>
+<path id="flap-edge" d="${FLAP}"/>
+<clipPath id="in-envelope"><use href="#envelope"/></clipPath>
+</defs>
+<rect width="1024" height="1024" fill="url(#sky)"/>
+<g id="behind">${v.behind}</g>
+<g id="letter" transform="${place}">
+<use href="#envelope" transform="translate(4 20)" fill="#013f97" opacity=".42" filter="url(#soft)"/>
+<use href="#envelope" fill="url(#side)"/>
+<g clip-path="url(#in-envelope)">
+<path d="M195 800L206 722C207 709 212 702 222 691L380 518L500 400L619 487L900 655L900 800Z" fill="url(#pocket)" stroke="#fffdf6" stroke-width="4"/>
+<use href="#flap-edge" transform="translate(0 14)" fill="#6b5a37" opacity=".5" filter="url(#near)"/>
+<use href="#flap-edge" fill="url(#flap)"/>
+</g>
+</g>
+<g id="front">${v.front}</g>
+</svg>`;
+}
+
+// assets/app-icon/icon.svg as these were drawn.
+const BEFORE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Waterway</title>
+  <defs>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="430" y1="0" x2="560" y2="640">
+      <stop offset="0" stop-color="#56bbfe"/><stop offset=".45" stop-color="#2d9bf8"/><stop offset="1" stop-color="#036fe0"/>
+    </linearGradient>
+    <linearGradient id="hollow" gradientUnits="userSpaceOnUse" x1="250" y1="240" x2="330" y2="790">
+      <stop offset="0" stop-color="#0277dc"/><stop offset=".45" stop-color="#0274d2"/><stop offset="1" stop-color="#0052b4"/>
+    </linearGradient>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="260" y1="200" x2="60" y2="620">
+      <stop offset="0" stop-color="#12a2e8"/><stop offset=".5" stop-color="#2cbbf4"/><stop offset="1" stop-color="#4ad2fe"/>
+    </linearGradient>
+    <linearGradient id="foam" gradientUnits="userSpaceOnUse" x1="30" y1="340" x2="330" y2="150">
+      <stop offset="0" stop-color="#7fd4ff"/><stop offset=".5" stop-color="#cdecfe"/><stop offset="1" stop-color="#f4faff"/>
+    </linearGradient>
+    <linearGradient id="foam-right" gradientUnits="userSpaceOnUse" x1="800" y1="590" x2="1024" y2="640">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#e2f4ff"/><stop offset="1" stop-color="#84d2ff"/>
+    </linearGradient>
+    <linearGradient id="drop" x1=".7" y1="0" x2=".3" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe8fd"/>
+    </linearGradient>
+    <linearGradient id="swell" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="0">
+      <stop offset="0" stop-color="#19a6f1"/><stop offset=".3" stop-color="#22aaf3"/><stop offset=".64" stop-color="#46d6fd"/><stop offset="1" stop-color="#2fc2f8"/>
+    </linearGradient>
+    <linearGradient id="swell-top" gradientUnits="userSpaceOnUse" x1="0" y1="615" x2="0" y2="704">
+      <stop offset="0" stop-color="#0897ea"/><stop offset="1" stop-color="#0897ea" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="middle" gradientUnits="userSpaceOnUse" x1="0" y1="720" x2="0" y2="890">
+      <stop offset="0" stop-color="#0070d6"/><stop offset="1" stop-color="#007adf"/>
+    </linearGradient>
+    <linearGradient id="deep" gradientUnits="userSpaceOnUse" x1="0" y1="730" x2="0" y2="1024">
+      <stop offset="0" stop-color="#0a6acd"/><stop offset="1" stop-color="#01449b"/>
+    </linearGradient>
+    <linearGradient id="side" gradientUnits="userSpaceOnUse" x1="480" y1="330" x2="540" y2="720">
+      <stop offset="0" stop-color="#f6f1e4"/><stop offset="1" stop-color="#ddd3bd"/>
+    </linearGradient>
+    <linearGradient id="pocket" gradientUnits="userSpaceOnUse" x1="480" y1="500" x2="520" y2="735">
+      <stop offset="0" stop-color="#f3ecdc"/><stop offset="1" stop-color="#d5c9b0"/>
+    </linearGradient>
+    <linearGradient id="flap" gradientUnits="userSpaceOnUse" x1="470" y1="280" x2="510" y2="570">
+      <stop offset="0" stop-color="#fefdf9"/><stop offset=".5" stop-color="#f8f6f0"/><stop offset="1" stop-color="#fefdf9"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="near" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="13"/></filter>
+
+    <path id="envelope" d="M148 418C141 374.600 171 333.700 214.600 327.300L727 251.300C770.400 244.900 812.400 275 820.300 318.300L869.700 589.300C877.600 632.600 848.400 673.200 804.800 679.500L282.200 755.500C238.600 761.800 197.400 731.400 190.500 688Z"/>
+    <path id="flap-edge" d="M120 374L456 555.500C485 571.500 512 572 537 558.500C545 554 553 545 562 536L800 321C812 310 818 300 822 284L840 180L120 180Z"/>
+    <path id="swell-edge" d="M0 567C50 625 115 672 192 706C240 757 300 786 362 786C500 784 590 708 724 708C775 708 812 690 829 655C838 635 830 626 812 628L880 585C950 585 1000 612 1024 640L1024 860L320 860C230 780 90 720 0 704Z"/>
+    <clipPath id="in-envelope"><use href="#envelope"/></clipPath>
+    <clipPath id="in-letter"><use href="#envelope" transform="translate(519 680) scale(1.08) translate(-519 -680)"/></clipPath>
+    <linearGradient id="in-from-left" gradientUnits="userSpaceOnUse" x1="620" y1="0" x2="780" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="out-to-right" gradientUnits="userSpaceOnUse" x1="385" y1="0" x2="462" y2="0">
+      <stop offset="0" stop-opacity="0"/><stop offset="1"/>
+    </linearGradient>
+    <mask id="right" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect x="620" y="540" width="404" height="484" fill="url(#in-from-left)"/></mask>
+    <mask id="hollow-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/><rect x="385" y="180" width="310" height="190" fill="url(#out-to-right)"/>
+    </mask>
+  </defs>
+
+  <g id="sky-layer"><rect width="1024" height="1024" fill="url(#sky)"/></g>
+
+  <g id="big-wave" transform="translate(0 -14)">
+    <path fill="url(#hollow)" mask="url(#hollow-fade)" d="M40 480C40 330 190 215 345 215L452 235C470 262 560 300 620 420L840 640L840 830L40 830Z"/>
+    <path fill="url(#face)" d="M0 352C70 230 190 180 300 180L440 200L425 246C395 239 360 236 330 238C170 248 56 370 56 482C56 565 118 640 200 682L240 760L0 760Z"/>
+    <path fill="url(#foam)" d="M0 360C50 235 160 134 310 134C400 134 469 190 469 236C469 252 460 262 448 262C420 262 412 224 392 224C380 224 386 247 360 247C330 247 310 213 250 213C150 213 60 280 0 360Z"/>
+    <g fill="url(#drop)">
+      <path d="M408 132C411 108 425 80 449 80C461 80 467 89 466 100C465 112 455 118 442 119C428 120 416 124 408 132Z"/>
+      <path d="M458 157C470 143 485 131 503 131C515 131 522 138 522 146C522 155 515 160 505 160C490 160 475 153 458 157Z"/>
+      <path d="M477 182C495 179 512 186 512 199C512 205 508 208 503 208C490 208 489 190 477 182Z"/>
+    </g>
+  </g>
+
+  <use href="#swell-edge" fill="url(#swell)"/>
+
+  <g id="letter" transform="translate(519 680) scale(1.08) translate(-519 -680)">
+    <use href="#envelope" transform="translate(4 20)" fill="#013f97" opacity=".42" filter="url(#soft)"/>
+    <use href="#envelope" fill="url(#side)"/>
+    <g clip-path="url(#in-envelope)">
+      <path d="M195 800L206 722C207 709 212 702 222 691L380 518L500 400L619 487L900 655L900 800Z" fill="url(#pocket)" stroke="#fffdf6" stroke-width="4"/>
+      <use href="#flap-edge" transform="translate(0 14)" fill="#6b5a37" opacity=".5" filter="url(#near)"/>
+      <use href="#flap-edge" fill="url(#flap)"/>
+    </g>
+  </g>
+  <g clip-path="url(#in-letter)"><path d="M776 642C800 640 806 620 840 622L850 700L740 720Z" fill="#41608c" opacity=".5" filter="url(#near)"/></g>
+
+  <g id="sea">
+    <g mask="url(#right)"><use href="#swell-edge" fill="url(#swell)"/><use href="#swell-edge" fill="url(#swell-top)"/></g>
+    <path fill="url(#foam-right)" d="M770 632C770 595 825 553 896 553C950 553 995 585 1024 622L1024 657C990 622 960 610 929 610C905 610 895 624 877 624C865 624 862 617 846 617C815 617 805 642 782 643C774 643 770 639 770 632Z"/>
+    <g fill="url(#drop)">
+      <path d="M925 526C926 505 935 482 952 482C961 482 965 488 965 494C964 504 955 508 947 509C938 511 930 516 925 526Z"/>
+      <path d="M945 539C951 526 960 517 971 517C978 517 981 522 981 526C981 532 976 535 971 535C962 535 954 534 945 539Z"/>
+    </g>
+    <path fill="url(#middle)" d="M192 771C290 818 370 843 455 843C680 843 780 720 959 720C985 720 1005 720 1024 722L1024 1024L192 1024Z"/>
+    <path fill="url(#deep)" d="M0 704C120 712 240 800 340 834C430 866 500 888 610 888C760 888 840 823 949 823C980 823 1005 827 1024 833L1024 1024L0 1024Z"/>
+  </g>
+</svg>`;
+
+// As macOS shows it: 824 of 1024, its corners cut, a light rim and a shadow.
+function framed(svg) {
+  const inner = svg.replace("<svg ", '<svg x="100" y="100" width="824" height="824" ');
+  const box = 'x="100" y="100" width="824" height="824" rx="225"';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><clipPath id="frame"><rect ${box}/></clipPath>
+<filter id="under" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="14"/></filter>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#fff" stop-opacity=".4"/></linearGradient></defs>
+<rect ${box} transform="translate(0 10)" opacity=".34" filter="url(#under)"/>
+<g clip-path="url(#frame)">${inner}<rect ${box} fill="none" stroke="url(#rim)" stroke-width="10"/></g></svg>`;
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const url = svg => "data:image/svg+xml," + encodeURIComponent(svg);
+const image = (src, size, alt = "") => { const i = new Image(size, size); i.src = src; i.alt = alt; return i; };
+const wanted = location.hash.slice(1);
+let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS[1];
+
+function show() {
+  const src = v => url(framed(art(v)));
+  const now = src(picked);
+  $("big").src = now; $("big").alt = picked.name;
+  $("name").textContent = picked.name;
+  $("about").textContent = picked.about;
+  $("watch").textContent = picked.watch; $("watch").hidden = !picked.watch;
+  $("sizes").replaceChildren(...[128, 64, 32, 16].map(size => {
+    const f = document.createElement("figure"); f.append(image(now, size), size + " px"); return f;
+  }));
+  $("grid").replaceChildren(...VARIATIONS.map(v => {
+    const b = document.createElement("button"); b.className = "variant"; b.setAttribute("aria-pressed", v === picked);
+    const row = document.createElement("div"); row.className = "row"; row.append(image(src(v), 180), image(src(v), 32), image(src(v), 16));
+    const name = document.createElement("b"); name.textContent = v.name;
+    const about = document.createElement("span"); about.textContent = v.about;
+    b.append(row, name, about); b.onclick = () => { picked = v; show(); scrollTo({ top: 0, behavior: "smooth" }); };
+    return b;
+  }));
+  document.querySelectorAll(".dock").forEach(dock => {
+    const other = color => { const i = document.createElement("i"); i.style.background = color; return i; };
+    dock.replaceChildren(other("linear-gradient(#fdfdfd,#d9dde2)"), other("linear-gradient(#5ee07a,#17b53c)"), image(now, 64, picked.name),
+      other("linear-gradient(#ffb340,#ff8a00)"), other("linear-gradient(#4a4a4f,#1d1d20)"), other("linear-gradient(#ff6b6b,#e0263c)"));
+  });
+  history.replaceState(null, "", "#" + picked.id);
+}
+$("copy").onclick = async () => {
+  let done = "Copied";
+  try { await navigator.clipboard.writeText(art(picked)); } catch { done = "Couldn't copy"; }
+  $("copy").textContent = done; setTimeout(() => $("copy").textContent = "Copy SVG", 1500);
+};
+show();
+</script>
+</body>
+</html>
