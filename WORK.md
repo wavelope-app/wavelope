@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] The app icon's water: pick one in [references/app-icon-waves.html](references/app-icon-waves.html), seven simpler ways under the paper letter. "Copy SVG" there is the new `assets/app-icon/icon.svg`.
+- [ ] The app icon's water: pick one in [references/app-icon-waves.html](references/app-icon-waves.html), simpler ways under the paper letter. One breaker is the idea to go on with, its peak now in four strengths with the two curls back, on a brighter sky, the water blue or turquoise (switches on the page). "Copy SVG" there is the new `assets/app-icon/icon.svg`.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
