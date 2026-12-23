@@ -25,8 +25,12 @@
   }
   h1 { margin: 0; font-size: 18px; font-weight: 650; }
   header p { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 240px; }
+  label { font-size: 13px; color: var(--muted); }
   button { font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .segmented { display: inline-flex; border: 1px solid var(--edge); border-radius: 9px; overflow: hidden; margin-left: 6px; }
+  .segmented button { border: 0; background: transparent; padding: 6px 12px; }
+  .segmented button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
   main { padding: 24px 28px 80px; max-width: 1360px; margin: 0 auto; }
   h2 { font-size: 15px; margin: 36px 0 12px; }
 
@@ -64,6 +68,10 @@
 <header>
   <h1>The app icon's water</h1>
   <p>Pick one to see it large and in the Dock.</p>
+  <label id="sky-label">Sky</label>
+  <div class="segmented" id="skies" role="group" aria-labelledby="sky-label"></div>
+  <label id="water-label">Water</label>
+  <div class="segmented" id="waters" role="group" aria-labelledby="water-label"></div>
 </header>
 <main>
   <section id="stage">
@@ -89,6 +97,23 @@
 const LETTER = "M148 418C141 374.600 171 333.700 214.600 327.300L727 251.300C770.400 244.900 812.400 275 820.300 318.300L869.700 589.300C877.600 632.600 848.400 673.200 804.800 679.500L282.200 755.500C238.600 761.800 197.400 731.400 190.500 688Z";
 const FLAP = "M120 374L456 555.500C485 571.500 512 572 537 558.500C545 554 553 545 562 536L800 321C812 310 818 300 822 284L840 180L120 180Z";
 
+// The sky from its top to where it meets the water; then the water's light band, and the foam
+// where it starts, both of which a lighter sky needs further from its own blue.
+const SKIES = {
+  now: ["As it is", ["#56bbfe", "#2d9bf8", "#0a78e6"], ["#2bb4f5", "#52d6fe"], "#bfe8ff"],
+  bright: ["Bright", ["#8ad4ff", "#6cc4ff", "#58b8fd"], ["#1da3ee", "#30bdf6"], "#dcf3ff"],
+  brighter: ["Brighter", ["#a6dfff", "#93d8ff", "#86d1ff"], ["#1a9deb", "#2ab4f3"], "#ecf8ff"],
+  pale: ["Pale", ["#c9ecff", "#bfe8ff", "#b9e5ff"], ["#1a9deb", "#2ab4f3"], "#f6fcff"],
+};
+
+// The water's colors, each from its light end to its dark one. Blue's light band is the sky's.
+const WATERS = {
+  blue: ["Blue", { pale: ["#4db4fb", "#8edcff"], body: ["#1c9cf0", "#0a6fd4"], wave: ["#1f8df0", "#0f72dc", "#044ba8"], middle: ["#1a95ee", "#0672d6"], blue: ["#0d7bdc", "#0562c4"], deep: ["#0a62c6", "#01449b"] }],
+  lagoon: ["Turquoise on blue", { light: ["#14bfcb", "#37d6d2"], pale: ["#5cdcdc", "#8eebe2"], body: ["#0f98d2", "#0a74c4"], wave: ["#19bccb", "#0f86cc", "#044ba8"], middle: ["#12a5cf", "#0a7cc6"], blue: ["#0b84cc", "#0666b8"], deep: ["#0a62c6", "#01449b"] }],
+  turquoise: ["Turquoise", { light: ["#1cc3c6", "#3cd8cf"], pale: ["#5fdfd8", "#92eee2"], body: ["#0ea6b4", "#0787a0"], wave: ["#1cbcc2", "#0b95a8", "#045a78"], middle: ["#12adb8", "#078aa2"], blue: ["#0b93a8", "#057691"], deep: ["#077d98", "#03506e"] }],
+  teal: ["Deep teal", { light: ["#12aaa8", "#27beb2"], pale: ["#45cbc0", "#7fe0d1"], body: ["#0a8b92", "#076f7c"], wave: ["#129fa1", "#087c87", "#033f52"], middle: ["#0c9398", "#06717d"], blue: ["#087c86", "#045c6a"], deep: ["#066370", "#033a4b"] }],
+};
+
 // A line of water through its crests and troughs, each a [x, y] where it's level: the curves
 // between them are close to a sine's.
 const swell = points => points.map(([x, y], i) => {
@@ -108,10 +133,21 @@ const fill = (d, color, more = "") => `<path fill="${color.startsWith("#") ? col
 
 const ROLL = { back: [[-150, 610], [120, 505], [610, 660], [1080, 455]], mid: [[-160, 640], [240, 738], [830, 628], [1200, 740]], front: [[-260, 890], [130, 800], [600, 884], [1050, 776]] };
 
-// One wave: up the left, over, and back down its inside into the sea to the right.
-const INSIDE = "C452 214 392 196 330 204C178 222 66 350 66 500C66 660 214 782 430 782C640 782 800 690 1024 590";
-const BREAKER = `M0 392C52 226 174 108 326 108C420 108 486 166 488 232C489 250 480 252 472 240${INSIDE}${down}`;
-const FACE = `M472 240${INSIDE}L1024 700C800 770 640 850 440 850C170 850 6 690 6 500C6 330 140 170 330 158C400 154 452 190 472 240Z`;
+// One wave: up the left, over, and back down its inside into the sea to the right. Its foam has
+// two curls at the tip. "back" is the wave's outline up to the tip, "tip" the foam's underside.
+const TROUGH_RUN = "430 786C640 786 800 694 1024 594";
+const CRESTS = {
+  // The icon's own crest.
+  own: { back: "M0 372C50 235 160 122 310 122C400 122 469 178 469 224C469 240 460 250 448 250", tip: "C420 250 412 212 392 212C380 212 386 235 360 235C330 235 310 201 250 201C150 201 60 280 0 372Z", inside: "C420 236 380 226 340 229C182 240 66 362 66 504C66 664 214 786 " },
+  high: { back: "M0 372C44 214 154 84 322 80C432 78 512 140 514 214C515 242 499 257 480 255", tip: "C446 251 442 198 414 197C394 196 402 238 366 239C326 240 316 188 252 187C148 186 52 264 0 372Z", inside: "C444 240 392 228 344 231C184 242 68 362 68 504C68 664 214 786 " },
+  heavy: { back: "M0 380C36 196 146 58 330 54C452 52 540 122 542 206C543 240 524 257 502 254", tip: "C460 249 458 184 424 182C400 181 410 236 368 238C320 240 314 178 244 178C142 178 50 262 0 380Z", inside: "C460 240 400 228 346 231C186 242 70 362 70 504C70 664 214 786 " },
+};
+const breaker = ({ back, tip, inside }) => fill(`${back}${inside}${TROUGH_RUN}${down}`, "body")
+  + fill(`${back}${inside}${TROUGH_RUN}L1024 704C800 774 640 854 440 854C170 854 6 694 6 504C6 420 0 400 0 380Z`, "light")
+  + fill(back + tip, "white", ' stroke="url(#white)" stroke-width="4"');
+const SPRAY = (x, y) => `<g fill="#fff" transform="translate(${x} ${y})"><path d="M408 132C411 108 425 80 449 80C461 80 467 89 466 100C465 112 455 118 442 119C428 120 416 124 408 132Z"/><path d="M458 157C470 143 485 131 503 131C515 131 522 138 522 146C522 155 515 160 505 160C490 160 475 153 458 157Z"/><path d="M477 182C495 179 512 186 512 199C512 205 508 208 503 208C490 208 489 190 477 182Z"/></g>`;
+const LOWER = "translate(523 704) scale(1.08) translate(-519 -680)";
+const FLOOR = fill(sea([[-120, 764], [420, 888], [1100, 744]]), "deep");
 
 // The same wave with the letter dipped in its trough.
 const TROUGH = "C66 640 190 716 380 716C600 716 800 650 1024 540";
@@ -122,11 +158,14 @@ const CURL_FOAM = "M-20 640C40 520 130 452 226 456C300 459 344 508 336 560C334 5
 
 const VARIATIONS = [
   { id: "before", name: "As it is", about: "The icon now, to compare with. Two crests curl toward each other, and neither grows out of the sea under it.", watch: "", before: true },
-  { id: "breaker", name: "One breaker", about: "One wave in one line: it rises on the left, curls over the letter, and runs down its inside into the sea on the right. Today's wave, finished, without the second one.",
-    watch: "Still the busiest of these, but every edge now leads somewhere.",
-    place: "translate(521 697) scale(1.08) translate(-519 -680)",
-    behind: fill(BREAKER, "body") + fill(FACE, "light") + fill("M0 392C52 226 174 108 326 108C420 108 486 166 488 232C490 262 466 262 452 234C430 190 390 164 330 170C190 178 60 268 0 392Z", "white"),
-    front: fill(sea([[-120, 760], [420, 884], [1100, 740]]), "deep") },
+  { id: "breaker", name: "One breaker, high crest", about: "One wave in one line, from the crest round the letter and out to the right. The peak stands taller and heavier, with its two curls back.",
+    watch: "", place: LOWER, behind: breaker(CRESTS.high), front: FLOOR },
+  { id: "breaker-spray", name: "High crest, with spray", about: "The same, with the three drops thrown off the tip.",
+    watch: "The drops go by 32 px.", place: LOWER, behind: breaker(CRESTS.high) + SPRAY(82, -10), front: FLOOR },
+  { id: "breaker-own", name: "One breaker, today's crest", about: "The crest exactly as the icon has it now, on the one wave.",
+    watch: "The lightest peak of the four breakers.", place: LOWER, behind: breaker(CRESTS.own), front: FLOOR },
+  { id: "breaker-heavy", name: "One breaker, heavy crest", about: "The peak pushed as far as it goes: it fills the sky over the letter's left half.",
+    watch: "The wave starts to compete with the letter.", place: LOWER, behind: breaker(CRESTS.heavy), front: FLOOR },
   { id: "rolling", name: "Rolling swell", about: "Three soft swells and nothing else. The letter sits in the water, tilted as the swell lifts it.",
     watch: "Calm. The most plain of them, so the letter does all the talking.",
     behind: fill(sea(ROLL.back), "light"), front: fill(sea(ROLL.mid), "middle") + fill(sea(ROLL.front), "deep") },
@@ -143,11 +182,11 @@ const VARIATIONS = [
     behind: fill(sea(ROLL.back), "light"),
     front: fill(CURL, "middle") + fill(CURL_FOAM, "white") + fill(sea(ROLL.front), "deep") },
   { id: "plain-breaker", name: "Plain breaker", about: "The big wave as one shape in one blue on a lighter sky: no foam, no bands, the letter dipped in its trough.",
-    watch: "Strong and simple, more a sign than a scene.", sky: ["#a5dfff", "#74c8ff", "#4bb0fa"],
+    watch: "Strong and simple, more a sign than a scene.",
     place: "translate(523 701) scale(1.08) translate(-519 -680)",
     behind: fill(PLAIN, "wave"), front: fill(`M66 500${TROUGH}V1024H66Z`, "wave") },
   { id: "one-line", name: "One line", about: "The least there can be: sky, one swell, and the letter dipped in it.",
-    watch: "Nearly a flat sign. Little of today's icon is left but the letter.", sky: ["#8ad6ff", "#5dbdfd", "#3aa3f7"],
+    watch: "Nearly a flat sign. Little of today's icon is left but the letter.",
     behind: "", front: fill(sea([[-190, 590], [250, 712], [850, 590], [1240, 700]]), "wave") },
 ];
 
@@ -155,21 +194,22 @@ const down1 = (id, y1, y2, a, b) => `<linearGradient id="${id}" gradientUnits="u
 const across = (id, x1, y1, x2, y2, ...colors) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${colors.map((c, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${c}"/>`).join("")}</linearGradient>`;
 
 // The whole square, as the master is: 1024 by 1024, nothing cut.
-function art(v) {
+function art(v, sky, water) {
   if (v.before) return BEFORE;
+  const w = WATERS[water][1];
   const place = v.place || "translate(519 680) scale(1.08) translate(-519 -680)";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <title>Waterway</title>
 <defs>
-${across("sky", 430, 0, 560, 640, ...(v.sky || ["#56bbfe", "#2d9bf8", "#0a78e6"]))}
-${across("pale", 0, 520, 1024, 400, "#4db4fb", "#8edcff")}
-${across("light", 0, 520, 1024, 640, "#2bb4f5", "#52d6fe")}
-${across("body", 200, 100, 300, 1000, "#1c9cf0", "#0a6fd4")}
-${across("wave", 260, 100, 420, 1024, "#1f8df0", "#0f72dc", "#044ba8")}
-${down1("middle", 600, 860, "#1a95ee", "#0672d6")}
-${down1("blue", 690, 900, "#0d7bdc", "#0562c4")}
-${down1("deep", 740, 1024, "#0a62c6", "#01449b")}
-${across("white", 0, 380, 1024, 500, "#bfe8ff", "#ffffff", "#ffffff", "#d8f1ff")}
+${across("sky", 430, 0, 560, 640, ...SKIES[sky][1])}
+${across("pale", 0, 520, 1024, 400, ...w.pale)}
+${across("light", 0, 520, 1024, 640, ...(w.light || SKIES[sky][2]))}
+${across("body", 200, 100, 300, 1000, ...w.body)}
+${across("wave", 260, 100, 420, 1024, ...w.wave)}
+${down1("middle", 600, 860, ...w.middle)}
+${down1("blue", 690, 900, ...w.blue)}
+${down1("deep", 740, 1024, ...w.deep)}
+${across("white", 0, 380, 1024, 500, SKIES[sky][3], "#ffffff", "#ffffff", "#d8f1ff")}
 <!-- The letter is the app's paper: #f8f6f0, the background in src/theme.rs. -->
 ${across("side", 480, 330, 540, 720, "#f6f1e4", "#ddd3bd")}
 ${across("pocket", 480, 500, 520, 735, "#f3ecdc", "#d5c9b0")}
@@ -311,11 +351,12 @@ function framed(svg) {
 const $ = id => document.getElementById(id);
 const url = svg => "data:image/svg+xml," + encodeURIComponent(svg);
 const image = (src, size, alt = "") => { const i = new Image(size, size); i.src = src; i.alt = alt; return i; };
-const wanted = location.hash.slice(1);
+const [wanted, tone, wet] = location.hash.slice(1).split(",");
+let sky = SKIES[tone] ? tone : "brighter", water = WATERS[wet] ? wet : "lagoon";
 let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS[1];
 
 function show() {
-  const src = v => url(framed(art(v)));
+  const src = v => url(framed(art(v, sky, water)));
   const now = src(picked);
   $("big").src = now; $("big").alt = picked.name;
   $("name").textContent = picked.name;
@@ -337,11 +378,17 @@ function show() {
     dock.replaceChildren(other("linear-gradient(#fdfdfd,#d9dde2)"), other("linear-gradient(#5ee07a,#17b53c)"), image(now, 64, picked.name),
       other("linear-gradient(#ffb340,#ff8a00)"), other("linear-gradient(#4a4a4f,#1d1d20)"), other("linear-gradient(#ff6b6b,#e0263c)"));
   });
-  history.replaceState(null, "", "#" + picked.id);
+  const choice = (id, options, now, pick) => $(id).replaceChildren(...Object.entries(options).map(([key, [name]]) => {
+    const b = document.createElement("button"); b.textContent = name; b.setAttribute("aria-pressed", key === now);
+    b.onclick = () => { pick(key); show(); }; return b;
+  }));
+  choice("skies", SKIES, sky, key => sky = key);
+  choice("waters", WATERS, water, key => water = key);
+  history.replaceState(null, "", "#" + picked.id + "," + sky + "," + water);
 }
 $("copy").onclick = async () => {
   let done = "Copied";
-  try { await navigator.clipboard.writeText(art(picked)); } catch { done = "Couldn't copy"; }
+  try { await navigator.clipboard.writeText(art(picked, sky, water)); } catch { done = "Couldn't copy"; }
   $("copy").textContent = done; setTimeout(() => $("copy").textContent = "Copy SVG", 1500);
 };
 show();
