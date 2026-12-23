@@ -106,7 +106,7 @@ const TODAY = {
   swell: ["#19a6f1", "#22aaf3", "#46d6fd", "#2fc2f8"], swellTop: "#0897ea",
   middle: ["#0070d6", "#007adf"], deep: ["#0a6acd", "#01449b"],
   side: ["#f3f7fe", "#c9defb"], pocket: ["#eef4fe", "#bcd8fa"], flap: ["#ffffff", "#f6f9fe", "#ffffff"],
-  seam: "#ffffff", flapShade: ["#3a78c4", .6], shadow: ["#013f97", .42],
+  seam: "#ffffff", flapShade: ["#3a78c4", .6], curlShade: "#2f69b8", shadow: ["#013f97", .42],
 };
 // On paper, white foam and drops need some blue to show, and the hollow a clean end.
 const ON_PAPER = {
@@ -117,7 +117,7 @@ const ON_PAPER = {
 const FLAT = c => [c, c, c, c];
 
 const VARIATIONS = [
-  { id: "today", name: "Today", about: "The current icon, redrawn as SVG. Here to compare with.", watch: "", colors: {} },
+  { id: "today", name: "Before", about: "The icon as it was, redrawn as SVG. Here to compare with.", watch: "", colors: {} },
   { id: "paper-sky", name: "Paper sky", about: "Today's picture with the app's paper for its sky. The foam and drops take on some blue so they still show.",
     watch: "The letter's white is close to the paper, so its right side is held only by its shadow.", colors: ON_PAPER },
   { id: "blue-letter", name: "Blue letter", about: "Paper sky, and the letter in the blues of the app's folded corner. The letter is what you see first at every size.",
@@ -136,9 +136,9 @@ const VARIATIONS = [
     watch: "Flat next to macOS's glassy icons, on purpose.",
     colors: { ...ON_PAPER, layered: true, hollow: FLAT("#0a5fb0"), face: FLAT("#35aeea"), foam: FLAT("#cfeafb"), foamRight: FLAT("#cfeafb"), drop: FLAT("#79c0f1"),
       swell: FLAT("#5cc6f2"), swellTop: "#5cc6f2", middle: FLAT("#0d7dd4"), deep: FLAT("#0a559f"), side: FLAT("#e3edf7"), pocket: FLAT("#f1f6fb"), flap: FLAT("#fefefc"), seam: "#d3e1ef" } },
-  { id: "paper-letter", name: "Paper letter", about: "The other way round: today's blue sky, and the letter made of the app's paper.",
+  { id: "paper-letter", name: "Paper letter", about: "The one picked. The other way round: the blue sky kept, and the letter, a little larger, made of the app's paper.",
     watch: "Safest and easiest to read, but the paper is a detail and not the ground.",
-    colors: { side: ["#f6f1e4", "#ddd3bd"], pocket: ["#f3ecdc", "#d5c9b0"], flap: ["#fefdf9", "PAPER", "#fefdf9"], seam: "#fffdf6", flapShade: ["#6b5a37", .5] } },
+    colors: { letter: "translate(519 680) scale(1.08) translate(-519 -680)", lift: 14, curlShade: "#41608c", side: ["#f6f1e4", "#ddd3bd"], pocket: ["#f3ecdc", "#d5c9b0"], flap: ["#fefdf9", "PAPER", "#fefdf9"], seam: "#fffdf6", flapShade: ["#6b5a37", .5] } },
   { id: "night", name: "Paper sky, at night", about: "The paper icon's dark twin: the dark theme's page for a sky. For the iPhone's dark icons, and the Mac's if we go on to layered icons.",
     watch: "A companion to a paper icon, not one on its own.",
     colors: { ...ON_PAPER, sky: FLAT("#1b1917"), foam: ["#3f9fdc", "#8fcdf2", "#cfeafb"], foamRight: ["#e2f3fd", "#a5d8f5", "#4ba9e2"], drop: ["#bfe4fa", "#6fbdee"],
@@ -162,6 +162,7 @@ function art(variation, paper) {
   const c = JSON.parse(JSON.stringify({ ...TODAY, ...variation.colors }).replaceAll("PAPER", paper));
   const cut = c.layered ? ' filter="url(#cut)"' : "";
   const swell = c.bare ? OPEN_SWELL : SWELL;
+  const place = c.letter ? ` transform="${c.letter}"` : c.bare ? ' transform="translate(-22 -12)"' : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <title>Waterway</title>
 <defs>
@@ -179,9 +180,9 @@ ${line("side", 480, 330, 540, 720, c.side)}
 ${line("pocket", 480, 500, 520, 735, c.pocket)}
 ${line("flap", 470, 280, 510, 570, c.flap)}
 <linearGradient id="in-from-left" gradientUnits="userSpaceOnUse" x1="620" y1="0" x2="780" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>
-<linearGradient id="out-to-right" gradientUnits="userSpaceOnUse" x1="395" y1="0" x2="500" y2="0"><stop offset="0" stop-opacity="0"/><stop offset="1"/></linearGradient>
+<linearGradient id="out-to-right" gradientUnits="userSpaceOnUse" x1="385" y1="0" x2="462" y2="0"><stop offset="0" stop-opacity="0"/><stop offset="1"/></linearGradient>
 <mask id="right" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect x="620" y="540" width="404" height="484" fill="url(#in-from-left)"/></mask>
-<mask id="hollow-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><rect x="395" y="180" width="300" height="190" fill="url(#out-to-right)"/></mask>
+<mask id="hollow-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><rect x="385" y="180" width="310" height="190" fill="url(#out-to-right)"/></mask>
 <filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="16"/></filter>
 <filter id="near" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="${c.layered ? 7 : 13}"/></filter>
 ${c.layered ? '<filter id="cut" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur in="SourceAlpha" stdDeviation="9" result="b"/><feOffset in="b" dy="-5" result="o"/><feFlood flood-color="#0a2f5c" flood-opacity=".42"/><feComposite in2="o" operator="in" result="s"/><feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' : ""}
@@ -189,15 +190,16 @@ ${c.layered ? '<filter id="cut" x="-10%" y="-10%" width="120%" height="125%"><fe
 <path id="flap-edge" d="${FLAP}"/>
 <path id="swell-edge" d="${swell}"/>
 <clipPath id="in-envelope"><use href="#envelope"/></clipPath>
+<clipPath id="in-letter"><use href="#envelope"${place}/></clipPath>
 ${c.sun ? `<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">${stops(c.sun)}</linearGradient>` : ""}
 </defs>
 <rect width="1024" height="1024" fill="url(#sky)"/>
 ${c.sun ? '<circle cx="782" cy="286" r="138" fill="url(#sun)"/>' : ""}
-${c.bare ? "" : `<g id="big-wave">
+${c.bare ? "" : `<g id="big-wave"${c.lift ? ` transform="translate(0 -${c.lift})"` : ""}>
 <path fill="url(#hollow)"${c.hollowFades ? ' mask="url(#hollow-fade)"' : ""} d="${c.hollowFades
-    ? "M40 480C40 330 190 215 345 215L452 235C470 262 560 300 620 420L840 640L840 800L40 800Z"
+    ? "M40 480C40 330 190 215 345 215L452 235C470 262 560 300 620 420L840 640L840 830L40 830Z"
     : "M40 480C40 330 190 215 345 215L455 232C446 262 462 300 520 400L800 640L800 800L40 800Z"}"/>
-<path fill="url(#face)"${cut} d="M0 352C70 230 190 190 300 200L425 246C395 239 360 236 330 238C170 248 56 370 56 482C56 565 118 640 200 682L240 760L0 760Z"/>
+<path fill="url(#face)"${cut} d="M0 352C70 230 190 180 300 180L440 200L425 246C395 239 360 236 330 238C170 248 56 370 56 482C56 565 118 640 200 682L240 760L0 760Z"/>
 <path fill="url(#foam)"${cut} d="M0 360C50 235 160 134 310 134C400 134 469 190 469 236C469 252 460 262 448 262C420 262 412 224 392 224C380 224 386 247 360 247C330 247 310 213 250 213C150 213 60 280 0 360Z"/>
 <g fill="url(#drop)">
 <path d="M408 132C411 108 425 80 449 80C461 80 467 89 466 100C465 112 455 118 442 119C428 120 416 124 408 132Z"/>
@@ -206,16 +208,16 @@ ${c.bare ? "" : `<g id="big-wave">
 </g>
 </g>
 <use href="#swell-edge" fill="url(#swell)"${cut}/>`}
-<g id="letter"${c.bare ? ' transform="translate(-22 -12)"' : ""}>
+<g id="letter"${place}>
 <use href="#envelope" transform="translate(4 20)" fill="${c.shadow[0]}" opacity="${c.shadow[1]}" filter="url(#soft)"/>
 <use href="#envelope" fill="url(#side)"/>
 <g clip-path="url(#in-envelope)">
 <path d="M195 800L206 722C207 709 212 702 222 691L380 518L500 400L619 487L900 655L900 800Z" fill="url(#pocket)" stroke="${c.seam}" stroke-width="4"/>
 <use href="#flap-edge" transform="translate(0 14)" fill="${c.flapShade[0]}" opacity="${c.flapShade[1]}" filter="url(#near)"/>
 <use href="#flap-edge" fill="url(#flap)"/>
-<path d="M776 642C800 640 806 620 840 622L850 700L740 720Z" fill="#2f69b8" opacity=".5" filter="url(#near)"/>
 </g>
 </g>
+<g clip-path="url(#in-letter)"><path d="M776 642C800 640 806 620 840 622L850 700L740 720Z" fill="${c.curlShade}" opacity=".5" filter="url(#near)"/></g>
 <g id="sea">
 ${c.bare ? '<use href="#swell-edge" fill="url(#swell)"/><use href="#swell-edge" fill="url(#swell-top)"/>' : '<g mask="url(#right)"><use href="#swell-edge" fill="url(#swell)"/><use href="#swell-edge" fill="url(#swell-top)"/></g>'}
 <path fill="url(#foam-right)"${cut} d="M770 632C770 595 825 553 896 553C950 553 995 585 1024 622L1024 657C990 622 960 610 929 610C905 610 895 624 877 624C865 624 862 617 846 617C815 617 805 642 782 643C774 643 770 639 770 632Z"/>
@@ -246,7 +248,7 @@ const url = svg => "data:image/svg+xml," + encodeURIComponent(svg);
 const image = (src, size, alt = "") => { const i = new Image(size, size); i.src = src; i.alt = alt; return i; };
 const [wanted, tone] = location.hash.slice(1).split(",");
 let paper = PAPERS[tone] ? tone : "app";
-let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS[1];
+let picked = VARIATIONS.find(v => v.id === wanted) || VARIATIONS.find(v => v.id === "paper-letter");
 
 function show() {
   const src = v => url(framed(art(v, PAPERS[paper][1])));
