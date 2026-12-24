@@ -441,3 +441,11 @@ Write to or forward messages to AI agents, configured in contacts. Only availabl
 ## Peak
 
 Howering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
+
+## IMAP and STMP integration and multi account support
+
+Use case: I want to connect my Gmail account. The advantage to just getting it forwarded to my main account I already use with Waterway is that I'll also see the spam folder. Plus this greatly expands the usefulness of this app to other people. Initially go with plain server/username/password authentication via https://myaccount.google.com/apppasswords
+
+Initially we can just receive all email into a single inbox.
+
+We should also allow to select the sender when writing or replying to emails.
