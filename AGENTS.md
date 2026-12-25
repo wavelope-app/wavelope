@@ -30,7 +30,10 @@ The repository is made to be public, its history included: a later commit doesn'
 
 - Invent fixtures and samples: names, addresses, subjects, texts, amounts and reference numbers. Never adapt them from a real message, contact, log or database, even with the names changed. If a bug came from a real message, write a new one with the same structure.
 - Describe a finding in real mail by its structure and counts ("a newsletter with nested tables"), never by who sent it, its subject or what it says.
-- Leave out the operator's employer, clients, accounts, tokens and absolute home paths. Write `~`, `another project` and `example.com`. The operator's name and email belong in Git's author field, and the name in `LICENSE` and the app's copyright line.
+- Never write in anything about the operator's employer, clients or other work: names, products, repositories, hosts, tickets, people, or machines and VMs named after them. The same goes for the operator's other projects that aren't public, except Self, which may be named.
+- Leave out personal details, accounts, tokens, internal hostnames, IP addresses and absolute home paths. Write `~`, `another VM`, `another project` and `example.com`. The operator's name and email belong in Git's author field, and the name in `LICENSE` and the app's copyright line.
+- What you know from your own instructions, skills, memory or other repositories is private unless this one already says it. Don't quote it here, and don't name a private term as an example of what to avoid.
+- Files copied in from elsewhere, `script/e2e/kit/` above all, follow the same rules. Read their diff each time they're vendored. Fix a problem at its source, then vendor again.
 - Before each commit, read the whole of `git diff --cached` and the message for the above. Leave logs, databases and test pictures in the ignored `target/`. `doc/sort-through.png` in the README is from `script/ui-test`, with sample mail.
 - If something private is found, stop and tell the operator before pushing. If it's already pushed, say so and don't rewrite history without being asked.
 
