@@ -27,6 +27,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("showed thread of email {contract}: 3 messages"),
     )?;
     ui.wait(ms(600));
+    // Up a little: in a shorter window, as on a small display, the page starts below the word in
+    // my reply.
+    ui.scroll((640, 480), 100, 1, 300);
 
     ui.step("⌘F: the field in the toolbar; typing finds every match, the first from the page");
     ui.key_logs(
