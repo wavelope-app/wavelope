@@ -1,2 +1,5 @@
 /target/
 .DS_Store
+
+# Real mail for the preview: local only, never committed.
+/references/mail/
