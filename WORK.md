@@ -6,6 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
+- [ ] Phase 8.2 (`phase-8.2`): pick from [references/sticky-subject.html](references/sticky-subject.html) how a thread's subject stays as it's scrolled (strip, pill, the paper's head, into the toolbar), its small size, and whether Block's and News's questions point at who wrote the message or at the subject. Nothing's built until then.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
