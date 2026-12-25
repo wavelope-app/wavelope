@@ -1,7 +1,7 @@
 //! Spellchecking with Hunspell dictionaries compiled into the binary, checked by `spellbook`
 //! (a pure-Rust Hunspell-compatible engine). The words learned or ignored from the spelling menu
 //! are kept in the database, and count in every message. Slovak words typed without their
-//! diacritics get them (`Spelling::diacritics_fix`), as in Self.
+//! diacritics get them (`Spelling::diacritics_fix`).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;

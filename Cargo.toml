@@ -19,8 +19,7 @@ default-members = [".", "core"]
 [dependencies]
 # Everything but the screens: the store, the sync, parsing, rich text, spelling.
 wavelope-core = { path = "core" }
-# gpui from git master (zed-industries/zed default branch). Cargo.lock pins the exact commit,
-# the same one Self uses.
+# gpui from git master (zed-industries/zed default branch). Cargo.lock pins the exact commit.
 gpui = { git = "https://github.com/zed-industries/zed" }
 # `runtime_shaders` compiles the Metal shaders at launch, so the Command Line Tools are enough
 # (no full Xcode with the `metal` compiler needed).

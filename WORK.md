@@ -71,8 +71,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [ ] Not covered: a drop from Finder in the VM (off screen, gpui's own events are used), the Downloads stack's bounce, and going straight from one link onto the next.
 - [ ] iPhone: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
-- [ ] Self's `window_state.rs`, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
-- [ ] Self's copy of the e2e kit may not have the `log_since` fix (94ae2f9): `bin/vendor ~/projects/self`, then its suite.
+- [ ] The `window_state.rs` in another project, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
+- [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
 

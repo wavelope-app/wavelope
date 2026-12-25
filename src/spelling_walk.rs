@@ -1,4 +1,4 @@
-//! ⌘S while writing, as in Self: the closest misspelled word behind the cursor, selected, with
+//! ⌘S while writing: the closest misspelled word behind the cursor, selected, with
 //! its suggestions open under it. Pressed again, the one before, back through the fields and
 //! round from the first to the last. While a spelling menu is open, Tab goes to the next one and
 //! ⇧Tab to the one before. Picking a suggestion (1–9), learning the word (L) or ignoring it (I)

@@ -2,16 +2,16 @@
 
 - Supports only [JMAP](https://jmap.io/)
 - Will be used together with [Fastmail](https://www.fastmail.com/)
-- Tech stack: Rust + GPUI. In a similar fashion as `~/projects/self/`
+- Tech stack: Rust + GPUI. In a similar fashion as another project of mine
 
 ## Motivation
 
-HEY.com is OK as an email service/client, but it's not fitting me precisely. Some things are plain annoying and I miss the delightful feeling of rolling my own solutions for my own problems, like I did with Self.
+HEY.com is OK as an email service/client, but it's not fitting me precisely. Some things are plain annoying and I miss the delightful feeling of rolling my own solutions for my own problems.
 
 ## Features
 
 - Reviewing spam messages is a pain. I want to see the sender details easily, be able to copy the sender email address easily. HEY doesn't allow me.
-- Spellcheck and language selection as in Self writing app (`~/projects/self`). Defaults per sender and per domain (`.sk` = Slovak).
+- Spellcheck and language selection as in another project of mine. Defaults per sender and per domain (`.sk` = Slovak).
 - Signature per language.
 - "Power through all" in inbox missed shortcuts to archive and/or mark as seen and archive at the same time. Also the index view with all new emails open is a bad idea. Instead we enter the oldest new email in full, and marking that email (Read, Archive, Spam, etc.) moves to the next email. Cmd+Z for undo of the last action.
 - Open an email in a new window from anywhere, especially useful on the Feeds page.
@@ -93,7 +93,7 @@ User interface mock and basic interactions, like writing an email, inbox, sent s
 - Default window size: read it from the open preview, I resized it to how I want it.
 - Mouse hover should select the list entries, i.e. trigger the enlargement animation.
 - Writing a new email, sending it, should take you to Sent section. The current behavior when replying is good, remains, with the tweak that when a reply is send it should be selected.
-- Implement cmd+s behavior from ~/projects/self
+- Implement cmd+s behavior from another project of mine
 - Thread selected email change: Instead of blue dot, let's use the same enlarged selected email approach. The enlarged email should be the current size of the email in the email view and the rest of the items in the thread should just be smaller.
 
 ## Phase 2.6
@@ -218,9 +218,9 @@ We should have a "Newsletter" sticker, that displays on emails categorized as Ne
 
 ### Phase 4.12
 
-The native macOS emoji picker (ctrl+cmd+space) is broken. Review how ~/projects/self handles this and implement the same (there it works great).
+The native macOS emoji picker (ctrl+cmd+space) is broken. Review how another project of mine handles this and implement the same (there it works great).
 
-Integrate the automatic Slovak diacritic feature added recently to ~/projects/self
+Integrate the automatic Slovak diacritic feature added recently to another project of mine
 
 ## Phase 5
 
