@@ -3,6 +3,7 @@ name = "wavelope-core"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MIT"
 description = "Wavelope without its screens: the store, the sync, parsing, rich text and spelling"
 
 # Nothing here draws or knows who does: no gpui, no Rune. script/check-core makes sure of it, and
