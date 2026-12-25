@@ -1,7 +1,8 @@
 //! A message in full, on a sheet of paper: its text and its attachments, with who wrote it beside
 //! the sheet, as in a conversation (`margin.rs`): their picture, name and when, on the left; mine
 //! on the right. Its subject is a heading in the middle of the page, above the sheet (a thread's,
-//! its first message's, above them all: the sheets don't repeat it). When it came is under the
+//! its first message's, above them all: the sheets don't repeat it), which goes up into the toolbar
+//! as the page scrolls (`subject.rs`). When it came is under the
 //! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
 //! blocked sender's whole address is in a band under the subject, with Approve and Block; in Spam,
 //! anyone's, in a red band, with Not spam alone (`render_band`). What's done to a message is
@@ -93,10 +94,12 @@ mod finding;
 mod image_menu;
 mod reading;
 mod scrolling;
+mod subject;
 mod texts;
 
 use reading::{Fading, PILL_FADE, PILL_HEIGHT, Reading};
 use scrolling::{Destination, JustSent, ToReply};
+pub use subject::{Rising, tabs_gone};
 use texts::{ForwardText, Texts, images_load};
 
 /// The space above the subject: its middle level with a list's name's, so going from a list to a
@@ -333,6 +336,10 @@ pub struct EmailView {
     /// The thread's subject, its first message's: the heading above the sheets, to select and
     /// copy.
     subject: Entity<TextField>,
+    /// Where it was drawn last over the sheets, and whether it's gone up into the toolbar, as
+    /// logged (`subject.rs`).
+    heading: subject::Heading,
+    subject_up: Cell<bool>,
     /// The message the keys act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
@@ -472,6 +479,8 @@ impl EmailView {
                 written_in,
                 messages,
                 subject,
+                heading: Rc::default(),
+                subject_up: Cell::new(false),
                 current,
                 scroll: ScrollHandle::new(),
                 landing: None,
@@ -1140,7 +1149,17 @@ impl EmailView {
                 .font_weight(gpui::FontWeight::BOLD)
                 // No wider than the sheet: a long subject wraps, each line in the middle. (On its
                 // own, the field would keep the width of its longest line in a flex row.)
-                .child(div().min_w(px(0.)).child(self.subject.clone()))
+                .child(
+                    div()
+                        .relative()
+                        .min_w(px(0.))
+                        .opacity(self.heading_shown())
+                        .child(self.subject.clone())
+                        .child(self.note_heading())
+                        .when(self.heading_marked(), |this| {
+                            this.child(confirm::mark(About::Subject))
+                        }),
+                )
         });
         div()
             .flex_none()

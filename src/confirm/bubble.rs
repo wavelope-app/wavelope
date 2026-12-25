@@ -32,6 +32,8 @@ const SPOT_RADIUS: f32 = 14.;
 /// What a question's about, as it's drawn on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum About {
+    /// The thread's subject, over its sheets or in the toolbar.
+    Subject,
     /// Who wrote a message, in the margin beside its sheet (⇧N, `x`, `e` on it).
     Sender(EmailId),
     /// A message's row in a list, the selected one.
@@ -54,11 +56,12 @@ pub enum Side {
 
 impl About {
     /// Where the bubble goes if there's room: right of who wrote a message (over its sheet),
-    /// under a row or a card, over the marks' bar and a button (at the page's foot, or near it).
+    /// under the subject, a row or a card, over the marks' bar and a button (at the page's foot,
+    /// or near it).
     fn side(self) -> Side {
         match self {
             About::Sender(_) => Side::Right,
-            About::Row(_) | About::Contact(_) => Side::Below,
+            About::Subject | About::Row(_) | About::Contact(_) => Side::Below,
             About::Marks | About::Button(_) => Side::Above,
         }
     }
@@ -71,6 +74,7 @@ impl About {
     /// As the log says it: `question points at the sender of email 7`.
     pub fn describe(self) -> String {
         match self {
+            About::Subject => "the subject".to_string(),
             About::Sender(id) => format!("the sender of email {id}"),
             About::Row(id) => format!("the row of email {id}"),
             About::Marks => "the marks".to_string(),
@@ -108,13 +112,14 @@ pub fn forget(window: WindowId) {
 /// What a question's about, found on the page, and where it's drawn.
 pub type Spot = (About, Bounds<Pixels>);
 
-/// The first of `about` drawn in `window` with its middle on `page`, and where.
+/// The first of `about` drawn in `window` with its middle on `page`, and where. The subject may be
+/// over it, in the toolbar: it's only marked where it shows.
 pub fn find(window: WindowId, about: &[About], page: Bounds<Pixels>) -> Option<Spot> {
     DRAWN.with(|drawn| {
         let drawn = drawn.borrow();
         about.iter().find_map(|&about| {
             let bounds = *drawn.get(&(window, about))?;
-            page.contains(&bounds.center()).then_some((about, bounds))
+            (about == About::Subject || page.contains(&bounds.center())).then_some((about, bounds))
         })
     })
 }
@@ -142,7 +147,11 @@ impl Placed {
         let (bubble_width, bubble_height) = (f(bubble.width), f(bubble.height));
         let (top, right, bottom) = (f(at.top()), f(at.right()), f(at.bottom()));
         let middle = f(at.center().x);
-        let page_top = ui::TOOLBAR_HEIGHT + EDGE;
+        // Under the subject in the toolbar, close to the page's top: just room for its tail.
+        let page_top = match about {
+            About::Subject => ui::TOOLBAR_HEIGHT + TAIL + 1.,
+            _ => ui::TOOLBAR_HEIGHT + EDGE,
+        };
         let side = match about.side() {
             Side::Above if top - GAP - bubble_height < page_top => Side::Below,
             Side::Below if bottom + GAP + bubble_height > height - EDGE => Side::Above,
@@ -159,7 +168,7 @@ impl Placed {
                 );
                 let y = match side {
                     Side::Above => top - GAP - bubble_height,
-                    _ => bottom + GAP,
+                    _ => (bottom + GAP).max(page_top),
                 };
                 (x, y, clamp(middle - x, TAIL_IN, bubble_width - TAIL_IN))
             }
@@ -267,9 +276,10 @@ pub fn dim(spot: Option<Spot>, color: Hsla) -> impl IntoElement {
         move |bounds, _, window, _| {
             let mut path = PathBuilder::fill();
             rounded(&mut path, bounds, px(0.));
-            // A hole, as the fill goes by even and odd.
-            if let Some((about, at)) = spot {
-                let hole = at.dilate(px(SPOT_PAD));
+            // A hole, as the fill goes by even and odd: what of it is on the page. Off it (the
+            // subject in the toolbar, which isn't dimmed), it would be filled instead.
+            let hole = spot.map(|(about, at)| (about, at.dilate(px(SPOT_PAD)).intersect(&bounds)));
+            if let Some((about, hole)) = hole.filter(|(_, hole)| !hole.is_empty()) {
                 let short = hole.size.width.min(hole.size.height) / 2.;
                 let radius = match about.round() {
                     true => short,
@@ -349,6 +359,17 @@ mod tests {
         let tall = sized(WIDTH, 600.);
         let placed = Placed::beside(About::Marks, at(540., 500., 200., 36.), tall, window);
         assert_eq!(placed, Placed::middle(tall, window));
+        // Under the subject, on the page; in the toolbar, at the top of the page.
+        let subject = at(480., 77., 320., 40.);
+        let placed = Placed::beside(About::Subject, subject, bubble, window);
+        assert_eq!(placed.origin, point(px(454.), px(117. + GAP)));
+        let up = at(540., 17., 200., 22.);
+        let placed = Placed::beside(About::Subject, up, bubble, window);
+        assert_eq!(
+            placed.origin,
+            point(px(454.), px(ui::TOOLBAR_HEIGHT + TAIL + 1.))
+        );
+        assert_eq!(placed.tail, Some((Side::Below, 186.)));
         // A row at the right edge: the bubble stays in the window, its tail as far as it goes.
         let row = at(1100., 300., 170., 60.);
         let placed = Placed::beside(About::Row(EmailId(7)), row, bubble, window);

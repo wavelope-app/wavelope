@@ -1506,6 +1506,20 @@ scenario_window() {
   check "there are two windows" wait_for 3 windows_are 2
   sleep 0.6
   shot_front 09-news-window
+  # The rest of the subject in the toolbar is off screen (src/ui_tests/subject.rs).
+  local main="$WX $WY $WW $WH" position
+  read -r WX WY WW WH <<<"$("$helper" window "$app_pid" front)"
+  log_mark
+  key $KEY_SPACE
+  check "Space scrolls down: its subject goes up into that window's toolbar" \
+    wait_for 3 log_since "the subject is in the toolbar"
+  sleep 0.3
+  shot_front 09-news-window-scrolled
+  position=$(at "subject in the toolbar")
+  log_mark
+  click "${position%,*}" "${position#*,}"
+  check "a click on it goes back to the top" wait_for 3 log_since "the subject is on the page"
+  read -r WX WY WW WH <<<"$main"
   log_mark
   key $KEY_R
   check "r there starts a reply at the bottom of its thread, in that window" \
@@ -1547,8 +1561,8 @@ scenario_window() {
   key $KEY_X
   check "x asks first: the sender is approved" \
     wait_for 3 log_since "asked about moving email $build to spam"
-  check "in a bubble beside who wrote it" \
-    wait_for 3 log_since "question points at the sender of email $build"
+  check "in a bubble under the thread's subject" \
+    wait_for 3 log_since "question points at the subject"
   sleep 0.3
   shot window-question
   log_mark
@@ -1563,7 +1577,8 @@ scenario_window() {
   check "⌘Z, the question gone, undoes nothing: that's the main window's" not_logged_since "undid"
 
   step "Edit on the sender's card, from that window: the editor in the main one, and back after"
-  local main="$WX $WY $WW $WH" position sender
+  local sender
+  main="$WX $WY $WW $WH"
   read -r WX WY WW WH <<<"$("$helper" window "$app_pid" front)"
   check "that window's in front" test "$WX $WY $WW $WH" != "$main"
   position=$(at "name of email $build")

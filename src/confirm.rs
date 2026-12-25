@@ -8,13 +8,13 @@
 //! contact (`e` on the index or their page) sends all their mail to Blocked.
 //! Beside what it's about, a bubble with the question and its two answers (`references/
 //! questions.html`, Bubble, by what it's about; dimmed around it: `bubble.rs`), its tail pointing
-//! at it, the page dimmed but for it: who wrote the message, the row, the bar of marked rows, the
-//! contact's card, the button clicked. Cancel, then the answer, red when it loses something:
-//! Return does it, Escape doesn't (nor does a click beside the bubble, or the keyboard going
-//! elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal` key context,
-//! where the mail shortcuts don't work (`keys::bind_keys`). `tell` says something the same way,
-//! with OK alone: Spam's "Permanently delete all spam" with nothing there from before the last 30
-//! seconds.
+//! at it, the page dimmed but for it: the thread's subject, who wrote the message, the row, the bar
+//! of marked rows, the contact's card, the button clicked. Cancel, then the answer, red when it
+//! loses something: Return does it, Escape doesn't (nor does a click beside the bubble, or the
+//! keyboard going elsewhere: another tab, ⌘N). While it's open it has the keyboard, in the `Modal`
+//! key context, where the mail shortcuts don't work (`keys::bind_keys`). `tell` says something the
+//! same way, with OK alone: Spam's "Permanently delete all spam" with nothing there from before the
+//! last 30 seconds.
 
 mod bubble;
 mod choices;
@@ -358,7 +358,8 @@ pub trait Asks: Sized + 'static {
     fn asking(&mut self) -> &mut Option<Asking>;
     /// The keyboard to the page: a question had it, and nothing before that.
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>);
-    /// Whether what a question's `about` is still on the page (a button is, as its page is).
+    /// Whether what a question's `about` is still on the page (a button is, as its page is; the
+    /// subject doesn't say: the message it's asked about, beside it in `about`, does).
     fn still_shows(&self, about: About, cx: &App) -> bool;
     /// Does `action` to message `id`, asked or not.
     fn act_on(
@@ -382,6 +383,20 @@ pub trait Asks: Sized + 'static {
     }
 }
 
+/// What a question about doing `ask` to message `id` points at: what's done to its thread, at the
+/// thread's subject; what's done about its sender, at who wrote it, or the subject with them off
+/// the page. In a list, at its row.
+fn about(ask: Ask, id: EmailId) -> Vec<About> {
+    match ask {
+        Ask::Trash | Ask::Spam | Ask::Discard => {
+            vec![About::Subject, About::Sender(id), About::Row(id)]
+        }
+        Ask::News | Ask::OutOfNews | Ask::Block => {
+            vec![About::Sender(id), About::Subject, About::Row(id)]
+        }
+    }
+}
+
 /// Does `action` to message `id`, once asked, if it asks first (`mail::asks_first`): moving a
 /// sender to News or out of it, an approved sender's message to spam, blocking them, a thread to
 /// the Trash. Not knowing whether it does (an error, logged), it does nothing.
@@ -401,7 +416,7 @@ pub fn act<T: Asks>(
     };
     let what = ask.what(id, &sender);
     let question = Words::about(ask, &sender);
-    let about = vec![About::Sender(id), About::Row(id)];
+    let about = about(ask, id);
     self::ask(
         this,
         question,
@@ -433,7 +448,7 @@ pub fn act_all<T: Asks>(
         [id] => (
             ask.what(id, &sender),
             Words::about(ask, &sender),
-            vec![About::Sender(id), About::Row(id)],
+            about(ask, id),
         ),
         _ => (
             ask.what_of_many(ids.len()),
@@ -587,7 +602,7 @@ pub fn delete_thread<T: Asks>(
     }
     let question = Words::delete_thread(count);
     let what = format!("deleting the thread of email {id}");
-    let about = vec![About::Button("delete-thread")];
+    let about = vec![About::Subject, About::Button("delete-thread")];
     ask(this, question, what, about, window, cx, yes);
 }
 

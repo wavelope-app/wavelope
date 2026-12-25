@@ -42,6 +42,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let asked = ui.log_since(&format!("asked about deleting the thread of email {lunch}"));
     ui.check("it asks first", asked)?;
     ui.wait(Duration::from_millis(400));
+    let pointed = ui.log_since("question points at the subject");
+    ui.check("in a bubble under the thread's subject", pointed)?;
     ui.shot("delete-thread-question");
     ui.key_logs(
         "escape",

@@ -3,9 +3,10 @@
 //! `help.rs`).
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Focusable, MouseButton, MouseDownEvent, Pixels,
+    AnyElement, App, Bounds, ClickEvent, Context, Focusable, MouseButton, MouseDownEvent, Pixels,
     SharedString, Window, canvas, div, prelude::*, px, transparent_black,
 };
 
@@ -13,6 +14,7 @@ use super::flights::Gulp;
 use super::{Anchor, Anchors, Back, Page, Root, ToolbarMenu, more_menu};
 use crate::confirm::Asks;
 use crate::debug_log;
+use crate::email_view::{Rising, tabs_gone};
 use crate::help;
 use crate::keys::*;
 use crate::layout;
@@ -33,6 +35,44 @@ thread_local! {
 fn log_open_tab(tab: Option<Tab>) {
     if LOGGED_TAB.replace(Some(tab)) != Some(tab) {
         debug_log(format_args!("open tab: {}", tab.map_or("none", Tab::code)));
+    }
+}
+
+/// How long the tabs take to come back in place of the thread's subject, and to go again.
+const TABS_BACK: Duration = Duration::from_millis(120);
+
+/// The tabs back in the toolbar in place of the thread's subject (or going again): since when, and
+/// from how far.
+#[derive(Default)]
+pub(super) struct TabsBack {
+    back: bool,
+    from: f32,
+    since: Option<Instant>,
+}
+
+impl TabsBack {
+    /// How far back they are at `now`, from 0 to 1.
+    fn at(&self, now: Instant) -> f32 {
+        let to = if self.back { 1. } else { 0. };
+        let Some(since) = self.since else {
+            return to;
+        };
+        let part = now.saturating_duration_since(since).as_secs_f32() / TABS_BACK.as_secs_f32();
+        self.from + (to - self.from) * part.min(1.)
+    }
+
+    /// `back` from `now` on, or not, from as far as they are; at once with no `fading`. Returns
+    /// how far back they are, and whether they're still on their way.
+    fn go(&mut self, back: bool, fading: bool, now: Instant) -> (f32, bool) {
+        if self.back != back {
+            self.from = self.at(now);
+            self.back = back;
+            self.since = fading.then_some(now);
+        }
+        if (self.since).is_some_and(|since| now.saturating_duration_since(since) >= TABS_BACK) {
+            self.since = None;
+        }
+        (self.at(now), self.since.is_some())
     }
 }
 
@@ -217,6 +257,17 @@ impl Root {
         } else {
             self.render_tabs(gulp, drawn, &theme, window, cx)
         };
+        // The thread's subject takes their place, but under the mouse, while the search is typed
+        // in, and for what flies to a tab.
+        let to_tab = (self.flight.as_ref())
+            .is_some_and(|flight| matches!(self.anchor_for(flight.to), Anchor::Tab(_)));
+        let typing = self.searching && self.search.focus_handle(cx).is_focused(window);
+        let back = self.on_toolbar || typing || to_tab;
+        let (back, fading) = (self.tabs_back).go(back, !cx.reduce_motion(), crate::now(cx));
+        if fading {
+            window.request_animation_frame();
+        }
+        let gone = tabs_gone(self.subject_risen(cx)) * (1. - back);
 
         let more_menu =
             (self.open_menu == Some(ToolbarMenu::More)).then(|| self.render_more_menu(&theme, cx));
@@ -283,6 +334,10 @@ impl Root {
             .text_size(ui_px(14.))
             .text_color(theme.toolbar_text)
             .map(|toolbar| self.title_bar.on(toolbar))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                this.on_toolbar = *on;
+                cx.notify();
+            }))
             .children(leading.map(|button| {
                 div()
                     .absolute()
@@ -291,9 +346,23 @@ impl Root {
                     .h_full()
                     .flex()
                     .items_center()
-                    .child(button)
+                    .child(
+                        div()
+                            .relative()
+                            .child(self.record_anchor(Anchor::Back))
+                            .child(button),
+                    )
             }))
-            .child(center)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(1. - gone)
+                    .child(center),
+            )
             .child(
                 div()
                     .absolute()
@@ -322,6 +391,42 @@ impl Root {
                     )
                     .child(more),
             )
+    }
+
+    /// How far up into the toolbar the open thread's subject is; 0 on any other page.
+    fn subject_risen(&self, cx: &App) -> f32 {
+        match &self.page {
+            Page::Email(view) => view.read(cx).subject_risen(),
+            _ => 0.,
+        }
+    }
+
+    /// The open thread's subject, on its way up into the toolbar or there (`email_view/
+    /// subject.rs`), with the back button and the icons beside it (`drawn`: where they were).
+    pub(super) fn render_subject(
+        &self,
+        drawn: &Anchors,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Rising> {
+        let Page::Email(view) = &self.page else {
+            return None;
+        };
+        let width = window.viewport_size().width;
+        let left = drawn.get(&Anchor::Back).map_or(px(0.), |back| back.right());
+        // As much on both sides: it's in the window's middle.
+        let sides = left
+            .max(px(ui::TRAFFIC_LIGHTS_WIDTH + 110.))
+            .min(width / 2.);
+        let risen = self.subject_risen(cx);
+        let back = self.tabs_back.at(crate::now(cx));
+        Some(Rising {
+            view: view.clone(),
+            sides,
+            shown: 1. - tabs_gone(risen) * back,
+            toolbar_risen: Some(risen),
+            clicks: false,
+        })
     }
 
     /// The tabs, the open one in a pill (the Inbox tab's open with any of its drawers), with no

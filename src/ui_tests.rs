@@ -57,6 +57,7 @@ mod recipients;
 mod reply;
 mod search;
 mod spam;
+mod subject;
 mod thread;
 mod trash;
 mod vacuum;
@@ -98,6 +99,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("attachments", attachments::run),
     ("image-menu", image_menu::run),
     ("long-picture", long_picture::run),
+    ("subject", subject::run),
     ("link-menu", link_menu::run),
     ("link-editor", link_editor::run),
     ("drawers", drawers::run),

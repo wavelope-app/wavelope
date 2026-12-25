@@ -35,6 +35,8 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 ### Reading
 
 - A thread shows every message in full, oldest first, each on its own sheet under the thread's subject. The gold dot marks the current message, which the keys act on. Moving the mouse over a sheet makes it current.
+- **The subject** goes up into the toolbar as the page scrolls, getting smaller by as much as it's scrolled, and stays there in place of the tabs. The mouse on the toolbar brings the tabs back. A subject of more than one line is on one there, cut off if it's too long. While finding in a thread, the find's field is there instead. In a message's own window the toolbar is empty until then, and a click on the subject goes back to the top.
+- **A question** about the thread (Trash, Spam, deleting it for good) points at its subject. One about the sender (Block, News) points at who wrote the message, or at the subject with them off the page.
 - A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
@@ -470,6 +472,7 @@ Paths are under `src/`.
 | `email_view/files.rs` | a message's attachments: their rows, opening and saving them |
 | `email_view/reading.rs` | marking as read, and the pill that counts down |
 | `email_view/scrolling.rs` | the column gliding from message to message |
+| `email_view/subject.rs` | the subject going up into the toolbar as the page scrolls |
 | `email_view/band.rs` | the band over a new or blocked sender's mail, and in Spam |
 | `email_view/image_menu.rs` | the menu on an image |
 | `email_view/finding.rs` | finding in the open thread |

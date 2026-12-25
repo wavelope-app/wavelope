@@ -6,21 +6,21 @@
 //! only what's typed here: what was done to mail, in any window, is the main window's to undo.
 
 use gpui::{
-    App, AppContext, Context, Entity, Focusable, SharedString, Subscription, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
+    App, AppContext, Context, Entity, Focusable, Subscription, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
 
 use crate::LogErr;
 use crate::compose::{ComposeKind, save_before_leaving};
 use crate::confirm::{self, About, Asking, Asks};
-use crate::email_view::EmailView;
+use crate::email_view::{EmailView, Rising};
 use crate::hover_card::HoverCard;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
 use crate::store::EmailId;
 use crate::text_field;
-use crate::theme::{self, theme, ui_px};
+use crate::theme::{self, theme};
 use crate::ui;
 use crate::wheel::Wheel;
 
@@ -63,7 +63,6 @@ pub fn open(id: EmailId, cx: &mut App) {
 pub struct EmailWindow {
     id: EmailId,
     view: Entity<EmailView>,
-    subject: SharedString,
     title_bar: ui::TitleBar,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
@@ -101,7 +100,6 @@ impl EmailWindow {
         Self {
             id,
             view,
-            subject: subject.into(),
             title_bar: ui::TitleBar::default(),
             asking: None,
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
@@ -166,7 +164,7 @@ impl Asks for EmailWindow {
         match about {
             About::Sender(id) => self.view.read(cx).shows(id),
             About::Button(_) => true,
-            About::Row(_) | About::Marks | About::Contact(_) => false,
+            About::Subject | About::Row(_) | About::Marks | About::Contact(_) => false,
         }
     }
 
@@ -215,6 +213,7 @@ impl Render for EmailWindow {
             .on_action(cx.listener(|this, _: &Forward, window, cx| {
                 this.write(ComposeKind::Forward(this.current(cx)), window, cx)
             }))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -227,14 +226,7 @@ impl Render for EmailWindow {
                     .flex_none()
                     .h(px(ui::TOOLBAR_HEIGHT))
                     .flex()
-                    .items_center()
-                    .justify_center()
-                    .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
-                    .text_size(ui_px(ui::TOOLBAR_TEXT))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(theme.toolbar_text)
-                    .map(|toolbar| self.title_bar.on(toolbar))
-                    .child(div().truncate().child(self.subject.clone())),
+                    .map(|toolbar| self.title_bar.on(toolbar)),
             )
             .child(
                 div()
@@ -248,5 +240,13 @@ impl Render for EmailWindow {
                     .children(self.asking.as_ref().map(Asking::render))
                     .child(self.hover_card.clone()),
             )
+            // The toolbar's empty till the thread's subject goes up into it.
+            .child(Rising {
+                view: self.view.clone(),
+                sides: px(ui::TRAFFIC_LIGHTS_WIDTH),
+                shown: 1.,
+                toolbar_risen: None,
+                clicks: true,
+            })
     }
 }

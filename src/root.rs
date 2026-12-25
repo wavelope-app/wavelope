@@ -93,6 +93,8 @@ enum Anchor {
     Drawer(Drawer),
     More,
     Tabs,
+    /// The back button, beside the subject once that's in the toolbar.
+    Back,
 }
 
 type Anchors = HashMap<Anchor, Bounds<Pixels>>;
@@ -414,6 +416,10 @@ pub struct Root {
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
     title_bar: ui::TitleBar,
+    /// The mouse is on the toolbar: the tabs are back in it, if the thread's subject took their
+    /// place, as far as they've faded in (`toolbar::TabsBack`).
+    on_toolbar: bool,
+    tabs_back: toolbar::TabsBack,
     /// A message on its way to another mailbox.
     flight: Option<Flight>,
     /// An undone action's message, to fly back to once it shows again (it's laid out in the
@@ -541,6 +547,8 @@ impl Root {
             open_menu: None,
             closed_menu: None,
             title_bar: ui::TitleBar::default(),
+            on_toolbar: false,
+            tabs_back: toolbar::TabsBack::default(),
             flight: None,
             returning: None,
             visit: None,
@@ -2044,6 +2052,7 @@ impl Render for Root {
                     .children(self.render_marks_status(&theme, cx))
                     .children(self.asking.as_ref().map(Asking::render)),
             )
+            .children(self.render_subject(&drawn, window, cx))
             // Under the one they gather into.
             .children(others.into_iter().chain(in_air).map(|frame| {
                 let origin = point(px(0.), px(0.));
