@@ -36,4 +36,6 @@ Nothing local is carried over by the app. To move, once for each Mac:
 4. Enter the token again in Settings, under Account. The old one can be deleted in Keychain Access.
 5. Once mail comes in and the mailbox on the server is called Wavelope, move `Waterway.app` to the Trash.
 
+Attachments downloaded before the move are downloaded again as they're opened, as the database has their old paths. A file attached to a draft and not uploaded yet has to be attached again, so let Waterway finish syncing before step 1.
+
 A local Stalwart started from a checkout called Waterway has the same port: stop it with that checkout's `script/stalwart down` before `script/stalwart up` here.
