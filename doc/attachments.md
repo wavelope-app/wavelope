@@ -1,6 +1,6 @@
 # Attachments: findings and decisions
 
-Built in December 2026. [README.md](../README.md) says how attachments behave; this keeps why, what the RFCs allow and what's left. Opening, saving and scanning files safely is [attachment-security.md](attachment-security.md), not built.
+Built in December 2026. [guide.md](guide.md#attachments) says how attachments behave; this keeps why, what the RFCs allow and what's left. Opening, saving and scanning files safely is [attachment-security.md](attachment-security.md), not built.
 
 ## What started it
 

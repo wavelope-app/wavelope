@@ -29,7 +29,7 @@ The theme and the window's place belong to the Mac and stay there.
 
 - The mailbox is made by name when first needed, and unsubscribed.
 - From and to me, read, with the subject "Wavelope record". Neither the subject nor the text names the contact, so a search for someone doesn't find their record.
-- `X-Wavelope-Record: contact urn:uuid:…; rev=7` says what it is. `record.json.gz` has the fields, a format version, the revision, when it changed and which database wrote it. A picture is `picture.png`.
+- `X-Wavelope-Record: contact urn:uuid:…; rev=7` says what it is. The app was called Waterway before, and its header, mailbox and keywords are still read: see [rename.md](rename.md). `record.json.gz` has the fields, a format version, the revision, when it changed and which database wrote it. A picture is `picture.png`.
 - Its own Message-ID, `<contact-…-7@wavelope.invalid>`, and no References: a thread of its own.
 
 ### Rules

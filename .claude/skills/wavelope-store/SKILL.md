@@ -5,7 +5,7 @@ description: Change or review Wavelope's SQLite schema, mail actions, thread fil
 
 # Change Wavelope's mail store
 
-Start with README.md under Storage. The store, the sync and the mail actions are in `core/`, which has no gpui. Trace a mail action from `core/src/mail.rs` (`src/mail.rs` only tells the windows) through `core/src/store.rs` and `core/src/store/`. Test the change and its undo against a scratch `Store`. Check what a list reads back and what the sync queue contains as well as the affected rows.
+Start with `doc/development.md` under Storage. The store, the sync and the mail actions are in `core/`, which has no gpui. Trace a mail action from `core/src/mail.rs` (`src/mail.rs` only tells the windows) through `core/src/store.rs` and `core/src/store/`. Test the change and its undo against a scratch `Store`. Check what a list reads back and what the sync queue contains as well as the affected rows.
 
 ## Writes and undo
 

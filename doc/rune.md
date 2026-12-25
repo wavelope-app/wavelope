@@ -24,7 +24,7 @@ What building `ios/` in [Rune](https://github.com/anomalyco/rune) (pinned at `ef
 
 ## What it means for Wavelope
 
-The big win would be sharing more than the UI. The SQLite store, JMAP sync and message parsing are all Rust, so they could be shared by the gpui Mac app and a Rune iPhone app. They have been a crate of their own since Phase 8 ([`core/`](../README.md#code)), and it builds for an iPhone. The proof of concept is from before that: it has its own small store (`ios/src/mail.rs`) and rewrote the theme, faces, folded corners, the line under a name and the empty drawers' drawings. Rune runs on macOS too, so one UI codebase for both is conceivable, but that's a big decision to leave for later.
+The big win would be sharing more than the UI. The SQLite store, JMAP sync and message parsing are all Rust, so they could be shared by the gpui Mac app and a Rune iPhone app. They have been a crate of their own since Phase 8 ([`core/`](development.md#code)), and it builds for an iPhone. The proof of concept is from before that: it has its own small store (`ios/src/mail.rs`) and rewrote the theme, faces, folded corners, the line under a name and the empty drawers' drawings. Rune runs on macOS too, so one UI codebase for both is conceivable, but that's a big decision to leave for later.
 
 Before committing to it, test what the proof of concept didn't touch:
 

@@ -77,7 +77,7 @@ Ours is [#11725](https://github.com/anomalyco/rune/issues/11725), opened on 22 D
 
 ## What to do next
 
-1. **Make the core a crate of its own:** the store, sync, parsing, rich text, spelling and addresses. It's needed for any iPhone app, it changes nothing on the Mac, and it commits to neither framework. **Done in Phase 8:** [`core/`](../README.md#code) builds for an iPhone. Neither proof of concept uses it yet.
+1. **Make the core a crate of its own:** the store, sync, parsing, rich text, spelling and addresses. It's needed for any iPhone app, it changes nothing on the Mac, and it commits to neither framework. **Done in Phase 8:** [`core/`](development.md#code) builds for an iPhone. Neither proof of concept uses it yet.
 2. **Write mail on the phone in Rune.** Put this editor in `ios/` and try it on a real iPhone: the keyboard, autocorrect, dictation, selecting by touch, VoiceOver. It's still the biggest unknown.
 3. **If that disappoints, try the same screen in `gpui_ios`** before choosing. The Mac's own text field might come along.
 

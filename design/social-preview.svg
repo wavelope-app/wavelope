@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640">
+  <title>Wavelope</title>
+  <!-- What GitHub shows for a link to the repository. script/make-icon draws social-preview.png
+       from it, with the app icon's master beside it. -->
+  <clipPath id="frame"><rect x="112" y="136" width="368" height="368" rx="100"/></clipPath>
+  <rect width="1280" height="640" fill="#f8f6f0"/>
+  <g clip-path="url(#frame)"><image href="icon.svg" x="112" y="136" width="368" height="368"/></g>
+  <g font-family="Avenir Next">
+    <text x="556" y="302" font-size="118" font-weight="700" letter-spacing="-1" fill="#0b3a75">Wavelope</text>
+    <text font-size="46" font-weight="500" fill="#2f6db3"><tspan x="560" y="396">Mail for your Mac,</tspan><tspan x="560" y="460">at home on the keyboard.</tspan></text>
+  </g>
+</svg>

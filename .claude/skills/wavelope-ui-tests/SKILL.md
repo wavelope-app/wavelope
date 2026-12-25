@@ -5,7 +5,7 @@ description: Write, run or debug Wavelope off-screen gpui tests and macOS VM sce
 
 # Test Wavelope's UI
 
-For a UI change or a phase, load the shared `macos-vm-e2e` skill and run `script/vm/start` at the start of the work. Self uses the same VM. Let the kit wait for its lock and leave the VM up.
+For a UI change or a phase, load the shared `macos-vm-e2e` skill and run `script/vm/start` at the start of the work. Another project uses the same VM. Let the kit wait for its lock and leave the VM up.
 
 ## Choose where the check belongs
 

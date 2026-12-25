@@ -62,7 +62,7 @@ const NOT_FOUND: i32 = -25300;
 static OFF_SCREEN: LazyLock<Mutex<HashMap<(String, String), String>>> =
     LazyLock::new(Default::default);
 
-/// Where `account`'s token is: the service, as `script/stalwart` and README.md have it too.
+/// Where `account`'s token is: the service, as `script/stalwart` and doc/guide.md have it too.
 fn service(account: &SyncAccount) -> String {
     format!("Wavelope: {}", account.server)
 }

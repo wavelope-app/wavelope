@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs script/e2e/run in the macos-dev VM and copies its output to target/e2e-vm/<timestamp>/
-# (see "Testing in a macOS VM" in README.md).
+# (see "Testing in a macOS VM" in doc/development.md).
 #
 #   script/vm/e2e [--no-build] [--record] [--load N] [scenario...]
 #

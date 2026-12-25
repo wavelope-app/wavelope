@@ -1,6 +1,6 @@
 # Importing HEY's export
 
-What HEY's export has, how `--import` places its mail, and why not Fastmail's own import. How to run it is in [README.md](../README.md#importing-from-hey). It was imported into the operator's Fastmail account on 2026-12-21: 2,162 messages in about 4 minutes, none refused, 348 contacts made.
+What HEY's export has, how `--import` places its mail, and why not Fastmail's own import. How to run it is in [guide.md](guide.md#importing-from-hey). It was imported into the operator's Fastmail account on 2026-12-21: 2,162 messages in about 4 minutes, none refused, 348 contacts made.
 
 ## What the export has
 

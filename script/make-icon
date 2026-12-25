@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Makes the app icon from its master, assets/app-icon/icon.svg: the Mac's AppIcon.icns and
 # Wavelope-1024.png (in the frame of macos.svg), and the iPhone's AppIcon-1024.png (the whole
-# square, without transparency, as iOS wants it). Change the SVG, never what's made from it, and
+# square, without transparency, as iOS wants it). And from the same master, what is uploaded by
+# hand on GitHub: design/org-avatar.png (the organization's picture, the whole square, as GitHub
+# rounds it) and design/social-preview.png (from design/social-preview.svg). Change the SVG, never what's made from it, and
 # commit them together. Each size is drawn from the vectors, not scaled down from a larger one.
 # Needs librsvg and ImageMagick (`brew install librsvg imagemagick`); iconutil ships with macOS.
 set -euo pipefail
@@ -25,4 +27,9 @@ cp "$iconset/icon_512x512@2x.png" "$icon/Wavelope-1024.png"
 
 draw icon.svg 1024 "$work/ios.png"
 magick "$work/ios.png" -alpha off -strip "$ios"
-echo "wrote $icon/AppIcon.icns, $icon/Wavelope-1024.png and $ios"
+cp "$ios" design/org-avatar.png
+# An SVG may only show files beside it.
+cp "$icon/icon.svg" design/social-preview.svg "$work/"
+rsvg-convert --width 1280 "$work/social-preview.svg" --output "$work/social-preview.png"
+magick "$work/social-preview.png" -alpha off -strip design/social-preview.png
+echo "wrote $icon/AppIcon.icns, $icon/Wavelope-1024.png, $ios and design/*.png"

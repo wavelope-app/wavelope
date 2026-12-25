@@ -25,7 +25,7 @@ It's a workspace of its own: the Mac app's builds and checks don't include it. I
   - Drop a file on the page. Then `⌘Return` sends, and the page flies to Sent.
 - **Reduce Motion** in macOS's settings turns the folding and the flying off.
 
-The other shortcuts are the Mac app's ([Writing](../README.md#writing-1)).
+The other shortcuts are the Mac app's ([Writing](../doc/guide.md#writing-1)).
 
 ## Code
 
