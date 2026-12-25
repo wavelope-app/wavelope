@@ -69,9 +69,12 @@ impl EmailView {
         }
     }
 
-    /// How far the column's scrolled down.
+    /// How far the column's scrolled down: no further than it goes. The wheel and the trackpad
+    /// push its offset past its end (on a short page, any at all), and it's only put back as the
+    /// column's laid out, after the subject has gone by it.
     fn scrolled(&self) -> f32 {
-        -self.scroll.offset().y.as_f32()
+        let end = self.scroll.max_offset().y.as_f32();
+        (-self.scroll.offset().y.as_f32()).min(end)
     }
 
     /// How far up the subject is, from the page (0) to the toolbar (1).
@@ -209,9 +212,10 @@ impl RenderOnce for Rising {
                                 .child(subject),
                         )
                         .child(confirm::mark(About::Subject))
-                        .when(up, |this| {
-                            this.child(layout::logged("subject in the toolbar"))
-                        })
+                        .child(layout::logged(match up {
+                            true => "subject in the toolbar",
+                            false => "subject on its way",
+                        }))
                         .when(up && self.clicks, |this| {
                             this.cursor_pointer().on_click(move |event, _, cx| {
                                 // Not the click that only brings the window to the front.

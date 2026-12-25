@@ -40,6 +40,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let long = "The lobby: the boards, the samples that come on Thursday, and who is there to \
                 sign for them";
     let (two_lines, _) = ui.deliver_html(FROM, long, &body, &[]);
+    let (short, _) = ui.deliver_html(FROM, "The door", line, &[]);
     let trash = format!("moving email {id} to trash");
 
     ui.step("At rest, the subject's over the sheet, and a question about the thread points at it");
@@ -138,6 +139,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     scroll(ui, 2000);
     let down = ui.log_since(DOWN);
     ui.check("back at the top, it's down", down)?;
+
+    ui.step("On a page with nothing to scroll, the wheel leaves the subject alone");
+    ui.key("escape");
+    let found = select(ui, short);
+    ui.check("the short message, in the inbox", found)?;
+    ui.key_logs("enter", "Return opens it", &format!("opened email {short}"))?;
+    ui.wait(Duration::from_millis(300));
+    let edge = (ui.width() - 30, ui.height() / 2);
+    ui.log_mark();
+    for _ in 0..3 {
+        ui.wheel(edge, -3.);
+        ui.wait(Duration::from_millis(60));
+    }
+    ui.wait(Duration::from_millis(300));
+    scroll(ui, -200);
+    let moved = ui.positions_since("subject on its way");
+    ui.equals("it's never drawn on its way", moved, Vec::new())?;
+    let up = ui.log_since(UP);
+    ui.check("nor in the toolbar", !up)?;
+    ui.shot("short");
+    ui.key("escape");
+    let found = select(ui, id);
+    ui.check("the long one again", found)?;
+    ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
 
     ui.step("Finding in the thread, the field's in the toolbar, and the subject isn't");
     scroll(ui, -400);
