@@ -410,10 +410,6 @@ Sticky thread title/subject. As content is scrolled past it, it decreases in fon
 
 Review automatic fetching of contact profile pictures, for approved contacts. Gravatar and the DNS standard for this. We want some reasonable periodic check for updated profile pictures.
 
-## Phase 8.4
-
-When forwarding a message in the editor it should not be editable, rather rendered in the same way as when receiving a forwarded message. Start with HTML mockup first.
-
 ## Misc ideas
 
 ### Attachment security
@@ -449,3 +445,8 @@ Use case: I want to connect my Gmail account. The advantage to just getting it f
 Initially we can just receive all email into a single inbox.
 
 We should also allow to select the sender when writing or replying to emails.
+
+## Non-editable and styled forwards
+
+When forwarding a message in the editor it should not be editable, rather rendered in the same way as when receiving a forwarded message. Start with HTML mockup first.
+
