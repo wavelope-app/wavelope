@@ -1,0 +1,100 @@
+# What a commit is checked with on the Mac, but for the macOS VM and Stalwart (doc/development.md).
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: ["**.md"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned, as a new Clippy brings new warnings, which fail the build. Raise it with the Mac's.
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Smaller builds, to fit GitHub's cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  # On Intel: GitHub often has no Apple silicon runner free, and the job fails after 15 minutes in
+  # the queue.
+  mac:
+    name: ${{ matrix.name }}
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Unit tests
+            key: test
+            run: |
+              cargo test --locked
+              script/prune-e2e-runs-test
+          - name: Clippy and the core
+            key: clippy
+            run: |
+              cargo clippy --locked --all-targets -- -D warnings
+              cargo clippy --locked --all-targets --features ui-tests -- -D warnings
+              rustup target add aarch64-apple-ios
+              script/check-core
+          - name: UI off screen
+            key: ui
+            run: script/ui-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+          sw_vers && rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ matrix.key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: ${{ matrix.name }}
+        shell: bash
+        run: ${{ matrix.run }}
+      # Sample mail only.
+      - name: Upload the scenarios' logs and pictures
+        if: failure() && matrix.key == 'ui'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-tests
+          path: target/ui-tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  lint:
+    name: Formatting, workflows and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: rustfmt
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+          cargo fmt --check
+      - name: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      # Not script/e2e/kit/, which is vendored. The excluded checks don't suit scripts that share
+      # variables with the kit, that split a point's "x y" into two arguments, that set two
+      # variables empty on a line, that quote “like this”, or that end a short pipe in `grep -q`.
+      - name: ShellCheck
+        run: |
+          git grep -lE '^#!.*bash' -- script ios/script ':!script/e2e/kit' |
+            xargs shellcheck --shell=bash --severity=warning \
+              --exclude=SC1007,SC1111,SC2034,SC2046,SC2120,SC2154,SC2337 \
+              script/e2e/config.sh ios/script/xcode-env
