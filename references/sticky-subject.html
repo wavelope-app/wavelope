@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterway: a thread's subject that stays</title>
+<!--
+  Phase 8.2 (TASK.md): "Sticky thread title/subject. As content is scrolled past it, it decreases in
+  font size and sticks to the top. When confirmation dialogs, like "delete this thread?" are open,
+  they point to the thread subject. Start with a HTML mockup."
+
+  Today (email_view.rs, render_message) the subject is part of the first message in the column: 30
+  bold, 21 under the toolbar, 20 over the first sheet, and it scrolls away. A question (confirm.rs)
+  points at who wrote the message, or at the button clicked, and with neither on the page it's in the
+  middle of the window, about nothing.
+
+  Here the subject gets smaller as the first sheet comes up, by as much as it's scrolled (nothing
+  plays on its own), and stays. Four ways (the list on the left), with Now to compare:
+   2. Strip: on the page's own colour, right across, the page fading into it instead of the toolbar.
+   3. Pill: a raised pill, as the open tab's, floating over the sheets.
+   4. The paper's head: a strip of paper as wide as the sheets, a hairline under it.
+   5. Into the toolbar: up in the place of the tabs, which come back under the mouse.
+
+  Questions: what moves or deletes the thread (Trash, Spam, for good) points at the subject. What's
+  about its sender (Block, News) points at who wrote it as today, or at the subject too (S); with who
+  wrote it off the page, at the subject either way.
+
+  Cases: a thread; a subject of two lines, one once it's small, cut off if it's longer; a message's
+  own window, whose toolbar says the subject already: there it's empty at the top and the subject
+  goes into it, whichever way is picked.
+
+  What's real: theme.rs's colours (light, and Warm graphite), as oklch; sizes as points, the
+  interface's x 1.05; the window 1280 x 900 (a message's 1000 x 820), the toolbar 56, the drawers' row
+  56; the column 880; the subject 30/38; the bubble 372, 14 from what it points at; the questions'
+  words. Made up: the mail.
+
+  Keys: left and right (ways), 1 2 3 cases, T theme, Z the size, S the sender's questions, J K
+  messages, G the top, Space scrolls down and back; D Trash, F for good, X Spam, B Block, N News,
+  Return and Escape answer. Scroll the window itself too. What's picked is kept in localStorage and
+  in the link (#way=strip&case=thread&theme=dark&size=17&sender=who&at=300&ask=trash).
+-->
+<style>
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.35; pointer-events: none; }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 270px; display: flex; flex-direction: column; gap: 7px; position: sticky; top: 76px; }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px 10px; cursor: pointer; }
+  .item:hover:not(.on) { border-color: color-mix(in oklab, var(--line), var(--ink) 25%); }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 10px; }
+  .item .name { flex: 1; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .item .rec { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--pick); background: color-mix(in oklab, var(--pick) 14%, transparent); }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  #side { flex: 1; min-width: 0; }
+  .above { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 2px 12px; min-height: 28px; font-size: 12.5px; color: var(--muted); }
+  .above button { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; min-width: 64px; }
+  .above input[type=range] { width: 260px; }
+  .above output { font-variant-numeric: tabular-nums; min-width: 160px; color: var(--ink); }
+  #stage { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+
+  /* ---- The app's window ---- */
+  .win {
+    position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); background: var(--background); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+  .page { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding-top: 21px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; }
+  .drawers { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--toolbar-text); background: var(--background); }
+  .drawers::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; background: linear-gradient(transparent, var(--background)); pointer-events: none; }
+  .dw { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; border-radius: 999px; font-size: 16.8px; font-weight: 500; background: var(--drawer-field); box-shadow: var(--ghost-sh); }
+  .dw.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .dw svg { width: 19px; height: 19px; }
+  .dw .n { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12.3px; font-weight: 700; }
+  .dw kbd { min-width: 19px; height: 19px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font: 600 11.55px/1 'Waterway Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+
+  /* A message, who wrote it in the margin */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 18px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .face { flex: none; width: 52px; height: 52px; margin-bottom: 10px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: oklch(0.98 0.01 var(--h)); background: linear-gradient(160deg, oklch(0.72 0.09 var(--h)), oklch(0.52 0.10 var(--h))); }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .msg { position: relative; padding: 34px 44px var(--pad-bottom, 44px); background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 15.5px; }
+  .msg p:last-child { margin: 0; }
+  .memo { display: flex; gap: 28px; align-items: baseline; padding-bottom: 14px; margin: -6px 0 22px; border-bottom: 1px solid var(--separator); font-size: 16.8px; }
+  .memo span { color: var(--secondary); font-size: 14.7px; }
+  .memo b { font-weight: 600; }
+  .dot { position: absolute; left: 18px; top: 43px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .sig { color: var(--signature); }
+  /* A forward's box, ending the sheet (render_forward, Bead) */
+  .fwd { position: relative; margin: 28px -22px 0; padding: 26px 22px 20px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--forward-line); }
+  .fwd .lbl { position: absolute; left: 18px; top: -11px; padding: 0 6px; background: var(--sheet); font-size: 13.65px; font-weight: 600; color: var(--forward-ink); }
+  .fwd .fm { font-size: 15.75px; color: var(--secondary); margin-bottom: 12px; }
+  .fwd .fm b { color: var(--text); font-weight: 600; }
+
+
+  .win.own { width: 1000px; height: 820px; }
+  .bar { transition: none; }
+  .bar .tabs, .bar .own-title { transition: opacity 120ms; }
+  .own-title { font-size: 16.8px; font-weight: 600; max-width: 832px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .win.dim-bar .bar { z-index: 8; }
+  .page { overflow: visible; }
+  .clip { position: absolute; inset: 0; overflow: hidden; }
+  .clip.up { top: -56px; pointer-events: none; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { padding-bottom: 117px; }
+  .title.ghost { visibility: hidden; }
+  .title span { display: inline; }
+  .own .who { width: 36px; right: calc(100% + 14px); }
+  .own .who .face { width: 36px; height: 36px; font-size: 13px; }
+  .own .who b, .own .who > span { display: none; }
+  .who.mine { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .own .who.mine { left: calc(100% + 14px); }
+  .msg { padding-bottom: 34px; }
+
+  /* The subject over the column */
+  .head { position: absolute; left: 0; right: 0; top: 0; z-index: 7; pointer-events: none; }
+  .head .big, .head .t { position: absolute; left: 50%; text-align: center; font-weight: 700; transform: translate(-50%, -50%); }
+  .head .big { width: 880px; font-size: 31.5px; line-height: 39.9px; transform: translate(-50%, 0); }
+  .head .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.27; pointer-events: auto; }
+  .head.stuck .t { cursor: pointer; }
+  .head .ground { position: absolute; }
+  .ground.strip { left: 0; right: 0; top: 0; background: var(--background); }
+  .ground.strip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); }
+  .ground.pill { left: 50%; transform: translate(-50%, -50%); border-radius: 999px; background: var(--tab-pill); box-shadow: var(--raised-sh); }
+  .ground.paper { left: 50%; width: 880px; top: 0; transform: translateX(-50%); background: var(--sheet); box-shadow: var(--card-sh); }
+  .ground.paper::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--separator); }
+
+  /* The thread's end in the Trash */
+  .forever { display: flex; justify-content: center; padding-top: 20px; }
+  .forever button { height: 35.7px; padding: 0 17px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--danger-ring); color: var(--danger); font: 500 15.75px/21px 'Waterway Sans', sans-serif; }
+
+  /* The question (confirm.rs, bubble.rs) */
+  .layer { position: absolute; inset: 0; z-index: 20; overflow: hidden; }
+  .own .layer { overflow: visible; clip-path: inset(-56px 0 0 0); }
+  .own .layer .shade { overflow: hidden; }
+  .shade { position: absolute; inset: 0; overflow: hidden; }
+  .spot { position: absolute; box-shadow: 0 0 0 4000px var(--dim); }
+  .spot.none { left: 50%; top: 50%; width: 0; height: 0; }
+  .bubble { position: absolute; width: 372px; padding: 16px 18px 14px; border-radius: 16px; background: var(--tab-pill); box-shadow: var(--bubble-sh); }
+  .bubble h2 { margin: 0; font-size: 17.85px; line-height: 24.15px; font-weight: 700; }
+  .bubble p { margin: 4px 0 0; font-size: 15.2px; line-height: 22px; color: var(--secondary); }
+  .bubble .btns { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
+  .bubble .tail { position: absolute; width: 14px; height: 14px; border-radius: 3px 0 0 0; background: var(--tab-pill); transform: translate(-50%, -50%) rotate(45deg); }
+  .bubble .tail.up { top: 0; }
+  .bubble .tail.down { top: 100%; }
+  .bubble .tail.left { left: 0; }
+  .pb { height: 31.5px; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px 0 14px; border: 0; border-radius: 999px; font: 500 14.7px/21px 'Waterway Sans', sans-serif; color: var(--text); background: var(--tab-pill); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+  .pb kbd { min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; font: 600 11.55px/1 'Waterway Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 35%, transparent); }
+  .pb.red { background: var(--red); color: var(--red-text); box-shadow: none; }
+  .pb.blue { background: var(--primary); color: var(--primary-text); box-shadow: none; }
+  @keyframes come { from { opacity: 0; } }
+  .layer.enter > * { animation: come 170ms ease-out both; }
+  @media (prefers-reduced-motion: reduce) { .layer > * { animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>A subject that stays</h1>
+  <div class="group"><span class="label">Case</span><div class="segmented" id="cases"></div></div>
+  <div class="group"><span class="label">Theme</span><div class="segmented" id="themes"></div></div>
+  <div class="group" id="size-group"><span class="label">Small, it’s</span><div class="segmented" id="sizes"></div></div>
+  <div class="group"><span class="label">Block and News point at</span><div class="segmented" id="senders"></div></div>
+  <div class="hint"><kbd>←</kbd><kbd>→</kbd> ways<i>·</i><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> cases<i>·</i><kbd>T</kbd> theme<i>·</i><kbd>Z</kbd> size<i>·</i><kbd>S</kbd> sender<i>·</i><kbd>J</kbd><kbd>K</kbd><kbd>G</kbd> messages<i>·</i><kbd>Space</kbd> scrolls</div>
+</header>
+<main>
+  <nav id="ways"></nav>
+  <div id="side">
+    <div class="above"><button id="play">Scroll</button><input type="range" id="scrub" min="0" max="1000" step="1"><output id="when"></output></div>
+    <div class="above"><span>Ask</span><span id="asks" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span><output id="points" style="min-width:0"></output></div>
+    <div id="stage"></div>
+    <div id="caption"></div>
+  </div>
+</main>
+<script>
+// MARK: The ways and cases
+
+const WAYS = [
+  { id: 'now', name: 'Now', blurb: 'The subject scrolls away with the first message. A question with nothing to point at is in the middle of the window.',
+    caption: '<b>Now.</b> The subject is part of the first message’s place in the column. Scroll down and ask: Move to Trash points at who wrote the current message, or, with them scrolled off, at nothing, in the middle of the window. “Permanently delete this thread” points at its button.' },
+  { id: 'strip', name: 'Strip', rec: true, blurb: 'It gets smaller on the page’s own colour, under the toolbar, and the page fades out beneath it.',
+    caption: '<b>Strip.</b> The page’s colour right across under the toolbar, 40 high with the subject at 17 (20: 44; 24: 48), and the 14 fade that’s under the toolbar today is under it instead. No line, no shadow, nothing new on the page: the toolbar reads as one line taller. It takes those 40 from every thread that’s scrolled, and who wrote a message goes under it as the sheets do.' },
+  { id: 'pill', name: 'Pill', blurb: 'A raised pill under the toolbar, as the open tab’s; the sheets go by behind it, up to the toolbar.',
+    caption: '<b>Pill.</b> 8 under the toolbar, as wide as the subject, in the open tab’s colour with a deeper shadow; it comes up as the first sheet reaches it. The page keeps its height at the sides, but text goes by behind the pill, cut off mid-line on both sides of it, and a second pill right under the open tab’s competes with it. A question lights it as it does a button.' },
+  { id: 'paper', name: 'The paper’s head', blurb: 'A strip of paper as wide as the sheets, a hairline under it, as a page’s running head.',
+    caption: '<b>The paper’s head.</b> As tall as the strip, 880 wide, in the paper’s colour with the list sheets’ shadow; it comes in as the first sheet reaches it, so the sheet seems to keep its head. Who wrote a message stays in view beside it, up to the toolbar. In a thread the gap between two sheets goes by under it, and there it’s a sheet with nothing under it.' },
+  { id: 'toolbar', name: 'Into the toolbar', blurb: 'Up in the place of the tabs, which fade out and come back under the mouse. Takes no room.',
+    caption: '<b>Into the toolbar.</b> The subject goes up at the page’s own pace into the middle of the toolbar, at the tabs’ 16, and the tabs fade out for it; the mouse on the toolbar brings them back. The page loses nothing. But where you are (Inbox, News) isn’t said while you read, and a tab takes two moves to click. It’s cut off at 800.' },
+];
+const CASES = [
+  { id: 'thread', name: 'A thread' },
+  { id: 'long', name: 'A long subject' },
+  { id: 'window', name: 'Its own window' },
+];
+const THEME_NAMES = [{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }];
+const SIZES = [{ id: '17', name: '17' }, { id: '20', name: '20' }, { id: '24', name: '24' }];
+const SENDERS = [{ id: 'who', name: 'Who wrote it' }, { id: 'subject', name: 'The subject' }];
+
+const ASKS = [
+  { id: 'trash', key: 'D', name: 'Move to Trash', title: 'Move to Trash?', detail: 'This message’s thread moves to the Trash, where it’s deleted for good after 30 days.', yes: 'Move to Trash', red: true },
+  { id: 'forever', key: 'F', name: 'Delete for good', title: 'Permanently delete this thread?', detail: 'This permanently deletes all 4 of its messages. It can’t be undone. A recovery copy stays on this Mac for up to 37 days.', yes: 'Delete thread', red: true },
+  { id: 'spam', key: 'X', name: 'Spam', title: 'Move to Spam?', detail: 'You approved jana@example.com. This message of theirs moves to Spam; the rest of their mail stays where it is.', yes: 'Move to Spam', red: true },
+  { id: 'block', key: 'B', name: 'Block', sender: true, title: 'Block Jana?', detail: 'You approved jana@example.com. Blocked, all their mail goes to Blocked, now and from now on, and none of it loads from the web.', yes: 'Block', red: true },
+  { id: 'news', key: 'N', name: 'News', sender: true, title: 'Move Jana to News?', detail: 'Mail from jana@example.com will arrive in News from now on, not in the inbox. What’s in the inbox from them moves there now.', yes: 'Move to News' },
+];
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const svg = (name, cls = '', width = 2) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)', secondary: 'oklch(0.520 0.011 78)',
+    signature: 'oklch(0.590 0.010 78)', separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', success: 'oklch(0.560 0.140 150)',
+    'selection-dot': 'oklch(0.760 0.150 82)', fold: 'oklch(0.580 0.160 250)', 'toolbar-text': 'oklch(0.440 0.011 78)',
+    'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)', 'drawer-field': 'oklch(0.982 0.006 88)',
+    'forward-line': 'oklch(0.850 0.014 88)', 'forward-ink': 'oklch(0.520 0.070 80)',
+    'sort-front': 'oklch(0.880 0.155 93)', 'sort-text': 'oklch(0.360 0.080 75)', 'back-front': 'oklch(0.635 0.195 27)', 'back-text': 'oklch(0.990 0.010 25)',
+    danger: 'oklch(0.560 0.190 25)', 'danger-ring': 'oklch(0.700 0.140 25)', red: 'oklch(0.545 0.190 25)', 'red-text': 'oklch(1 0 0)',
+    primary: 'oklch(0.545 0.160 252)', 'primary-text': 'oklch(1 0 0)', dim: 'oklch(0.200 0.020 80 / 0.14)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)', secondary: 'oklch(0.705 0.011 75)',
+    signature: 'oklch(0.635 0.010 75)', separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', success: 'oklch(0.780 0.135 155)',
+    'selection-dot': 'oklch(0.820 0.140 86)', fold: 'oklch(0.620 0.130 245)', 'toolbar-text': 'oklch(0.770 0.010 80)',
+    'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)', 'drawer-field': 'oklch(0.229 0.005 70)',
+    'forward-line': 'oklch(0.405 0.008 70)', 'forward-ink': 'oklch(0.780 0.075 85)',
+    'sort-front': 'oklch(0.760 0.125 90)', 'sort-text': 'oklch(0.240 0.045 80)', 'back-front': 'oklch(0.580 0.140 27)', 'back-text': 'oklch(0.950 0.012 25)',
+    danger: 'oklch(0.720 0.165 25)', 'danger-ring': 'oklch(0.560 0.140 25)', red: 'oklch(0.700 0.165 25)', 'red-text': 'oklch(0.200 0.040 25)',
+    primary: 'oklch(0.720 0.130 240)', 'primary-text': 'oklch(0.210 0.030 250)', dim: 'oklch(0 0 0 / 0.32)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const CARD_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const BUBBLE_SHADOW = [[2.2, 0, 0, 0.5], [1.1, 6, 5, 0], [0.9, 16, 12, 0]];
+const shadow = (layers, [l, c, h, a], scale = 1) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha * scale).toFixed(3)})`).join(', ');
+
+// MARK: State
+
+const state = { way: 'strip', case: 'thread', theme: 'light', size: '17', sender: 'who', ask: null, current: 0 };
+const KEEP = { way: WAYS, case: CASES, theme: THEME_NAMES, size: SIZES, sender: SENDERS };
+const take = (k, v) => { if (KEEP[k] && KEEP[k].some(x => x.id === v)) state[k] = v; };
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('waterway-sticky-subject') || '{}'))) take(k, v); } catch {}
+let at = 0, asked = null;
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  take(k, v);
+  // #at=300&ask=trash: scrolled there, that asked (for pictures of it).
+  if (k === 'at') at = +v;
+  if (k === 'ask' && ASKS.some(a => a.id === v)) asked = v;
+}
+const save = () => {
+  const kept = Object.fromEntries(Object.keys(KEEP).map(k => [k, state[k]]));
+  try { localStorage.setItem('waterway-sticky-subject', JSON.stringify(kept)); } catch {}
+  history.replaceState(null, '', '#' + Object.entries(kept).map(([k, v]) => `${k}=${v}`).join('&'));
+};
+
+// MARK: The page
+
+const $ = (id) => document.getElementById(id);
+const own = () => state.case === 'window';
+// Where the subject goes: a message's own window has it in the toolbar, whichever way it is.
+const way = () => own() && state.way !== 'now' ? 'toolbar' : state.way;
+const SUBJECTS = {
+  thread: 'Saturday in the Tatras',
+  window: 'Saturday in the Tatras',
+  long: 'Saturday in the Tatras: the early train from Poprad, the hut at the lake and who brings what for the four of us',
+};
+const PEOPLE = {
+  jana: { name: 'Jana Nováková', initials: 'JN', h: 350 },
+  tomas: { name: 'Tomáš Kováč', initials: 'TK', h: 200 },
+  me: { name: 'Me', initials: 'ME', h: 80, mine: true },
+};
+const MESSAGES = [
+  ['jana', '3 days ago', ['Ahoj!', 'The weather looks good for Saturday. Shall we take the early train from Poprad at 7:10? We could be at the lake by ten and back before it gets dark.', 'I’d walk up from Štrbské Pleso, have lunch at the hut, and come down the other side if the path’s open. If it isn’t, the same way back is fine too: the view is better going down anyway.', 'The hut has soup and tea, but not much else on a weekday menu, so bring something. I’ll have the thermos and the map.', 'Jana']],
+  ['me', '3 days ago', ['7:10 works. I’ll bring bread, cheese and apples, and the small stove in case the hut is shut.', 'Tomáš, are you coming?']],
+  ['tomas', '2 days ago', ['Yes, count me in, and Zuzka too, so we’re four.', 'I looked at the trail report: the way up is clear, the far side has ice above the second bridge. Two of us have spikes. I’d say we decide at the hut, by one o’clock at the latest, as it’s dark soon after four.', 'I can get the tickets for all of us tonight, they’re cheaper as a group. Send me the money whenever.', 'One more thing: the last train back that doesn’t change in Poprad is at 17:42. The next is two hours later.']],
+  ['jana', 'yesterday', ['Perfect. Four of us, 7:10, platform 2.', 'Spikes: I have a spare pair, size 38 to 41, if Zuzka wants them. And yes, let’s decide at the hut. If the far side looks bad we just have a longer lunch.', 'I booked a table for noon under my name. They only hold it for fifteen minutes, so let’s not stop for pictures at every bend.', 'See you on Saturday!', 'Jana']],
+];
+const SHOWN_DRAWERS = `<div class="drawers"><span class="dw">Archive<kbd>A</kbd></span><span class="dw open">Sort through<span class="n" style="background:var(--sort-front);color:var(--sort-text)">10</span><kbd>S</kbd></span><span class="dw">Get back to<span class="n" style="background:var(--back-front);color:var(--back-text)">1</span><kbd>D</kbd></span>
+  <div style="position:absolute;right:12px;top:12px;display:flex;gap:12px"><span class="dw" style="padding-left:11px">${svg('ban')}<kbd>E</kbd></span><span class="dw" style="padding-left:11px">${svg('shield')}<kbd>X</kbd></span><span class="dw" style="padding-left:11px">${svg('trash')}<kbd>T</kbd></span></div></div>`;
+
+function render() {
+  const scrolled = $('scroll') ? $('scroll').scrollTop : at;
+  const subject = SUBJECTS[state.case], w = way();
+  const messages = MESSAGES.map(([who, when, lines], i) => {
+    const p = PEOPLE[who];
+    return `<div class="sw" data-i="${i}"><div class="who ${p.mine ? 'mine' : ''}"><div class="face" style="--h:${p.h}">${p.initials}</div><b>${p.name}</b><span>${when}</span></div>
+      <div class="msg"><i class="dot" hidden></i>${lines.map(l => `<p class="${l === 'Jana' ? 'sig' : ''}">${l}</p>`).join('')}</div></div>`;
+  }).join('');
+  const toolbar = own()
+    ? `<span class="own-title">${w === 'now' ? subject : ''}</span>`
+    : `<span class="back">${svg('chevronLeft')}Sort through</span><div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div><div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div>`;
+  $('stage').innerHTML = `<div class="win ${own() ? 'own' : ''}" id="win">
+    <div class="bar" id="bar"><div class="lights"><i></i><i></i><i></i></div>${toolbar}</div>
+    <div class="page" id="page">
+      <div class="clip"><div class="scroll" id="scroll"><div class="col"><h1 class="title ${w === 'now' ? '' : 'ghost'}" id="natural"><span>${subject}</span></h1>${messages}
+        <div class="forever"><button id="forever">Permanently delete this thread</button></div></div></div></div>
+      ${w === 'now' ? '' : `<div class="clip ${w === 'toolbar' ? 'up' : ''}" style="z-index:${w === 'toolbar' ? 9 : 7};pointer-events:none"><div class="head" id="head" style="${w === 'toolbar' ? 'top:56px' : ''}"><div class="ground ${w}" id="ground"></div><div class="big" id="big">${subject}</div><div class="t" id="t">${subject}</div></div></div>`}
+      ${own() ? '' : SHOWN_DRAWERS}
+      <div id="ask"></div>
+    </div></div>`;
+  const win = $('win'), t = THEMES[state.theme];
+  for (const [k, v] of Object.entries(t)) if (k !== 'shadowColor') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--card-sh', shadow(CARD_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(CARD_SHADOW, t.shadowColor));
+  win.style.setProperty('--ghost-sh', shadow(CARD_SHADOW, t.shadowColor, 0.4));
+  win.style.setProperty('--raised-sh', shadow(SHEET_SHADOW, t.shadowColor, 1.6));
+  win.style.setProperty('--bubble-sh', shadow(BUBBLE_SHADOW, t.shadowColor));
+  $('scroll').scrollTop = scrolled;
+  $('scroll').onscroll = place;
+  if ($('t')) $('t').onclick = () => { if (progress() >= 1) glide(0); };
+  $('forever').onclick = () => ask('forever');
+  $('bar').onmouseenter = $('bar').onmouseleave = (e) => { hovered = e.type === 'mouseenter'; place(); };
+  fit();
+  chrome();
+  place();
+  if (state.ask) question(false);
+}
+let hovered = false;
+
+function fit() {
+  const win = $('win'), stage = $('stage');
+  const scale = Math.min(1, stage.clientWidth / win.offsetWidth);
+  win.style.transform = `scale(${scale})`;
+  stage.style.height = `${win.offsetHeight * scale}px`;
+}
+
+// MARK: The subject, by how far the page is scrolled
+
+const NATURAL_TOP = 21, LINE = 39.9, UNDER = 20, BIG = 31.5;
+const lerp = (a, b, p) => a + (b - a) * p;
+// How big it gets (with the interface's 1.05), how tall its place is, and where its middle goes.
+function small() {
+  const w = way(), size = +state.size * 1.05;
+  if (w === 'toolbar') return { size: 16.8, height: 0, middle: -28, max: own() ? 832 : 800 };
+  const height = { 17: 40, 20: 44, 24: 48 }[state.size];
+  if (w === 'pill') return { size, height: height + 8, middle: 8 + (height - 6) / 2, pill: height - 6, max: 780 };
+  return { size, height, middle: w === 'strip' ? height / 2 - 1 : height / 2, max: 836 };
+}
+// How far down the column it scrolls as it is (a subject's lines but the last), then gets smaller.
+const lines = () => Math.max(0, $('natural').offsetHeight - LINE);
+const distance = () => way() === 'toolbar' ? NATURAL_TOP + LINE / 2 + 28 : NATURAL_TOP + LINE + UNDER - small().height;
+const progress = () => Math.min(1, Math.max(0, ($('scroll').scrollTop - lines()) / distance()));
+
+function place() {
+  const scroll = $('scroll'), s = scroll.scrollTop, w = way();
+  const max = scroll.scrollHeight - scroll.clientHeight;
+  $('scrub').max = Math.round(max);
+  if (document.activeElement !== $('scrub')) $('scrub').value = s;
+  document.querySelectorAll('.dot').forEach((dot, i) => { dot.hidden = i !== state.current; });
+  if (w === 'now') { $('when').textContent = `scrolled ${Math.round(s)}`; return; }
+  const p = progress(), to = small(), t = $('t'), big = $('big'), extra = lines();
+  const shown = extra > 1 ? (p < 0.5 ? BIG : to.size) : lerp(BIG, to.size, p);
+  $('when').textContent = `scrolled ${Math.round(s)}, the subject at ${(shown / 1.05).toFixed(1)}`;
+  $('head').classList.toggle('stuck', p >= 1);
+  const hide = w === 'toolbar' && hovered && !own() ? 0 : 1;
+  if (extra > 1) {
+    // Of two lines: they scroll up and fade out, then the one line fades in.
+    big.style.top = `${NATURAL_TOP - s}px`;
+    big.style.opacity = 1 - Math.min(1, p / 0.5);
+    t.style.fontSize = `${to.size}px`;
+    t.style.top = `${lerp(LINE / 2 + NATURAL_TOP, to.middle, p)}px`;
+    t.style.opacity = Math.max(0, (p - 0.5) / 0.5) * hide;
+  } else {
+    big.style.opacity = 0;
+    t.style.fontSize = `${lerp(BIG, to.size, p)}px`;
+    t.style.top = `${lerp(NATURAL_TOP + LINE / 2, to.middle, p)}px`;
+    t.style.opacity = p >= 1 ? hide : 1;
+  }
+  t.style.maxWidth = `${lerp(880, to.max, p)}px`;
+  const ground = $('ground'), late = Math.max(0, (p - 0.6) / 0.4);
+  if (w === 'strip') { ground.style.height = `${to.height}px`; ground.style.opacity = extra > 1 ? late : p > 0 ? 1 : 0; }
+  if (w === 'paper') { ground.style.height = `${to.height}px`; ground.style.opacity = late; }
+  if (w === 'pill') { ground.style.cssText = `width:${t.offsetWidth + 36}px;height:${to.pill}px;top:${to.middle}px;opacity:${late}`; }
+  const tabs = document.querySelector('.tabs');
+  if (tabs && w === 'toolbar') { const o = hovered ? 1 : 1 - Math.max(0, (p - 0.35) / 0.4); tabs.style.opacity = Math.max(0, o); }
+}
+
+// MARK: Scrolling
+
+let gliding = 0;
+function glide(to, ms = 260, then) {
+  cancelAnimationFrame(gliding);
+  const scroll = $('scroll'), from = scroll.scrollTop, start = performance.now();
+  const end = Math.max(0, Math.min(to, scroll.scrollHeight - scroll.clientHeight));
+  const ease = (x) => x < 0.5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2;
+  const step = (now) => {
+    const x = Math.min(1, (now - start) / ms);
+    scroll.scrollTop = lerp(from, end, ease(x));
+    if (x < 1) gliding = requestAnimationFrame(step); else { gliding = 0; if (then) then(); }
+  };
+  gliding = requestAnimationFrame(step);
+}
+// As scrolling.rs puts a message: a little above the middle of the page, or at its top if it's
+// taller, the page now starting under the subject.
+function go(index) {
+  state.current = Math.max(0, Math.min(MESSAGES.length - 1, index));
+  const sheet = document.querySelectorAll('.sw')[state.current], under = way() === 'now' ? 0 : small().height;
+  const room = $('scroll').clientHeight - under, h = sheet.offsetHeight;
+  const top = sheet.offsetTop - under;
+  glide(state.current === 0 ? 0 : h <= room ? top - (room - h) * 0.4 : top - 16);
+  place();
+}
+const downAndBack = () => {
+  if (gliding) { cancelAnimationFrame(gliding); gliding = 0; return; }
+  const scroll = $('scroll');
+  glide(scroll.scrollHeight, 3200, () => setTimeout(() => glide(0, 2400), 500));
+};
+
+// MARK: The question
+
+function ask(id) {
+  const q = ASKS.find(a => a.id === id);
+  state.ask = id;
+  // Its button is at the thread's end.
+  if (id === 'forever') $('scroll').scrollTop = $('scroll').scrollHeight;
+  // Jana's: the message of theirs nearest the current one.
+  if (q.sender && MESSAGES[state.current][0] !== 'jana') state.current = state.current < 2 ? 0 : 3;
+  place();
+  question(true);
+}
+function answer() { state.ask = null; $('ask').innerHTML = ''; $('points').textContent = ''; chrome(); }
+
+// Where `el` is, in the page's own points.
+function boxOf(el) {
+  const page = $('page').getBoundingClientRect(), r = el.getBoundingClientRect(), k = $('win').offsetWidth / $('win').getBoundingClientRect().width;
+  return { left: (r.left - page.left) * k, top: (r.top - page.top) * k, width: r.width * k, height: r.height * k };
+}
+function subjectBox() {
+  if (way() === 'now') return null;
+  if (way() === 'pill' && progress() >= 1) return { ...boxOf($('ground')), pill: true, tight: true };
+  // The words alone, not the column's width.
+  if (progress() < 0.5 && lines() > 1) { const r = boxOf($('big')); return { ...r, height: r.height }; }
+  return { ...boxOf($('t')), pill: progress() >= 1 };
+}
+function question(enter) {
+  const q = ASKS.find(a => a.id === state.ask), W = $('page').offsetWidth, H = $('page').offsetHeight;
+  const seen = (b) => b && b.top + b.height / 2 > 0 && b.top + b.height / 2 < H;
+  const who = boxOf(document.querySelectorAll('.sw')[state.current].querySelector('.who'));
+  let spot = null, side = 'below', says = 'nothing: in the middle of the window';
+  const atWho = () => { if (seen(who)) { spot = who; side = PEOPLE[MESSAGES[state.current][0]].mine ? 'below' : 'right'; says = 'who wrote it'; } };
+  const atSubject = () => { spot = subjectBox(); side = 'below'; if (spot) says = 'the subject'; };
+  if (way() === 'now') {
+    if (q.id === 'forever') { const b = boxOf($('forever')); if (seen(b)) { spot = { ...b, pill: true }; side = 'above'; says = 'its button'; } } else atWho();
+  } else if (q.sender && state.sender === 'who') { atWho(); if (!spot) atSubject(); } else atSubject();
+  const pad = spot && spot.tight ? 0 : 6;
+  // Round at its ends, it needs more room there.
+  const ends = spot && spot.pill && !spot.tight ? 14 : pad;
+  const hole = spot && { left: spot.left - ends, top: spot.top - pad, width: spot.width + 2 * ends, height: spot.height + 2 * pad };
+  const layer = document.createElement('div');
+  layer.className = `layer ${enter ? 'enter' : ''}`;
+  layer.innerHTML = `<div class="shade"><div class="spot ${hole ? '' : 'none'}" style="${hole ? `left:${hole.left}px;top:${hole.top}px;width:${hole.width}px;height:${hole.height}px;border-radius:${spot.pill ? hole.height / 2 : 14}px` : ''}"></div></div>
+    <div class="bubble"><h2>${q.title}</h2><p>${q.detail}</p><div class="btns"><button class="pb">Cancel<kbd>Esc</kbd></button><button class="pb ${q.red ? 'red' : 'blue'}">${q.yes}<kbd>↩</kbd></button></div>${spot ? '<i class="tail"></i>' : ''}</div>`;
+  $('ask').replaceChildren(layer);
+  const bubble = layer.querySelector('.bubble'), tail = layer.querySelector('.tail'), bw = 372, bh = bubble.offsetHeight;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let x = (W - bw) / 2, y = (H - bh) / 2 - 40;
+  if (spot && side === 'right') {
+    x = spot.left + spot.width + 14; y = clamp(spot.top + 6, 14, H - 14 - bh);
+    tail.classList.add('left'); tail.style.top = `${clamp(spot.top + 26 - y, 20, bh - 20)}px`;
+  } else if (spot) {
+    const middle = spot.left + spot.width / 2;
+    x = clamp(middle - bw / 2, 14, W - 14 - bw);
+    y = side === 'above' ? spot.top - 14 - bh : Math.max(spot.top + spot.height + 14, 10);
+    if (side === 'below' && y + bh > H - 14) { y = spot.top - 14 - bh; side = 'above'; }
+    tail.classList.add(side === 'above' ? 'down' : 'up'); tail.style.left = `${middle - x}px`;
+  }
+  bubble.style.left = `${x}px`; bubble.style.top = `${y}px`;
+  layer.onclick = (e) => { if (!e.target.closest('.bubble') || e.target.closest('button')) answer(); };
+  layer.onwheel = (e) => e.preventDefault();
+  $('points').textContent = `points at ${says}`;
+  chrome();
+}
+
+// MARK: The controls
+
+function segmented(id, items, value, set) {
+  const el = $(id);
+  el.innerHTML = items.map(i => `<button data-id="${i.id}" class="${i.id === value ? 'on' : ''}">${i.name}</button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('button'); if (b) set(b.dataset.id); };
+}
+function chrome() {
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  $('ways').innerHTML = `<p class="intro">A thread’s subject, <b>staying as it’s scrolled</b>. Scroll the window, or press Space. Then ask something.</p>` + WAYS.map((w, i) =>
+    `<button class="item ${w.id === state.way ? 'on' : ''}" data-id="${w.id}"><div class="top"><span class="num">${i + 1}</span><span class="name">${w.name}</span>${w.rec ? '<span class="rec">Recommended</span>' : ''}</div><p>${w.blurb}</p></button>`).join('');
+  $('ways').onclick = (e) => { const b = e.target.closest('.item'); if (b) set({ way: b.dataset.id }); };
+  segmented('cases', CASES, state.case, v => set({ case: v }));
+  segmented('themes', THEME_NAMES, state.theme, v => set({ theme: v }));
+  segmented('sizes', SIZES, state.size, v => set({ size: v }));
+  segmented('senders', SENDERS, state.sender, v => set({ sender: v }));
+  $('size-group').classList.toggle('off', ['now', 'toolbar'].includes(way()));
+  $('asks').innerHTML = ASKS.map(a => `<button data-id="${a.id}" style="${a.id === state.ask ? 'background:var(--ink);color:var(--bg)' : ''}">${a.name} <span style="opacity:.55">${a.key}</span></button>`).join('');
+  $('asks').onclick = (e) => { const b = e.target.closest('button'); if (b) ask(b.dataset.id); };
+  const note = own() ? (state.way === 'now' ? ' <b>Its own window:</b> the toolbar says the subject all the time, over the same subject on the page.' : ' <b>Its own window:</b> the toolbar has no tabs and says the subject today, twice with the page’s own. Here it’s empty until the subject goes up into it, whichever way is picked for the main window.') : '';
+  $('caption').innerHTML = WAYS.find(w => w.id === state.way).caption + note;
+}
+function set(change) {
+  if ('case' in change) { state.current = 0; $('scroll').scrollTop = Math.min($('scroll').scrollTop, 400); }
+  Object.assign(state, change); save(); render();
+}
+const next = (items, value, by = 1) => items[(items.findIndex(i => i.id === value) + by + items.length) % items.length].id;
+
+$('play').onclick = downAndBack;
+$('scrub').oninput = (e) => { if (state.ask) answer(); $('scroll').scrollTop = +e.target.value; };
+addEventListener('resize', () => { fit(); if (state.ask) question(false); });
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (state.ask && (k === 'enter' || k === 'escape')) { e.preventDefault(); return answer(); }
+  const asks = ASKS.find(a => a.key.toLowerCase() === k);
+  if (k === 'arrowright' || k === 'arrowleft') set({ way: next(WAYS, state.way, k === 'arrowright' ? 1 : -1) });
+  else if (['1', '2', '3'].includes(k)) set({ case: CASES[+k - 1].id });
+  else if (k === 't') set({ theme: next(THEME_NAMES, state.theme) });
+  else if (k === 'z') set({ size: next(SIZES, state.size) });
+  else if (k === 's') set({ sender: next(SENDERS, state.sender) });
+  else if (asks) ask(asks.id);
+  else if (state.ask) return;
+  else if (k === 'j') go(state.current + 1);
+  else if (k === 'k') go(state.current - 1);
+  else if (k === 'g') go(e.shiftKey ? MESSAGES.length - 1 : 0);
+  else if (k === ' ') downAndBack();
+  else return;
+  e.preventDefault();
+});
+
+render();
+document.fonts.ready.then(() => {
+  render();
+  if (at) $('scroll').scrollTop = at;
+  place();
+  if (asked) ask(asked);
+});
+</script>
+</body>
+</html>
