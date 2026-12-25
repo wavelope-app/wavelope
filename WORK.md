@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Phase 8.2 (`phase-8.2`): pick from [references/sticky-subject.html](references/sticky-subject.html) how a thread's subject stays as it's scrolled (strip, pill, the paper's head, into the toolbar), its small size, and whether Block's and News's questions point at who wrote the message or at the subject. Nothing's built until then.
+- [ ] Phase 8.2 (`phase-8.2`) is built and tested: try it in the preview, then it's merged.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
@@ -77,6 +77,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-25 — Phase 8.2: a thread's subject goes up into the toolbar (`phase-8.2`)
+
+- [x] The operator picked "Into the toolbar" from [references/sticky-subject.html](references/sticky-subject.html). As the page scrolls, the subject gets smaller on its way up, from 30 to the toolbar's 16, and stays there in place of the tabs, which come back under the mouse (`email_view/subject.rs`). It goes by the scrolling alone. One of more than one line fades out and comes in on one.
+- [x] In a message's own window the toolbar, which used to repeat the subject, is empty until it goes up there. A click on it goes back to the top.
+- [x] Questions about the thread (Trash, Spam, deleting it for good) point at its subject. Block's and News's still point at who wrote the message, or at the subject with them off the page, where they were in the middle of the window.
+- Decision: in the main window a click on the subject does nothing, as the mouse there brings the tabs back.
+- Decision: while finding in a thread, the find's field has the toolbar and the subject scrolls away with the page. With the search open, its field makes way for the subject as the tabs do, but not while it's typed in.
+- [x] Checks: 632 Rust tests; 2,504 off screen (`subject` is new); VM full 601, 0 failed.
 
 ### 2026-12-23 — The installed app signed with a certificate
 
