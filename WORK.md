@@ -86,6 +86,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: in the main window a click on the subject does nothing, as the mouse there brings the tabs back.
 - Decision: while finding in a thread, the find's field has the toolbar and the subject scrolls away with the page. With the search open, its field makes way for the subject as the tabs do, but not while it's typed in.
 - [x] Checks: 632 Rust tests; 2,504 off screen (`subject` is new); VM full 601, 0 failed.
+- [x] Found by the operator in the preview: on a message with nothing to scroll, the mouse wheel made the subject jump toward the toolbar and back. The wheel pushes the column's offset past its end, and it's only put back at layout, after the subject was drawn by it. The subject now goes by the offset no further than the page's end. Checks after it: 632 Rust tests; 2,510 off screen; VM core and window 279, 0 failed (full not run again).
 
 ### 2026-12-23 — The installed app signed with a certificate
 
