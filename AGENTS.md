@@ -1,4 +1,4 @@
-# Working on Waterway
+# Working on Wavelope
 
 [README.md](README.md) describes the app, keyboard shortcuts and [source tree](README.md#code). [TASK.md](TASK.md) is the brief. Keep [WORK.md](WORK.md) current as you go. Move completed items from Pending to Done, record decisions and test results, and commit and push it with the work. Put ad hoc write-ups (findings, plans, notes on a tool) in `doc/`.
 
@@ -6,13 +6,13 @@
 
 Read the skills that apply. Claude Code uses `.claude/skills/` and Codex links to the same files from `.agents/skills/`. Keep feature descriptions in the README and exact log strings in the tests.
 
-- [waterway-store](.claude/skills/waterway-store/SKILL.md) covers SQLite migrations, filing, contacts, drafts, undo and the sync queue.
-- [waterway-ui](.claude/skills/waterway-ui/SKILL.md) covers gpui, keyboard and mouse input, navigation, drawing and animations.
-- [waterway-ui-tests](.claude/skills/waterway-ui-tests/SKILL.md) covers off-screen and VM scenarios, fixtures and debug logs. For UI changes or a phase, load `macos-vm-e2e` too and run `script/vm/start` **when work begins**. Leave the shared VM running unless asked to stop it.
+- [wavelope-store](.claude/skills/wavelope-store/SKILL.md) covers SQLite migrations, filing, contacts, drafts, undo and the sync queue.
+- [wavelope-ui](.claude/skills/wavelope-ui/SKILL.md) covers gpui, keyboard and mouse input, navigation, drawing and animations.
+- [wavelope-ui-tests](.claude/skills/wavelope-ui-tests/SKILL.md) covers off-screen and VM scenarios, fixtures and debug logs. For UI changes or a phase, load `macos-vm-e2e` too and run `script/vm/start` **when work begins**. Leave the shared VM running unless asked to stop it.
 
 ## Keep the core apart from the screens
 
-- Two crates: `core/` (`waterway-core`) is the store, sync, parsing, rich text, spelling, addresses and what's done to mail, and `src/` is the Mac app in gpui. An iPhone app, or a move to Rune, would be built on the same core, so it stays free of any UI framework.
+- Two crates: `core/` (`wavelope-core`) is the store, sync, parsing, rich text, spelling, addresses and what's done to mail, and `src/` is the Mac app in gpui. An iPhone app, or a move to Rune, would be built on the same core, so it stays free of any UI framework.
 - Put logic in the core, with its tests, and only drawing, input, windows and macOS's own services in `src/`. If a rule would hold on an iPhone too (what an action does, what asks first, how something is parsed, counted or named), it's the core's. Split a feature that has both: a module of the same name in each crate.
 - The core never takes a context, a window or a callback into the UI. It takes `&Store` and plain values and returns what happened, and the app emits events, animates and redraws from that. Long work is a plain function the app runs in the background, or a thread that reports through a channel (`sync::start`).
 - Keep what only macOS has behind `cfg(target_os = "macos")` in the core, with an answer for elsewhere. Make public only what a front end calls.

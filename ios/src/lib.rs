@@ -1,4 +1,4 @@
-//! Waterway for iPhone: a proof of concept in Rune, built from `references/ios-poc.html`.
+//! Wavelope for iPhone: a proof of concept in Rune, built from `references/ios-poc.html`.
 //!
 //! Three screens: a drawer's list, a thread's page and the drawers along the bottom. The mail is
 //! the Mac's sample mail in SQLite (mail.rs); a thread moves between drawers by a row dragged
@@ -299,7 +299,7 @@ impl State {
     fn open() -> State {
         let mail = match database_path() {
             Some(path) => Mail::open(&path).unwrap_or_else(|e| {
-                eprintln!("waterway: {}: {e}; the mail is in memory", path.display());
+                eprintln!("wavelope: {}: {e}; the mail is in memory", path.display());
                 Mail::in_memory()
             }),
             None => Mail::in_memory(),
@@ -861,7 +861,7 @@ static FONTS: [&[u8]; 5] = [
 fn database_path() -> Option<PathBuf> {
     if cfg!(target_os = "ios") {
         let home = std::env::var_os("HOME")?;
-        return Some(PathBuf::from(home).join("Library/Application Support/waterway-poc.sqlite"));
+        return Some(PathBuf::from(home).join("Library/Application Support/wavelope-poc.sqlite"));
     }
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--db") {
@@ -874,7 +874,7 @@ fn database_path() -> Option<PathBuf> {
     {
         return None;
     }
-    Some(std::env::temp_dir().join("waterway-ios-poc.sqlite"))
+    Some(std::env::temp_dir().join("wavelope-ios-poc.sqlite"))
 }
 
 /// A named state for headless snapshots (`--scene`).
@@ -923,7 +923,7 @@ pub fn app() -> App<State> {
         families: ("Atkinson Hyperlegible Next", "ui-monospace"),
         poll: Some(poll),
         scenes: SCENES,
-        ..AppSpec::new("Waterway", (393.0, 852.0), State::open, view)
+        ..AppSpec::new("Wavelope", (393.0, 852.0), State::open, view)
     })
 }
 

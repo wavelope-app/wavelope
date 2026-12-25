@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <title>Waterway</title>
+  <title>Wavelope</title>
   <!--
     The app icon's master: every size, the Mac's and the iPhone's, is drawn from this by
     script/make-icon. It fills its square, corners and all: macos.svg cuts the Mac's shape, and

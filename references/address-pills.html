@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: addresses as pills in To, Cc and Bcc</title>
+<title>Wavelope: addresses as pills in To, Cc and Bcc</title>
 <!--
   Phase 5.1, the second bullet: contacts in To, Cc and Bcc as blue pills with an × to remove
   them, in place of compose's "Name · address, " text. And, with them, the cue for a reply going
@@ -31,10 +31,10 @@
   alike. What's picked is kept in localStorage; a link can say it (#style=tinted&scene=reply).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -111,7 +111,7 @@
     display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
     color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
   }
   .win code, .strip code { font: 400 0.94em ui-monospace, "SF Mono", Menlo, monospace; }
@@ -171,7 +171,7 @@
   .btn.send { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .btn kbd {
     min-width: 30px; height: 25px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
-    border: 1px solid var(--border); background: var(--sheet); font: 600 13px/1 'Waterway Sans', sans-serif; color: var(--secondary);
+    border: 1px solid var(--border); background: var(--sheet); font: 600 13px/1 'Wavelope Sans', sans-serif; color: var(--secondary);
   }
   .btn.send kbd { background: color-mix(in oklab, var(--accent-text) 15%, transparent); border-color: color-mix(in oklab, var(--accent-text) 40%, transparent); color: var(--accent-text); }
 
@@ -250,7 +250,7 @@
   .rt-note code { font-size: 0.92em; }
   .rt-note button {
     flex: none; height: 30px; padding: 0 11px; border-radius: 7px; border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
-    background: var(--sheet); color: var(--danger); font: 600 14.7px 'Waterway Sans', sans-serif; cursor: pointer;
+    background: var(--sheet); color: var(--danger); font: 600 14.7px 'Wavelope Sans', sans-serif; cursor: pointer;
   }
   .rt-note.done { background: var(--hover); color: var(--secondary); }
   .rt-note.done button { color: var(--text); border-color: var(--border); }
@@ -274,7 +274,7 @@
   [data-tip]::after {
     content: attr(data-tip); position: absolute; z-index: 20; left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
     width: max-content; max-width: 360px; white-space: pre-line; text-align: left; padding: 7px 10px; border-radius: 8px;
-    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Waterway Sans', sans-serif;
+    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Wavelope Sans', sans-serif;
     box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden;
     transition: opacity 0.1s, visibility 0s 0.1s;
   }
@@ -290,7 +290,7 @@
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 10px; }
   .strip {
     border-radius: 12px; padding: 18px 20px; background: var(--sheet); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); display: flex; align-items: center; gap: 10px 8px; flex-wrap: wrap;
   }
   .strip .cap { flex-basis: 100%; font-size: 12.5px; color: var(--secondary); margin-top: 4px; }
@@ -460,7 +460,7 @@ const STYLES = [
 
 // MARK: State
 
-const SAVED = 'waterway-address-pills';
+const SAVED = 'wavelope-address-pills';
 const state = Object.assign({ view: 'window', theme: 'light', pictures: 'some', cue: 'note', fold: 'wrap', style: 'tinted', scene: 'new' },
   JSON.parse(localStorage.getItem(SAVED) || '{}'),
   Object.fromEntries(new URLSearchParams(location.hash.slice(1))));

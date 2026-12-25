@@ -14,7 +14,7 @@
 //! - Anyone else was screened in: approved, their mail in the archive.
 //! - All of it is read but a Screener's sender's.
 //!
-//! A sender Waterway knows already stays as they are, and their mail goes where it goes for them:
+//! A sender Wavelope knows already stays as they are, and their mail goes where it goes for them:
 //! a new sender's to Sort through.
 //! A message is the same as another by its Message-ID: one in the export twice (delivered to two
 //! of my addresses) is imported once, mine if one is, and one the server has is left out. So an
@@ -326,7 +326,7 @@ fn quoted(payload: &str) -> Vec<u8> {
 
 // MARK: Where it goes
 
-/// What a sender Waterway knows already is: their contact's flags.
+/// What a sender Wavelope knows already is: their contact's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Known {
     pub approved: bool,
@@ -350,7 +350,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sender {
     pub kind: Kind,
-    /// Whether Waterway knows them already: they stay as they are.
+    /// Whether Wavelope knows them already: they stay as they are.
     pub known: bool,
     /// When their first message came.
     pub first: Option<DateTime<Utc>>,
@@ -401,7 +401,7 @@ impl Plan {
 }
 
 /// Where each of `mbox`'s messages goes, and what its senders become: `mine`, my addresses
-/// (lowercase; those it was delivered to are mine too), `known`, the senders Waterway knows
+/// (lowercase; those it was delivered to are mine too), `known`, the senders Wavelope knows
 /// already, and `on_server`, the Message-IDs the server has (`key`).
 pub fn plan(
     mbox: &Mbox,

@@ -1,6 +1,6 @@
-//! What's opened outside Waterway, by macOS's `open`: a link in the browser, a file in its app.
-//! Off screen, under the tests, nothing is. The e2e test sets `WATERWAY_OPEN_IN_BACKGROUND`, so
-//! what opens doesn't take the keyboard from Waterway.
+//! What's opened outside Wavelope, by macOS's `open`: a link in the browser, a file in its app.
+//! Off screen, under the tests, nothing is. The e2e test sets `WAVELOPE_OPEN_IN_BACKGROUND`, so
+//! what opens doesn't take the keyboard from Wavelope.
 
 use std::path::Path;
 use std::process::Command;
@@ -40,7 +40,7 @@ pub fn file(path: &Path, app: Option<&Path>, cx: &App) -> Task<Result<()>> {
 
 fn command() -> Command {
     let mut command = Command::new("/usr/bin/open");
-    if std::env::var_os("WATERWAY_OPEN_IN_BACKGROUND").is_some() {
+    if std::env::var_os("WAVELOPE_OPEN_IN_BACKGROUND").is_some() {
         command.arg("-g");
     }
     command

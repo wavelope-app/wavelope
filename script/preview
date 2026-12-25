@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Waterway.app and opens it on this Mac for a person to try, on a scratch database with the
+# Builds Wavelope.app and opens it on this Mac for a person to try, on a scratch database with the
 # sample mail (target/preview/mail.sqlite), never the real one. A preview already open is quit
 # first. A fresh database (--preview) has threads at the top of Sort through whose subjects say
 # what they show, who a message went to (core/src/sample/scenarios.rs), and every other one of their
@@ -7,10 +7,10 @@
 # (core/src/sample/pictures.rs), so threads show people with one and with their face. Mine is
 # references/mail/avatar.jpg (outside Git), if it's there, whichever mail the database has, and
 # so are the signatures in references/mail/signatures.json ({"en_US": "…", "sk_SK": "…"}). Its
-# log is beside the database, target/preview/Waterway.log: script/watch-log --preview.
+# log is beside the database, target/preview/Wavelope.log: script/watch-log --preview.
 #   script/preview             a fresh database
 #   script/preview --keep      the database from the last preview, as it was left
-#   script/preview --no-build  the Waterway.app you have
+#   script/preview --no-build  the Wavelope.app you have
 #   script/preview --mail FILE a fresh database with the mail in a JSON file instead of the
 #                              sample mail (core/src/mail_file.rs)
 #   script/preview --server URL --user NAME
@@ -22,7 +22,7 @@
 #                              local Stalwart's, never a real server's
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/target/release/bundle.noindex/Waterway.app"
+app="$PWD/target/release/bundle.noindex/Wavelope.app"
 db="$PWD/target/preview/mail.sqlite"
 build=1
 keep=0
@@ -73,11 +73,11 @@ fi
 ((build)) && script/bundle >/dev/null
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
 
-pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && sleep 0.5 || true
+pkill -f "$app/Contents/MacOS/Wavelope" 2>/dev/null && sleep 0.5 || true
 mkdir -p "$(dirname "$db")"
 if ((!keep)); then
   rm -rf "$db" "$db-wal" "$db-shm" "$(dirname "$db")/Attachments" \
-    "$(dirname "$db")/Recovery" "$(dirname "$db")"/Waterway.log*
+    "$(dirname "$db")/Recovery" "$(dirname "$db")"/Wavelope.log*
 fi
 args=(--db "$db")
 [[ -n "$mail" ]] && args+=(--mail "$mail")
@@ -91,11 +91,11 @@ signatures="$PWD/references/mail/signatures.json"
 if [[ -n "$import" ]]; then
   # The database made, the mail put on the account and its senders made contacts; then the
   # app opens on it as it is, and brings the mail in.
-  "$app/Contents/MacOS/Waterway" "${args[@]}" --import "$import"
+  "$app/Contents/MacOS/Wavelope" "${args[@]}" --import "$import"
   args=(--db "$db")
 fi
 open -n "$app" --args "${args[@]}"
-# Opening registers the build with Launch Services; only an installed Waterway.app should be.
+# Opening registers the build with Launch Services; only an installed Wavelope.app should be.
 sleep 1
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
 echo "opened $app on $db"

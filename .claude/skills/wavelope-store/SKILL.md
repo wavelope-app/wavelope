@@ -1,9 +1,9 @@
 ---
-name: waterway-store
-description: Change or review Waterway's SQLite schema, mail actions, thread filing, contacts, drafts, undo, pending sync changes or the records kept on the server.
+name: wavelope-store
+description: Change or review Wavelope's SQLite schema, mail actions, thread filing, contacts, drafts, undo, pending sync changes or the records kept on the server.
 ---
 
-# Change Waterway's mail store
+# Change Wavelope's mail store
 
 Start with README.md under Storage. The store, the sync and the mail actions are in `core/`, which has no gpui. Trace a mail action from `core/src/mail.rs` (`src/mail.rs` only tells the windows) through `core/src/store.rs` and `core/src/store/`. Test the change and its undo against a scratch `Store`. Check what a list reads back and what the sync queue contains as well as the affected rows.
 
@@ -42,4 +42,4 @@ Start with README.md under Storage. The store, the sync and the mail actions are
 - A contact's record is kept once made: taken back to New senders, they're written as not approved, never left out, or another Mac would approve them again. A contact gone leaves a tombstone (`merged_into` for a merge) kept 90 days; one never written is dropped.
 - Applying a record must leave the database as the record says, so nothing is written back: test a second `Store` reading the first's records and having nothing to write. Records are read before the mail they bring, tombstones first.
 - A restore keeps the server's revisions and ids (`reconcile_records`) and writes the restored state after them. Keep it in step with new columns of `records`.
-- The address book (`store/cards.rs`, `sync/cards.rs`) is written from the contacts whenever the token reaches it. A card's addresses as last read decide what approves: only an address new on a card made elsewhere does, never one read again, so taking someone back to New senders here sticks while the phone's card stays. A card's contact is `cards.contact_id`: Waterway's (`ours`, by the record's uid) or one made elsewhere linked as it's read (`Store::link`: all its addresses one approved contact's or mine, and no other card of theirs). Both are written, the latter around what's on it (`in_step`); only `ours` cards are ever deleted, and a card once Waterway's stays so. A restore takes the replaced database's `cards` and its card sync state (`reconcile_cards`), each card linked to its contact by the record's uid.
+- The address book (`store/cards.rs`, `sync/cards.rs`) is written from the contacts whenever the token reaches it. A card's addresses as last read decide what approves: only an address new on a card made elsewhere does, never one read again, so taking someone back to New senders here sticks while the phone's card stays. A card's contact is `cards.contact_id`: Wavelope's (`ours`, by the record's uid) or one made elsewhere linked as it's read (`Store::link`: all its addresses one approved contact's or mine, and no other card of theirs). Both are written, the latter around what's on it (`in_step`); only `ours` cards are ever deleted, and a card once Wavelope's stays so. A restore takes the replaced database's `cards` and its card sync state (`reconcile_cards`), each card linked to its contact by the record's uid.

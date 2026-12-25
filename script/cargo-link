@@ -2,6 +2,6 @@
 # Keep builds portable when the optional personal helper isn't installed.
 helper=$HOME/.config/bin/cargo-link-clean
 if [[ -n $HOME && -x $helper ]]; then
-  exec "$helper" waterway "$@"
+  exec "$helper" wavelope "$@"
 fi
 exec cc "$@"

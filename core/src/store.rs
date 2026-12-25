@@ -1,4 +1,4 @@
-//! SQLite storage. Waterway is offline first: every view reads this database and every action
+//! SQLite storage. Wavelope is offline first: every view reads this database and every action
 //! writes to it right away. Phase 6 syncs it with the server over JMAP in the background: it fills
 //! the tables from `Email/get` and pushes `pending_changes`.
 //!
@@ -105,12 +105,12 @@ fn preview(body: &str) -> String {
     preview
 }
 
-/// The schema's version this Waterway knows: `SCHEMA`'s, and a step for each migration.
+/// The schema's version this Wavelope knows: `SCHEMA`'s, and a step for each migration.
 pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64 + 1
 }
 
-/// A connection to the database file at `path`, as every one of Waterway's is: in WAL mode,
+/// A connection to the database file at `path`, as every one of Wavelope's is: in WAL mode,
 /// archived (`recovery::committed`, which leaves checkpoints to the archiver), never
 /// checkpointing as it closes, and its log cut back to 64 MiB once it starts over. What one does
 /// checkpoint, with no archiver running, is on the disk before the log may start over.
@@ -135,12 +135,12 @@ pub fn never_checkpoint_on_close(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The version of the database's schema, one this Waterway knows.
+/// The version of the database's schema, one this Wavelope knows.
 fn known_version(connection: &Connection) -> Result<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let latest = latest_version();
     if version > latest {
-        bail!("the database is from a newer Waterway (version {version}; this one knows {latest})");
+        bail!("the database is from a newer Wavelope (version {version}; this one knows {latest})");
     }
     Ok(version)
 }
@@ -204,7 +204,7 @@ impl Store {
     }
 
     /// The database at `path` as it is, only to read: for a command that says something of it,
-    /// with Waterway open on it or not. One from an earlier Waterway isn't brought up to date.
+    /// with Wavelope open on it or not. One from an earlier Wavelope isn't brought up to date.
     pub fn open_read_only(path: &Path) -> Result<Self> {
         use rusqlite::OpenFlags;
         let connection = Connection::open_with_flags(
@@ -217,7 +217,7 @@ impl Store {
         let latest = latest_version();
         if version < latest {
             bail!(
-                "the database is from an earlier Waterway (version {version}; this one knows \
+                "the database is from an earlier Wavelope (version {version}; this one knows \
                  {latest}): open it with this one first, which updates it"
             );
         }
@@ -289,10 +289,10 @@ impl Store {
         })
     }
 
-    /// `~/Library/Application Support/Waterway/mail.sqlite`
+    /// `~/Library/Application Support/Wavelope/mail.sqlite`
     pub fn default_path() -> PathBuf {
         let home = std::env::var_os("HOME").unwrap_or_default();
-        PathBuf::from(home).join("Library/Application Support/Waterway/mail.sqlite")
+        PathBuf::from(home).join("Library/Application Support/Wavelope/mail.sqlite")
     }
 
     /// Where opened attachments are downloaded to: next to the database.
@@ -998,7 +998,7 @@ impl Store {
                     let synced = server.is_some();
                     let (Some(headers), Some(server)) = (headers, server) else {
                         // No server's word on it. Or its headers aren't here yet, brought in by
-                        // an older Waterway: nothing loads till they are.
+                        // an older Wavelope: nothing loads till they are.
                         let waits = me || (synced && row.get("on_server")?);
                         return Ok(if waits {
                             Trust::Blocked

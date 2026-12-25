@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: softer lines under the lists' names</title>
+<title>Wavelope: softer lines under the lists' names</title>
 <!--
   The line under a list's name (underline.rs, drawn by mail_list.rs `title` and Contacts' index),
   softer and rounder.
@@ -28,10 +28,10 @@
   localStorage.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   :root {
     color-scheme: light;
@@ -105,7 +105,7 @@
   pre .c { color: var(--muted); }
 
   /* ---- The app's page (Linen) ---- */
-  .app { font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif; background: var(--background); color: var(--text); user-select: none; -webkit-user-select: none; }
+  .app { font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif; background: var(--background); color: var(--text); user-select: none; -webkit-user-select: none; }
   .fit { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.45), 0 6px 18px oklch(0 0 0 / 0.14); }
   .fit > .win { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .win { display: flex; flex-direction: column; overflow: hidden; }
@@ -300,7 +300,7 @@ function vars(mode) {
 }
 
 // ---- The line ----
-const NAME_FONT = '700 33.6px "Waterway Sans"';
+const NAME_FONT = '700 33.6px "Wavelope Sans"';
 const LINE_HEIGHT = 42;
 const measure = document.createElement('canvas').getContext('2d');
 function textWidth(text) { measure.font = NAME_FONT; return measure.measureText(text).width; }
@@ -426,7 +426,7 @@ function drawIn(...roots) {
 
 // ---- The window: the toolbar, the list's name and its first rows ----
 const ROWS = [
-  { from: 'GitHub', subj: '[waterway] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', sel: true },
+  { from: 'GitHub', subj: '[wavelope] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', sel: true },
   { from: 'Sarah Novak', subj: 'Q4 numbers', pv: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…' },
   { from: 'Jana Kováčová', subj: 'Večera v sobotu?', pv: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…' },
 ];
@@ -442,7 +442,7 @@ function win(p, mode, n, width, height) {
 }
 
 // ---- State ----
-const KEY = 'waterway-heading-underline';
+const KEY = 'wavelope-heading-underline';
 const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
 const state = {
   mode: saved.mode || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),

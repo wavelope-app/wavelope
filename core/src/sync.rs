@@ -225,7 +225,7 @@ struct Engine {
     ours: HashMap<Mailbox, String>,
     /// All the server's mailboxes.
     mailboxes: Vec<jmap::Mailbox>,
-    /// The server's mailbox for Waterway's records, if it has one (`records.rs`).
+    /// The server's mailbox for Wavelope's records, if it has one (`records.rs`).
     records_mailbox: Option<String>,
     /// The page of the server's mail being brought in (`backfill.rs`): what of it is left.
     page: Option<backfill::Page>,
@@ -746,9 +746,7 @@ impl Engine {
         self.map = (self.ours.iter())
             .map(|(mailbox, id)| (id.clone(), *mailbox))
             .collect();
-        self.records_mailbox = (got.list.iter())
-            .find(|mailbox| mailbox.parent_id.is_none() && mailbox.name == records::MAILBOX)
-            .map(|mailbox| mailbox.id.clone());
+        self.records_mailbox = self.find_records_mailbox(client, &got.list)?;
         self.mailboxes = got.list;
         let store = self.store();
         store.in_transaction(|store| {
@@ -1021,7 +1019,7 @@ impl Engine {
                 or_passed_over(kept, format_args!("record {uid} left where it is"))?;
             }
         }
-        // Waterway's records are never mail, nor is mail with their header a record.
+        // Wavelope's records are never mail, nor is mail with their header a record.
         let mut mail = Vec::new();
         let mut records = Vec::new();
         for email in whole {
@@ -1115,7 +1113,7 @@ impl Engine {
     }
 
     /// Asks the server for the header sections of the mail here that came before they were kept
-    /// (`Store::without_headers`: brought in by an older Waterway), a batch at a time, mail from
+    /// (`Store::without_headers`: brought in by an older Wavelope), a batch at a time, mail from
     /// an address of mine first: what loads in it waits for them. One the server doesn't have
     /// any more gets an empty one.
     fn fetch_headers(&mut self, client: &Client) -> Result<()> {
@@ -1173,7 +1171,7 @@ impl Engine {
     }
 
     /// Asks the server which of its threads the mail sent from here is in, where that isn't kept
-    /// (`Store::sent_without_server_thread`: sent by an older Waterway, or the server didn't
+    /// (`Store::sent_without_server_thread`: sent by an older Wavelope, or the server didn't
     /// say), so a reply comes in to its thread here: before the server's changes bring one in.
     /// Mine whose reply came first, to a thread of its own, joins it (`Store::set_server_thread`).
     /// One the server doesn't have is asked for again next time, unless its changes delete it.

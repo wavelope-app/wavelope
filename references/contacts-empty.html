@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: drawings for Contacts' empty drawers</title>
+<title>Wavelope: drawings for Contacts' empty drawers</title>
 <!--
   Contacts' drawers say they're empty in one line ("No new senders.", "No one blocked.",
   "No spammers."), with no drawing, where every mailbox has one over its line (empty.rs,
@@ -29,10 +29,10 @@
   What's picked is kept in localStorage; a link can say it (#drawer=blocked&view=board).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   :root {
     color-scheme: light;
@@ -95,7 +95,7 @@
   .win {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
@@ -120,7 +120,7 @@
     position: absolute; right: 0; top: 4px; height: 35px; display: flex; align-items: center; gap: 9px; padding: 0 14px 0 7px;
     border-radius: 9px; background: var(--sheet); box-shadow: 0 0 0 1px var(--border); font-size: 16.8px; font-weight: 600; color: var(--text);
   }
-  .new-contact kbd, .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .new-contact kbd, .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Wavelope Sans', sans-serif; color: var(--secondary); }
   .heading { display: flex; align-items: center; gap: 14px; padding-left: 28px; margin: 8px 0 12px; font-size: 15.75px; line-height: 21px; color: var(--heading); }
   .heading::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
   .card { display: flex; align-items: center; gap: 16px; height: 76px; padding: 0 28px; background: var(--sheet); box-shadow: var(--shadow); }
@@ -155,7 +155,7 @@
   .board .rowname span { font-size: 12px; color: var(--muted); }
   .cell {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 10px 16px; border-radius: 12px; cursor: pointer;
-    background: var(--background); color: var(--text); font-family: 'Waterway Sans', sans-serif; border: 1px solid transparent;
+    background: var(--background); color: var(--text); font-family: 'Wavelope Sans', sans-serif; border: 1px solid transparent;
   }
   .cell.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
   .cell .tag { align-self: stretch; display: flex; align-items: center; gap: 6px; font: 12px -apple-system, system-ui, sans-serif; color: var(--secondary); }

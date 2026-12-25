@@ -4,7 +4,7 @@ What building `ios/` in [Rune](https://github.com/anomalyco/rune) (pinned at `ef
 
 ## What worked well
 
-- **The mockup's CSS carried over almost line for line.** Flexbox layout, stacked box shadows, linear gradients, clipping, transitions and oklch colours are all built in, so the work was matching the design rather than fighting the framework. Waterway's theme is in oklch already.
+- **The mockup's CSS carried over almost line for line.** Flexbox layout, stacked box shadows, linear gradients, clipping, transitions and oklch colours are all built in, so the work was matching the design rather than fighting the framework. Wavelope's theme is in oklch already.
 - **Motion and touch are first-class.** Springs, timed curves, enter and exit transitions (asymmetric, offset, scale), `animated_height`, press scaling, drag phases, haptics, the safe area and Reduce Motion are all there. The trickiest touch problem, a row that swipes sideways inside a list that scrolls vertically, took one call: `claims_drag_axis(true)` on the row. The swipe back from the screen's left edge is `on_edge_drag`.
 - **The testing tools are the best part.** Debug builds take `--snap` (a headless screenshot at a given time), `--scene` (a named starting state), `--script` (timed taps and drags), `--tree` (the element tree with its animated values as JSON). Rune's test `Runtime` takes real touch events (`rt.touch(id, phase, x, y, time)`), so the swipes, the edge drag and the drawer taps were checked in `cargo test` before the app was ever on a phone. `docs/api-index.md` in Rune's repo, one line per function, is easy to search.
 - **It ran on iOS the first time.** Rune's iOS host does `UIApplicationMain`, the scene delegate, Metal and the status bar; the app only names the delegate in its Info.plist. Frames took well under a millisecond headless on the Mac, with a few hundred layout nodes.
@@ -22,7 +22,7 @@ What building `ios/` in [Rune](https://github.com/anomalyco/rune) (pinned at `ef
 - **Packaging is up to you.** The Xcode project, the Info.plist and the step that builds the crate with Cargo were written by hand, and Xcode's environment (its `SDKROOT`) had to be kept from the Rust build's host scripts (`ios/script/xcode-rust`). Rune's own `scripts/ios-app` is an alternative not tried here.
 - **The release binary is about 46 MB**, heavy next to a native app.
 
-## What it means for Waterway
+## What it means for Wavelope
 
 The big win would be sharing more than the UI. The SQLite store, JMAP sync and message parsing are all Rust, so they could be shared by the gpui Mac app and a Rune iPhone app. They have been a crate of their own since Phase 8 ([`core/`](../README.md#code)), and it builds for an iPhone. The proof of concept is from before that: it has its own small store (`ios/src/mail.rs`) and rewrote the theme, faces, folded corners, the line under a name and the empty drawers' drawings. Rune runs on macOS too, so one UI codebase for both is conceivable, but that's a big decision to leave for later.
 

@@ -166,7 +166,7 @@ impl fmt::Display for Report {
         if !self.dry_run {
             write!(
                 f,
-                "Waterway brings the mail in as it next syncs, and writes the contacts to the \
+                "Wavelope brings the mail in as it next syncs, and writes the contacts to the \
                  server then."
             )?;
         }

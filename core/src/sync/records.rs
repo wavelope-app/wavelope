@@ -1,5 +1,5 @@
-//! The sync's side of Waterway's records (`store/records.rs`, doc/remote-sync.md): the
-//! server's mailbox "Waterway" (made by its name the first time a record is written, unsubscribed),
+//! The sync's side of Wavelope's records (`store/records.rs`, doc/remote-sync.md): the
+//! server's mailbox "Wavelope" (made by its name the first time a record is written, unsubscribed),
 //! all of its records read once before any mail, then each as `Email/changes` brings it, and the
 //! ones changed here written as the queue is sent: each the next revision, its JSON gzipped and
 //! a contact's picture uploaded, the message before it destroyed in the same `Email/set`. A
@@ -18,8 +18,8 @@ use super::{Engine, Event, call, or_passed_over};
 use crate::headers;
 use crate::jmap::{self, Client};
 use crate::store::records::{
-    FILE_NAME, FILE_TYPE, FORMAT, HEADER, PICTURE_NAME, PICTURE_TYPE, RecordFile, RecordHeader,
-    RecordKind, SUBJECT, TEXT, ToWrite, Verdict, digest,
+    EARLIER_HEADER, EARLIER_MAILBOX, FILE_NAME, FILE_TYPE, FORMAT, HEADER, PICTURE_NAME,
+    PICTURE_TYPE, RecordFile, RecordHeader, RecordKind, SUBJECT, TEXT, ToWrite, Verdict, digest,
 };
 
 pub(super) use crate::store::records::MAILBOX;
@@ -49,7 +49,11 @@ fn record_in(email: &jmap::Email, mailbox: Option<&str>, known: bool) -> Option<
         return None;
     }
     (email.headers.iter())
-        .find(|header| header.name.eq_ignore_ascii_case(HEADER))
+        .find(|header| {
+            [HEADER, EARLIER_HEADER]
+                .iter()
+                .any(|name| header.name.eq_ignore_ascii_case(name))
+        })
         .and_then(|header| RecordHeader::parse(&header.value))
 }
 
@@ -85,6 +89,43 @@ impl Engine {
         (self.records_mailbox.as_ref()).map(|id| json!({"inMailboxOtherThan": [id]}))
     }
 
+    /// The records' mailbox among `mailboxes`, the server's, if it's there. One with the name it
+    /// had while the app was Waterway is renamed, if this database has records on the server:
+    /// otherwise it's someone's own folder. Should the server refuse, it's used as it is.
+    pub(super) fn find_records_mailbox(
+        &self,
+        client: &Client,
+        mailboxes: &[jmap::Mailbox],
+    ) -> Result<Option<String>> {
+        let named = |name: &str| {
+            (mailboxes.iter())
+                .find(|mailbox| mailbox.parent_id.is_none() && mailbox.name == name)
+                .map(|mailbox| mailbox.id.clone())
+        };
+        if let Some(id) = named(MAILBOX) {
+            return Ok(Some(id));
+        }
+        let Some(id) = named(EARLIER_MAILBOX) else {
+            return Ok(None);
+        };
+        if !self.store().has_records_on_server()? {
+            return Ok(None);
+        }
+        if !client.read_only() {
+            let responses = client.request(vec![call(
+                "Mailbox/set",
+                json!({"accountId": client.account, "update": {&id: {"name": MAILBOX}}}),
+                "0",
+            )])?;
+            let set: jmap::Set = responses.get("0")?;
+            match set.not_updated.get(&id) {
+                Some(error) => log::warn!("sync: couldn't rename {EARLIER_MAILBOX}: {error}"),
+                None => log::info!("sync: renamed {EARLIER_MAILBOX} to {MAILBOX} on the server"),
+            }
+        }
+        Ok(Some(id))
+    }
+
     /// The server's mailbox for the records, made there if it has none: unsubscribed, so IMAP
     /// clients that go by subscriptions leave it out.
     fn records_mailbox_id(&mut self, client: &Client) -> Result<String> {
@@ -98,7 +139,7 @@ impl Engine {
             .with_context(|| format!("the server has no {MAILBOX} after making it"))
     }
 
-    /// Whether the account's records are still to be read, all of them, by this Waterway.
+    /// Whether the account's records are still to be read, all of them, by this Wavelope.
     pub(super) fn records_to_read(&self) -> Result<bool> {
         let read = self.store().sync_value(RECORDS_READ)?;
         Ok(read != Some(FORMAT.to_string()))
@@ -421,24 +462,28 @@ mod tests {
     #[test]
     fn mail_with_the_records_header_isnt_one() {
         const RECORD: (&str, &str) = (HEADER, " contact urn:uuid:1; rev=1");
-        let ours = Some("waterway");
-        let header = record_in(&email("waterway", &[RECORD]), ours, false).expect("a record");
+        let ours = Some("wavelope");
+        let header = record_in(&email("wavelope", &[RECORD]), ours, false).expect("a record");
         assert_eq!(header.uid, "urn:uuid:1");
+
+        // Written while the app was Waterway.
+        let earlier = email("wavelope", &[(EARLIER_HEADER, RECORD.1)]);
+        assert_eq!(record_in(&earlier, ours, false), Some(header.clone()));
 
         // Anywhere else, it's mail, unless it's known: then it's one another app moved.
         assert_eq!(record_in(&email("inbox", &[RECORD]), ours, false), None);
-        assert_eq!(record_in(&email("waterway", &[RECORD]), None, false), None);
+        assert_eq!(record_in(&email("wavelope", &[RECORD]), None, false), None);
         assert_eq!(
             record_in(&email("inbox", &[RECORD]), ours, true),
             Some(header)
         );
-        // Sent to an address the server files in that mailbox (`me+waterway@`): it was delivered.
+        // Sent to an address the server files in that mailbox (`me+wavelope@`): it was delivered.
         for name in headers::DELIVERED {
             for name in [name.to_string(), name.to_lowercase()] {
-                let sent = email("waterway", &[(&name, " <eve@example.com>"), RECORD]);
+                let sent = email("wavelope", &[(&name, " <eve@example.com>"), RECORD]);
                 assert_eq!(record_in(&sent, ours, false), None, "{name}");
             }
         }
-        assert_eq!(record_in(&email("waterway", &[]), ours, false), None);
+        assert_eq!(record_in(&email("wavelope", &[]), ours, false), None);
     }
 }

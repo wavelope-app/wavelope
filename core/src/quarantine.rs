@@ -1,7 +1,7 @@
 //! Files from mail are marked as downloaded, as a browser's and Mail's are
 //! (`com.apple.quarantine`): macOS checks an app, a script or an installer among them, and asks,
 //! before it first runs. A document opens as it would without. Every attachment is marked as it's
-//! written here, and every copy saved from a message; one written by an older Waterway, as it's
+//! written here, and every copy saved from a message; one written by an older Wavelope, as it's
 //! opened. See doc/attachment-security.md for what more could be done.
 
 use std::path::Path;
@@ -12,7 +12,7 @@ use anyhow::Result;
 /// keys and the kind are Launch Services' (`LSQuarantine.h`), by their values.
 #[cfg(target_os = "macos")]
 const PROPERTIES: [(&str, &str); 2] = [
-    ("LSQuarantineAgentName", "Waterway"),
+    ("LSQuarantineAgentName", "Wavelope"),
     ("LSQuarantineType", "LSQuarantineTypeEmailAttachment"),
 ];
 

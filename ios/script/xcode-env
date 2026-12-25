@@ -15,7 +15,7 @@ if ! xcrun --find xcodebuild >/dev/null 2>&1; then
 fi
 
 IOS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT="$IOS/xcode/Waterway.xcodeproj"
+PROJECT="$IOS/xcode/Wavelope.xcodeproj"
 DERIVED="$IOS/build/DerivedData"
 LOCAL="$IOS/xcode/Local.xcconfig"
 

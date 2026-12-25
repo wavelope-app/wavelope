@@ -5,8 +5,8 @@
 //! attachments' names, but no message's text or subject, no search, no token and no link (a
 //! remote image's server alone: its URL may say whom it was sent to).
 //!
-//! The database in Application Support logs to `~/Library/Logs/Waterway/Waterway.log` (where
-//! Console finds it); a database elsewhere (`--db`: the preview's, a test's) to `Waterway.log`
+//! The database in Application Support logs to `~/Library/Logs/Wavelope/Wavelope.log` (where
+//! Console finds it); a database elsewhere (`--db`: the preview's, a test's) to `Wavelope.log`
 //! beside it, so a test never writes in the real one. A line each, as it happens:
 //!
 //! ```text
@@ -15,7 +15,7 @@
 //!
 //! the time (this Mac's), the level, where in the app (the module, `sync: ` left off its
 //! message), and the message; a panic's backtrace on the lines under it, indented. Past
-//! `MAX_BYTES` the file is rotated, as `newsyslog` does: `Waterway.log` becomes `Waterway.log.1`
+//! `MAX_BYTES` the file is rotated, as `newsyslog` does: `Wavelope.log` becomes `Wavelope.log.1`
 //! (and that `.2`, up to `KEEP`; the oldest is dropped).
 //!
 //! It's the `log` crate's logger: `log::info!` (and `debug!`, `warn!`, `error!`) in the app, at
@@ -32,22 +32,22 @@ use log::{Level, LevelFilter, Log, Metadata, Record};
 
 /// The size past which the log is rotated.
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
-/// How many rotated logs are kept (`Waterway.log.1` the newest).
+/// How many rotated logs are kept (`Wavelope.log.1` the newest).
 pub const KEEP: usize = 3;
 
 /// The log file's name.
-const NAME: &str = "Waterway.log";
+const NAME: &str = "Wavelope.log";
 
 static FILE: Mutex<Option<LogFile>> = Mutex::new(None);
 static LOGGER: Logger = Logger;
 static INSTALLED: Once = Once::new();
 
-/// Where the database at `db` logs: `~/Library/Logs/Waterway/` for the one in Application
+/// Where the database at `db` logs: `~/Library/Logs/Wavelope/` for the one in Application
 /// Support, beside it for another.
 pub fn path_for(db: &Path) -> PathBuf {
     if db == crate::store::Store::default_path() {
         let home = std::env::var_os("HOME").unwrap_or_default();
-        PathBuf::from(home).join("Library/Logs/Waterway").join(NAME)
+        PathBuf::from(home).join("Library/Logs/Wavelope").join(NAME)
     } else {
         db.parent().unwrap_or(Path::new(".")).join(NAME)
     }
@@ -64,7 +64,7 @@ pub fn start(path: &Path) {
     });
     match LogFile::open(path, MAX_BYTES, KEEP) {
         Ok(file) => *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file),
-        Err(error) => eprintln!("Waterway can't write its log, {}: {error}", path.display()),
+        Err(error) => eprintln!("Wavelope can't write its log, {}: {error}", path.display()),
     }
 }
 
@@ -78,10 +78,10 @@ pub fn write(level: Level, area: &str, message: &Arguments) {
 }
 
 /// The crates whose lines are the app's: the Mac app, and this one. A module in both is one area.
-const OURS: [&str; 2] = ["waterway", "waterway_core"];
+const OURS: [&str; 2] = ["wavelope", "wavelope_core"];
 
-/// The area a line is of: the module of the app it's from (`waterway::sync` and
-/// `waterway_core::sync` → `sync`, a crate's root `app`), or the crate, another's.
+/// The area a line is of: the module of the app it's from (`wavelope::sync` and
+/// `wavelope_core::sync` → `sync`, a crate's root `app`), or the crate, another's.
 pub fn area(target: &str) -> &str {
     let mut parts = target.split("::");
     match (parts.next(), parts.next()) {
@@ -278,7 +278,7 @@ impl LogFile {
         }
     }
 
-    /// `Waterway.log.2` → `.3` …, `Waterway.log` → `.1`, and a new `Waterway.log`.
+    /// `Wavelope.log.2` → `.3` …, `Wavelope.log` → `.1`, and a new `Wavelope.log`.
     fn rotate(&mut self) {
         self.file = None;
         let rotated = |n: usize| {
@@ -297,7 +297,7 @@ impl LogFile {
         }
         if let Err(error) = self.reopen() {
             eprintln!(
-                "Waterway can't write its log, {}: {error}",
+                "Wavelope can't write its log, {}: {error}",
                 self.path.display()
             );
         }
@@ -348,8 +348,8 @@ mod tests {
     #[test]
     fn the_crates_reading_mail_say_nothing_of_its_flaws() {
         let at = |target, level| Metadata::builder().target(target).level(level).build();
-        assert!(LOGGER.enabled(&at("waterway::sync", Level::Debug)));
-        assert!(LOGGER.enabled(&at("waterway_core::sync", Level::Debug)));
+        assert!(LOGGER.enabled(&at("wavelope::sync", Level::Debug)));
+        assert!(LOGGER.enabled(&at("wavelope_core::sync", Level::Debug)));
         assert!(LOGGER.enabled(&at("gpui::window", Level::Warn)));
         assert!(!LOGGER.enabled(&at("gpui::window", Level::Info)));
         assert!(!LOGGER.enabled(&at("html5ever::tree_builder", Level::Warn)));
@@ -358,13 +358,13 @@ mod tests {
 
     #[test]
     fn a_line_is_of_the_module_it_came_from() {
-        assert_eq!(area("waterway::sync"), "sync");
-        assert_eq!(area("waterway_core::sync::outgoing"), "sync");
-        assert_eq!(area("waterway::root::drawers"), "root");
-        assert_eq!(area("waterway"), "app");
-        assert_eq!(area("waterway_core"), "app");
+        assert_eq!(area("wavelope::sync"), "sync");
+        assert_eq!(area("wavelope_core::sync::outgoing"), "sync");
+        assert_eq!(area("wavelope::root::drawers"), "root");
+        assert_eq!(area("wavelope"), "app");
+        assert_eq!(area("wavelope_core"), "app");
         assert_eq!(area("gpui::window"), "gpui");
-        assert_eq!(area("waterway::settings_page"), "settings");
+        assert_eq!(area("wavelope::settings_page"), "settings");
         assert_eq!(area_of_file("src/compose.rs"), "compose");
         assert_eq!(area_of_file("src/root/drawers.rs"), "root");
         assert_eq!(area_of_file("src/main.rs"), "app");
@@ -377,57 +377,57 @@ mod tests {
         let home = std::env::var_os("HOME").unwrap_or_default();
         assert_eq!(
             path_for(&crate::store::Store::default_path()),
-            PathBuf::from(home).join("Library/Logs/Waterway/Waterway.log")
+            PathBuf::from(home).join("Library/Logs/Wavelope/Wavelope.log")
         );
         assert_eq!(
             path_for(Path::new("/tmp/scratch/mail.sqlite")),
-            PathBuf::from("/tmp/scratch/Waterway.log")
+            PathBuf::from("/tmp/scratch/Wavelope.log")
         );
     }
 
     #[test]
     fn a_full_log_is_rotated_and_the_oldest_dropped() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("logs/Waterway.log");
+        let path = dir.path().join("logs/Wavelope.log");
         let mut log = LogFile::open(&path, 30, 2).unwrap();
         let read = |name: &str| std::fs::read_to_string(dir.path().join("logs").join(name)).ok();
         log.write_line("first line, 20 bytes\n");
         log.write_line("second, 20 bytes too\n");
         assert_eq!(
-            read("Waterway.log").as_deref(),
+            read("Wavelope.log").as_deref(),
             Some("second, 20 bytes too\n")
         );
         assert_eq!(
-            read("Waterway.log.1").as_deref(),
+            read("Wavelope.log.1").as_deref(),
             Some("first line, 20 bytes\n")
         );
         log.write_line("third\n");
         log.write_line("fourth, a long line, 30 bytes\n");
         assert_eq!(
-            read("Waterway.log").as_deref(),
+            read("Wavelope.log").as_deref(),
             Some("fourth, a long line, 30 bytes\n")
         );
         assert_eq!(
-            read("Waterway.log.1").as_deref(),
+            read("Wavelope.log.1").as_deref(),
             Some("second, 20 bytes too\nthird\n")
         );
         assert_eq!(
-            read("Waterway.log.2").as_deref(),
+            read("Wavelope.log.2").as_deref(),
             Some("first line, 20 bytes\n")
         );
         log.write_line("fifth\n");
         assert_eq!(
-            read("Waterway.log.2").as_deref(),
+            read("Wavelope.log.2").as_deref(),
             Some("second, 20 bytes too\nthird\n")
         );
-        assert_eq!(read("Waterway.log.3"), None, "only 2 kept");
+        assert_eq!(read("Wavelope.log.3"), None, "only 2 kept");
 
         // Opened full (as the app was last left), it starts a new one.
         drop(log);
         let mut log = LogFile::open(&path, 6, 2).unwrap();
-        assert_eq!(read("Waterway.log").as_deref(), Some(""));
-        assert_eq!(read("Waterway.log.1").as_deref(), Some("fifth\n"));
+        assert_eq!(read("Wavelope.log").as_deref(), Some(""));
+        assert_eq!(read("Wavelope.log.1").as_deref(), Some("fifth\n"));
         log.write_line("sixth\n");
-        assert_eq!(read("Waterway.log").as_deref(), Some("sixth\n"));
+        assert_eq!(read("Wavelope.log").as_deref(), Some("sixth\n"));
     }
 }

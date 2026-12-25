@@ -12,16 +12,16 @@ fn its_under_xdg_config_home_or_dot_config() {
     let home = Path::new("/Users/me");
     assert_eq!(
         path_in(None, home),
-        Path::new("/Users/me/.config/waterway/config.toml")
+        Path::new("/Users/me/.config/wavelope/config.toml")
     );
     assert_eq!(
         path_in(Some("/Users/me/dotfiles/config"), home),
-        Path::new("/Users/me/dotfiles/config/waterway/config.toml")
+        Path::new("/Users/me/dotfiles/config/wavelope/config.toml")
     );
     // A relative path is ignored, as the XDG spec has it.
     assert_eq!(
         path_in(Some("dotfiles"), home),
-        Path::new("/Users/me/.config/waterway/config.toml")
+        Path::new("/Users/me/.config/wavelope/config.toml")
     );
 }
 
@@ -54,10 +54,10 @@ fn it_names_an_account_with_both_or_none() {
 fn its_written_around_whats_in_it_and_through_a_link() {
     let dir = tempfile::tempdir().unwrap();
     // A new one says what it is.
-    let path = dir.path().join("waterway").join("config.toml");
+    let path = dir.path().join("wavelope").join("config.toml");
     write(&path, &fastmail()).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.starts_with("# Waterway's account"), "{text}");
+    assert!(text.starts_with("# Wavelope's account"), "{text}");
     assert_eq!(read(&path).account, Some(fastmail()));
 
     // One of mine: its comments and the rest kept, the account changed in place.

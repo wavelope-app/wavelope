@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: no frame, a warmer page</title>
+<title>Wavelope: no frame, a warmer page</title>
 <!--
   The window without the blue frame: no colored toolbar, no blue down the sides, no rounded page
   lying on it. One page from the window's top edge to its bottom, the toolbar on it, in a warmer
@@ -26,10 +26,10 @@
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -127,7 +127,7 @@
     position: relative; overflow: hidden; border-radius: 12px; flex: none;
     display: flex; flex-direction: column;
     background: var(--background); color: var(--text);
-    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
     user-select: none; -webkit-user-select: none;
   }
@@ -474,7 +474,7 @@ const UNDERLINE = `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d=
 
 // The sample inbox (src/sample.rs): subject, sender, preview, and what's on the row.
 const ROWS = [
-  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
+  ['[wavelope] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
   ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
   ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],
   ['5 Rust roles that match your profile', 'Emma from TalentHub', 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', 'unread clip new'],

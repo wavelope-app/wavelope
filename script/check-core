@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Checks that the core (core/, the waterway-core crate) stays one that any front end can use: it
+# Checks that the core (core/, the wavelope-core crate) stays one that any front end can use: it
 # depends on no UI framework, it lints on its own (built with the app, it's given what the app
 # turns on), and it builds for an iPhone, where there's an Xcode to build it with.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-frameworks=$(cargo tree -p waterway-core -e normal,build --target all --prefix none |
+frameworks=$(cargo tree -p wavelope-core -e normal,build --target all --prefix none |
   awk '{ print $1 }' | sort -u | grep -E '^(gpui|rune|zed)([-_]|$)|^(winit|objc2-ui-kit)$' || true)
 if [[ -n "$frameworks" ]]; then
   echo "the core depends on a UI framework:" $frameworks >&2
   exit 1
 fi
 
-cargo clippy --quiet -p waterway-core -- -D warnings
+cargo clippy --quiet -p wavelope-core -- -D warnings
 
 target=aarch64-apple-ios
 if ! rustup target list --installed | grep -qx "$target"; then
@@ -27,5 +27,5 @@ if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
   echo "not built for an iPhone: that takes Xcode" >&2
   exit 1
 fi
-cargo clippy --quiet -p waterway-core --target "$target" -- -D warnings
+cargo clippy --quiet -p wavelope-core --target "$target" -- -D warnings
 echo "the core has no UI framework in it, and builds for this Mac and an iPhone"

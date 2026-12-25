@@ -263,16 +263,16 @@ impl SettingsPage {
         let can_connect = self.can_connect(cx);
         let error = self.account_error.clone();
         let server = match &overrides.server {
-            Some(server) => given(server.clone(), "WATERWAY_JMAP_SERVER", theme),
+            Some(server) => given(server.clone(), "WAVELOPE_JMAP_SERVER", theme),
             None => field_box(self.server.clone().into_any_element(), theme),
         };
         let user = match &overrides.user {
-            Some(user) => given(user.clone(), "WATERWAY_JMAP_USER", theme),
+            Some(user) => given(user.clone(), "WAVELOPE_JMAP_USER", theme),
             None => field_box(self.user.clone().into_any_element(), theme),
         };
         let token = match &overrides.token {
             // As many dots whatever it is.
-            Some(_) => given("•".repeat(12), "WATERWAY_JMAP_TOKEN", theme),
+            Some(_) => given("•".repeat(12), "WAVELOPE_JMAP_TOKEN", theme),
             None => field_box(self.token.clone().into_any_element(), theme),
         };
         let line = self.status_line(cx);

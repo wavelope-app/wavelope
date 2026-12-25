@@ -9,4 +9,4 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet --features ui-tests
-exec target/debug/waterway --ui-tests "$@"
+exec target/debug/wavelope --ui-tests "$@"

@@ -1,9 +1,9 @@
-//! The database (`waterway_core::store`), as gpui has it: one, open while the app runs, which
+//! The database (`wavelope_core::store`), as gpui has it: one, open while the app runs, which
 //! `cx.store()` gives anywhere there's a context.
 
 use gpui::{App, Global};
 
-pub use waterway_core::store::*;
+pub use wavelope_core::store::*;
 
 struct Open(Store);
 

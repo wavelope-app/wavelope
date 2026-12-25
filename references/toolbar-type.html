@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the toolbar's type, larger</title>
+<title>Wavelope: the toolbar's type, larger</title>
 <!--
   The toolbar's type now (root.rs: render_toolbar, render_tab, render_search; ui.rs: back_button,
   toolbar_icon_button): the tabs' names 14 Medium on a pill 30 high, the back button's label 14,
@@ -27,10 +27,10 @@
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -90,7 +90,7 @@
   .item .top { display: flex; align-items: baseline; gap: 8px; }
   .item .num { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 14px; }
   .item .name { font-size: 15px; line-height: 21px; font-weight: 600; }
-  .item .sample { margin-left: auto; font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', system-ui; color: var(--muted); white-space: nowrap; line-height: 21px; }
+  .item .sample { margin-left: auto; font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', system-ui; color: var(--muted); white-space: nowrap; line-height: 21px; }
   .item .tagline { display: none; margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
   .item.on .tagline { display: block; }
 
@@ -159,7 +159,7 @@
     display: flex; flex-direction: column; height: 430px;
     /* The frame's gradient over a window as tall as the default, so the bar is the app's blue. */
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)) top / 100% 1050px no-repeat, var(--frame-bottom);
-    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 10px 28px oklch(0 0 0 / 0.24);
     user-select: none; -webkit-user-select: none;
   }

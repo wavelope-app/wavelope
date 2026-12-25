@@ -1,4 +1,4 @@
-//! The sync (`waterway_core::sync`) in the app: started with the database's account, what it says
+//! The sync (`wavelope_core::sync`) in the app: started with the database's account, what it says
 //! drained on the main thread (a `MailEvent::Changed` for each batch, its status for Settings), and
 //! woken after anything done here.
 
@@ -9,8 +9,8 @@ use gpui::{App, AppContext as _, Global, Subscription, Task};
 
 use crate::jmap::Client;
 use crate::store::SyncAccount;
-use waterway_core::sync as core;
-pub use waterway_core::sync::{Event, MAX_ATTACHMENTS, MAX_UPLOAD, Status, import_mbox};
+use wavelope_core::sync as core;
+pub use wavelope_core::sync::{Event, MAX_ATTACHMENTS, MAX_UPLOAD, Status, import_mbox};
 
 /// The app's hold on the sync: a gpui global.
 struct Sync {

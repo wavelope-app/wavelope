@@ -3,7 +3,7 @@
 //! `ContactCard/changes`), each as it comes, before the mail of the pass; and what's to write is
 //! written with the queue: approved contacts' and mine, in the default address book, each made
 //! with its record's uid, or one made elsewhere kept in step around what's on it (`in_step`);
-//! Waterway's cards of those who left Approved deleted; and the News group, its members those in
+//! Wavelope's cards of those who left Approved deleted; and the News group, its members those in
 //! the news.
 
 use std::collections::{BTreeSet, HashMap};
@@ -38,7 +38,7 @@ const PROPERTIES: [&str; 7] = [
 ];
 const PHOTO_TYPE: &str = "image/png";
 
-/// Card `value`, as the server gives it (JSContact, RFC 9553), as far as Waterway reads it.
+/// Card `value`, as the server gives it (JSContact, RFC 9553), as far as Wavelope reads it.
 pub(super) fn server_card(value: &Value) -> Option<ServerCard> {
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_string();
     let name = &value["name"];
@@ -92,7 +92,7 @@ pub(super) fn server_card(value: &Value) -> Option<ServerCard> {
     })
 }
 
-/// What Waterway owns on a contact's card, as a patch (or the card's own properties): the
+/// What Wavelope owns on a contact's card, as a patch (or the card's own properties): the
 /// whole of each.
 fn owned(fields: &CardFields, blob: Option<&str>) -> Map<String, Value> {
     let mut card = Map::new();
@@ -134,7 +134,7 @@ fn owned(fields: &CardFields, blob: Option<&str>) -> Map<String, Value> {
 /// What's to write on card `current`, made elsewhere and kept in step with `write`'s contact:
 /// what differs from it, around what's there. An address keeps its entry (its labels), the name
 /// its parts unless it changed, and a photo replaces the card's photos, no other media. Only what
-/// Waterway had there (`CardWrite::before`) is ever taken off.
+/// Wavelope had there (`CardWrite::before`) is ever taken off.
 fn in_step(write: &CardWrite, current: &Value, blob: Option<&str>) -> Map<String, Value> {
     let fields = &write.fields;
     let before = write.before.as_ref();
@@ -402,7 +402,7 @@ impl Engine {
         Ok(changed)
     }
 
-    /// Card `id`'s photo, `blob`, as a contact's picture: none if it's `had` (Waterway's own, as
+    /// Card `id`'s photo, `blob`, as a contact's picture: none if it's `had` (Wavelope's own, as
     /// it was uploaded), isn't a picture, or the server doesn't give it.
     fn card_picture(
         &self,
@@ -434,7 +434,7 @@ impl Engine {
         })
     }
 
-    /// The default address book, where Waterway's cards go.
+    /// The default address book, where Wavelope's cards go.
     fn address_book(&mut self, client: &Client, account: &str) -> Result<String> {
         if let Some(book) = self.store().sync_value(ADDRESS_BOOK)? {
             return Ok(book);

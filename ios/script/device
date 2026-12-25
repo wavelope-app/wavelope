@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Waterway for an iPhone connected to this Mac (by cable, or on the same Wi-Fi once paired),
+# Builds Wavelope for an iPhone connected to this Mac (by cable, or on the same Wi-Fi once paired),
 # signs it with your Apple Account's team, installs it and opens it. See README.md for the steps
 # before the first run: an Apple Account in Xcode, and Developer Mode on the iPhone.
 #
@@ -12,8 +12,8 @@
 set -euo pipefail
 source "$(dirname "$0")/xcode-env"
 
-team="${WATERWAY_TEAM:-}"
-bundle="${WATERWAY_BUNDLE_ID:-}"
+team="${WAVELOPE_TEAM:-}"
+bundle="${WAVELOPE_BUNDLE_ID:-}"
 device=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -27,8 +27,8 @@ done
 
 # What an earlier run chose.
 if [[ -f "$LOCAL" ]]; then
-  [[ -n "$team" ]] || team="$(sed -n 's/^WATERWAY_TEAM *= *//p' "$LOCAL")"
-  [[ -n "$bundle" ]] || bundle="$(sed -n 's/^WATERWAY_BUNDLE_ID *= *//p' "$LOCAL")"
+  [[ -n "$team" ]] || team="$(sed -n 's/^WAVELOPE_TEAM *= *//p' "$LOCAL")"
+  [[ -n "$bundle" ]] || bundle="$(sed -n 's/^WAVELOPE_BUNDLE_ID *= *//p' "$LOCAL")"
 fi
 
 # The team of the Apple Account signed in to Xcode.
@@ -69,10 +69,10 @@ MSG
   exit 1
 fi
 lower="$(printf '%s' "$team" | tr '[:upper:]' '[:lower:]')"
-[[ -n "$bundle" ]] || bundle="com.example.waterway-poc.$lower"
+[[ -n "$bundle" ]] || bundle="com.example.wavelope-poc.$lower"
 
 # The iPhone: the one named, or the only real one paired with this Mac.
-list="$(mktemp -t waterway-devices)"
+list="$(mktemp -t wavelope-devices)"
 trap 'rm -f "$list"' EXIT
 xcrun devicectl list devices --quiet --json-output "$list" >/dev/null
 read -r id udid name < <(python3 - "$list" "$device" <<'PY'
@@ -105,24 +105,24 @@ fi
 echo "Building for $name, team $team, as $bundle"
 cat > "$LOCAL" <<CONF
 // Written by script/device; not in Git.
-WATERWAY_TEAM = $team
-WATERWAY_BUNDLE_ID = $bundle
+WAVELOPE_TEAM = $team
+WAVELOPE_BUNDLE_ID = $bundle
 CONF
 
 
-xcodebuild -project "$PROJECT" -scheme Waterway -configuration Release \
+xcodebuild -project "$PROJECT" -scheme Wavelope -configuration Release \
   -destination "platform=iOS,id=$udid" -derivedDataPath "$DERIVED" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration -quiet build
-app="$DERIVED/Build/Products/Release-iphoneos/Waterway.app"
+app="$DERIVED/Build/Products/Release-iphoneos/Wavelope.app"
 
 xcrun devicectl device install app --device "$id" "$app"
 if ! xcrun devicectl device process launch --device "$id" "$bundle" >/dev/null; then
   cat >&2 <<'MSG'
 
 It's installed, but iOS wouldn't open it. On the iPhone, open Settings › General › VPN & Device
-Management, tap your Apple Account under Developer App and Trust it, then open Waterway from the
+Management, tap your Apple Account under Developer App and Trust it, then open Wavelope from the
 Home Screen. (Developer Mode must be on too: Settings › Privacy & Security › Developer Mode.)
 MSG
   exit 1
 fi
-echo "Waterway is open on $name."
+echo "Wavelope is open on $name."

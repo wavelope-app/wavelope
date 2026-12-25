@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: a message's labels, top right</title>
+<title>Wavelope: a message's labels, top right</title>
 <!--
   Phase 4.8: a message's (or a thread's) labels in a new place. They float in the top right of
   its page, their first line level with the subject's first line, and stay there as the page
@@ -32,10 +32,10 @@
   app: labels.rs and labels/stamp.rs.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -111,7 +111,7 @@
     display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
     color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
     user-select: none; -webkit-user-select: none;
   }
@@ -164,7 +164,7 @@
   .band .btn.block { color: var(--danger); }
   kbd.kc {
     flex: none; min-width: 21px; height: 21px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
-    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 11.5px/1 'Waterway Sans', sans-serif; color: var(--secondary);
+    border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 11.5px/1 'Wavelope Sans', sans-serif; color: var(--secondary);
   }
 
   .sw { position: relative; margin-bottom: 16px; }
@@ -280,7 +280,7 @@
   .dr kbd.kb {
     flex: none; margin-left: auto; width: 38.85px; height: 23.1px; display: inline-flex; align-items: center; justify-content: center; gap: 2px;
     border-radius: 5px; border: 1px solid color-mix(in oklab, var(--dr-on) 40%, transparent); background: color-mix(in oklab, var(--dr-on) 10%, transparent);
-    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--dr-on);
+    font: 600 12.6px/1 'Wavelope Sans', sans-serif; color: var(--dr-on);
   }
   .dr kbd.kb svg { width: 12px; height: 12px; }
 
@@ -293,7 +293,7 @@
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 10px; }
   .strip {
     border-radius: 12px; padding: 20px 22px; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.25); display: flex; align-items: center; gap: 16px 28px; flex-wrap: wrap;
   }
   .strip .labels { position: static; flex-direction: row; flex-wrap: wrap; gap: 10px 12px; width: auto; }
@@ -571,7 +571,7 @@ function shown(c) {
 
 // MARK: State
 
-const SAVED = 'waterway-labels';
+const SAVED = 'wavelope-labels';
 const state = Object.assign({
   // What was picked for the app.
   view: 'window', theme: 'light', size: 'main', place: 'sheet', rule: 'thread', band: 'keep',

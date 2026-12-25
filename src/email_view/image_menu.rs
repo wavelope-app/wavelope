@@ -142,7 +142,7 @@ fn open_in_browser(
 fn written(request: &ImageRequest) -> Result<PathBuf> {
     let bytes = images::bytes(request)?;
     let dir = tempfile::Builder::new()
-        .prefix("waterway-image-")
+        .prefix("wavelope-image-")
         .tempdir()
         .context("making a folder for the image")?
         .keep();

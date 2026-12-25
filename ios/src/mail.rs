@@ -253,7 +253,7 @@ impl Mail {
 
     fn reload(&mut self) {
         if let Err(e) = self.load() {
-            eprintln!("waterway: reading the mail: {e}");
+            eprintln!("wavelope: reading the mail: {e}");
         }
     }
 
@@ -293,7 +293,7 @@ impl Mail {
         let tx = match self.conn.unchecked_transaction() {
             Ok(tx) => tx,
             Err(e) => {
-                eprintln!("waterway: blocking: {e}");
+                eprintln!("wavelope: blocking: {e}");
                 return vec![];
             }
         };
@@ -313,7 +313,7 @@ impl Mail {
             })
             .and_then(|_| tx.commit());
         if let Err(e) = done {
-            eprintln!("waterway: blocking: {e}");
+            eprintln!("wavelope: blocking: {e}");
         }
         self.reload();
         was
@@ -340,14 +340,14 @@ impl Mail {
             )
             .and_then(|_| self.seed(Utc::now()));
         if let Err(e) = done {
-            eprintln!("waterway: putting the mail back: {e}");
+            eprintln!("wavelope: putting the mail back: {e}");
         }
         self.reload();
     }
 
     fn run(&mut self, sql: &str, params: impl rusqlite::Params) {
         if let Err(e) = self.conn.execute(sql, params) {
-            eprintln!("waterway: {sql}: {e}");
+            eprintln!("wavelope: {sql}: {e}");
         }
         self.reload();
     }
@@ -538,8 +538,8 @@ const EMAILS: &[Seed] = &[
         to: TO_ME,
         hours: 1.5,
         seen: false,
-        subject: "[waterway] Build failed on main",
-        body: "The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: https://forge.dev/me/waterway/builds/1182",
+        subject: "[wavelope] Build failed on main",
+        body: "The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: https://forge.dev/me/wavelope/builds/1182",
         attachments: &[],
     },
     Seed {

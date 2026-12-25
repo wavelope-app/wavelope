@@ -1,11 +1,11 @@
 ---
-name: waterway-ui
-description: Implement or review Waterway's gpui views, keyboard and mouse handling, navigation, composition, typography and animations.
+name: wavelope-ui
+description: Implement or review Wavelope's gpui views, keyboard and mouse handling, navigation, composition, typography and animations.
 ---
 
-# Change Waterway's UI
+# Change Wavelope's UI
 
-Use README.md under Keyboard and Code to locate the behavior. For gpui details read the Zed revision in Cargo.lock under `~/.cargo/git/checkouts/zed-*/<rev>/crates/{gpui,gpui_macos}`. Use the waterway-ui-tests skill for verification. Views are in `src/`. What they show and do is decided in `core/` (AGENTS.md, Keep the core apart from the screens): reach the database with `cx.store()` (`StoreContext`), and give a type of the core's a wrapper of ours to make it a global, as `src/spelling.rs` does.
+Use README.md under Keyboard and Code to locate the behavior. For gpui details read the Zed revision in Cargo.lock under `~/.cargo/git/checkouts/zed-*/<rev>/crates/{gpui,gpui_macos}`. Use the wavelope-ui-tests skill for verification. Views are in `src/`. What they show and do is decided in `core/` (AGENTS.md, Keep the core apart from the screens): reach the database with `cx.store()` (`StoreContext`), and give a type of the core's a wrapper of ours to make it a global, as `src/spelling.rs` does.
 
 ## Input and focus
 

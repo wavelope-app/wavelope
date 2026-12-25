@@ -259,7 +259,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("no message written again", !compose)?;
 
     ui.step("Under a question, the buttons do nothing");
-    let build = ui.id_of("[waterway] Build failed on main");
+    let build = ui.id_of("[wavelope] Build failed on main");
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     select(ui, build)?;
     ui.key_logs(

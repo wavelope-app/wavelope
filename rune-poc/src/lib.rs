@@ -1,7 +1,7 @@
-//! Waterway's message editor and its animations in Rune, to hold against the Mac app's gpui ones
+//! Wavelope's message editor and its animations in Rune, to hold against the Mac app's gpui ones
 //! (`doc/rune-vs-gpui.md` does). `README.md` says how to run it.
 //!
-//! The domain modules under `#[path]` are Waterway's own files, compiled as they are.
+//! The domain modules under `#[path]` are Wavelope's own files, compiled as they are.
 
 #[path = "../../core/src/address.rs"]
 #[allow(dead_code)]
@@ -531,7 +531,7 @@ pub fn app() -> App<State> {
         setup: Some(setup),
         scenes: SCENES,
         min_size: Some((640., 420.)),
-        ..AppSpec::new("Waterway in Rune", (980., 820.), open, pages::view)
+        ..AppSpec::new("Wavelope in Rune", (980., 820.), open, pages::view)
     })
 }
 

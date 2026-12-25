@@ -54,7 +54,7 @@ fn a_card_made_elsewhere_is_written_around_whats_on_it() {
     assert!(!patch.contains_key("name"), "the same name: its parts stay");
     assert!(
         !patch.contains_key("organizations"),
-        "nothing taken that Waterway didn't have there"
+        "nothing taken that Wavelope didn't have there"
     );
     // Her first address keeps its entry and labels; the second is new, after it.
     assert_eq!(
@@ -86,7 +86,7 @@ fn a_card_made_elsewhere_is_written_around_whats_on_it() {
     assert_eq!(patch["emails"].as_object().unwrap().len(), 2);
 
     // Renamed here: the name whole. A company cleared here and the picture taken off: only
-    // what Waterway had there goes, the card's other media stay.
+    // what Wavelope had there goes, the card's other media stay.
     after["organizations"] = json!({"o1": {"name": "Acme"}});
     after["media"]["logo"] = json!({"kind": "logo", "uri": "https://example.com/logo.png"});
     let before = CardFields {

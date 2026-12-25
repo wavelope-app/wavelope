@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the inbox in three sections</title>
+<title>Wavelope: the inbox in three sections</title>
 <!--
   Ideas for the inbox as three sections, each with a tab in its color:
 
@@ -29,10 +29,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..700&display=swap">
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -111,7 +111,7 @@
     display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
     color: var(--text);
-    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
     user-select: none; -webkit-user-select: none;
   }
@@ -429,7 +429,7 @@ const activeVars = () => Object.entries(SECTION_COLORS[state.theme][nav.section]
 // MARK: The mail (sample.rs's, a little more of it). t: minutes ago.
 
 const MAIL = [
-  { id: 1, box: 'sort', t: 12, unread: true, s: '[waterway] Build failed on main', who: 'Forge',
+  { id: 1, box: 'sort', t: 12, unread: true, s: '[wavelope] Build failed on main', who: 'Forge',
     p: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed. View the log on forge.dev.' },
   { id: 2, box: 'sort', t: 48, unread: true, files: 1, s: 'Q4 numbers', who: 'Sarah Miller',
     p: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat.' },
@@ -459,7 +459,7 @@ const MAIL = [
     p: 'Your order 2026-118842 has shipped and should arrive on Thursday between 9 and 13.' },
   { id: 14, box: 'archive', t: 1700, thread: 4, s: 'Lunch on Friday?', who: 'Martin Kučera',
     p: 'Perfect, see you at 12:30 at the usual place.' },
-  { id: 15, box: 'archive', t: 2000, s: '[waterway] Release 0.4 published', who: 'Forge',
+  { id: 15, box: 'archive', t: 2000, s: '[wavelope] Release 0.4 published', who: 'Forge',
     p: 'Release 0.4 is out: threads, the folded corner, and blocking senders.' },
   { id: 16, box: 'archive', t: 5200, files: 1, s: 'Invoice for December', who: 'Mailhost',
     p: 'Thanks for your payment. Your invoice for December is attached.' },
@@ -487,7 +487,7 @@ function dateHeading(t) {
 
 // MARK: State (the variation and the theme are kept)
 
-const KEY = 'waterway-inbox-sections';
+const KEY = 'wavelope-inbox-sections';
 const state = Object.assign({ v: 1, theme: 'light' }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const hash = location.hash.match(/^#(\d+)(?:-(light|dark))?$/);
 if (hash) { state.v = Math.min(10, Math.max(1, +hash[1])); if (hash[2]) state.theme = hash[2]; }

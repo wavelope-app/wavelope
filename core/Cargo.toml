@@ -1,9 +1,9 @@
 [package]
-name = "waterway-core"
+name = "wavelope-core"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Waterway without its screens: the store, the sync, parsing, rich text and spelling"
+description = "Wavelope without its screens: the store, the sync, parsing, rich text and spelling"
 
 # Nothing here draws or knows who does: no gpui, no Rune. script/check-core makes sure of it, and
 # that it still builds for an iPhone.

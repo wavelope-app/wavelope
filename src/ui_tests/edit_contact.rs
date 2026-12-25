@@ -272,7 +272,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let at = ui.at("contact picture").expect("her picture");
     ui.log_mark();
     ui.drop_file(at, &notes);
-    let said = ui.log_since("couldn't take the picture: That isn't a picture Waterway can read.");
+    let said = ui.log_since("couldn't take the picture: That isn't a picture Wavelope can read.");
     ui.check("a file that isn't a picture, dropped on it: said", said)?;
     ui.log_mark();
     ui.drop_file(at, &face);

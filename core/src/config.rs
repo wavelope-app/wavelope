@@ -1,5 +1,5 @@
 //! The account my own database syncs with, as a file I keep with my dotfiles:
-//! `$XDG_CONFIG_HOME/waterway/config.toml`, or `~/.config/waterway/config.toml` when that isn't
+//! `$XDG_CONFIG_HOME/wavelope/config.toml`, or `~/.config/wavelope/config.toml` when that isn't
 //! set (an absolute path, as the XDG spec has it). It names the server and the username:
 //!
 //! ```toml
@@ -11,7 +11,7 @@
 //! The token stays in the Keychain, so the file has nothing secret in it. Only my own database
 //! (Application Support, which only the installed app opens) goes by it: one named with `--db`
 //! (the preview, the tests, a build being tried) keeps its account in itself, as before, so it
-//! never reaches mine. The environment (`WATERWAY_JMAP_*`, `account::Overrides`) wins over it.
+//! never reaches mine. The environment (`WAVELOPE_JMAP_*`, `account::Overrides`) wins over it.
 //!
 //! It's read as the app starts and each time Settings opens, never watched: another account in
 //! it means replacing the mail here, which Connect asks about first (`account::syncs_with`).
@@ -29,7 +29,7 @@ use toml_edit::{DocumentMut, Item, Table, value};
 use crate::store::{Store, SyncAccount};
 
 /// What a new file starts with.
-const HEADER: &str = "# Waterway's account: the server and username Settings connects to. The \
+const HEADER: &str = "# Wavelope's account: the server and username Settings connects to. The \
                       token is in the\n# Keychain, not here.\n";
 
 /// The file my own database goes by, as last read (the app's while that's open).
@@ -47,7 +47,7 @@ pub fn path_in(xdg_config_home: Option<&str>, home: &Path) -> PathBuf {
     let base = (xdg_config_home.map(Path::new))
         .filter(|path| path.is_absolute())
         .map_or_else(|| home.join(".config"), Path::to_path_buf);
-    base.join("waterway").join("config.toml")
+    base.join("wavelope").join("config.toml")
 }
 
 /// Where this Mac's file is.

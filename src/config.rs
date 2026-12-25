@@ -1,10 +1,10 @@
-//! The file my own database's account is in (`waterway_core::config`), as last read, for as long as
+//! The file my own database's account is in (`wavelope_core::config`), as last read, for as long as
 //! that database is open.
 
 use gpui::{App, Global};
 
 use crate::store::SyncAccount;
-pub use waterway_core::config::*;
+pub use wavelope_core::config::*;
 
 struct Read(ConfigFile);
 

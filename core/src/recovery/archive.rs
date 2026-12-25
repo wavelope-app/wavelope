@@ -54,7 +54,7 @@ impl Archive {
         self.dir.join("restoring.sqlite")
     }
 
-    /// The lock a Waterway holds while it archives the database, or a restore while it works:
+    /// The lock a Wavelope holds while it archives the database, or a restore while it works:
     /// none if another has it.
     pub fn lock(&self) -> Result<Option<File>> {
         fs::create_dir_all(&self.dir)

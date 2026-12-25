@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: a soft blue contact card</title>
+<title>Wavelope: a soft blue contact card</title>
 <!--
   A contact's card on a soft blue instead of a sheet's white: the floating one (contact_card.rs,
   Kind::Hover, hover_card.rs) shown over the inbox as the mouse rests on a sender's name, and the
@@ -33,10 +33,10 @@
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&display=swap">
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -133,7 +133,7 @@
     position: relative; overflow: hidden; border-radius: 12px; flex: none;
     display: flex; flex-direction: column;
     background: var(--background); color: var(--text);
-    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
     user-select: none; -webkit-user-select: none;
   }
@@ -585,7 +585,7 @@ const UNDERLINE = `<svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d=
 // The sample inbox (src/sample.rs): subject, sender, preview, what's on the row, no badge, and
 // whose card it is.
 const ROWS = [
-  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
+  ['[wavelope] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread sel'],
   ['Contract for the redesign', 'Maria Chen', 'Hi, Attached is the contract for the website redesign we talked about on Tuesday. The sc…', 'unread clip', null, 'maria'],
   ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
   ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],

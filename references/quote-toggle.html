@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the quoted text's button</title>
+<title>Wavelope: the quoted text's button</title>
 <!--
   The operator, with two screenshots: "Let's build a HTML mockup of the quoted reveal/hide button
   to look more like this". In them, a round button about 33 across: a pale blue fill in a light
@@ -53,11 +53,11 @@
   (#way=round&case=reply&theme=dark; &shown=1 opens it with the quote shown).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -117,7 +117,7 @@
   .win {
     position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .win ::selection { background: var(--selection); }
@@ -176,7 +176,7 @@
   /* 1. Today's (email_view::footer_button, ui::key_hint) */
   .reveal {
     display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 0; border-radius: 6px; background: var(--hover);
-    font: 400 13.65px/20px 'Waterway Sans', sans-serif; color: var(--secondary); cursor: pointer; user-select: none;
+    font: 400 13.65px/20px 'Wavelope Sans', sans-serif; color: var(--secondary); cursor: pointer; user-select: none;
   }
   .reveal:hover { color: var(--text); }
   .reveal .h { display: none; }
@@ -184,7 +184,7 @@
   .shown .reveal .r { display: none; }
   kbd.hint {
     flex: none; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border);
-    font: 400 11.55px/15.75px 'Waterway Sans', sans-serif; color: var(--secondary);
+    font: 400 11.55px/15.75px 'Wavelope Sans', sans-serif; color: var(--secondary);
   }
 
   /* 2–4. Round */
@@ -250,7 +250,7 @@
   }
   .kb kbd {
     flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
-    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); font: 600 12.6px/1 'Waterway Sans', sans-serif;
+    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); font: 600 12.6px/1 'Wavelope Sans', sans-serif;
   }
 </style>
 </head>

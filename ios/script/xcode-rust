@@ -6,7 +6,7 @@ set -euo pipefail
 case "${PLATFORM_NAME:?Run from Xcode}" in
   iphonesimulator) target=aarch64-apple-ios-sim ;;
   iphoneos) target=aarch64-apple-ios ;;
-  *) echo "error: Waterway builds for an iPhone or its simulator, not $PLATFORM_NAME" >&2; exit 1 ;;
+  *) echo "error: Wavelope builds for an iPhone or its simulator, not $PLATFORM_NAME" >&2; exit 1 ;;
 esac
 
 crate="$(cd "$SRCROOT/.." && pwd)"
@@ -20,7 +20,7 @@ env -i \
   DEVELOPER_DIR="$DEVELOPER_DIR" \
   IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
   CARGO_TERM_COLOR=never \
-  cargo build --release --target "$target" --bin waterway-ios
+  cargo build --release --target "$target" --bin wavelope-ios
 
 mkdir -p "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH"
-cp "target/$target/release/waterway-ios" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+cp "target/$target/release/wavelope-ios" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"

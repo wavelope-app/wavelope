@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: a forwarded message, on a sheet of its own</title>
+<title>Wavelope: a forwarded message, on a sheet of its own</title>
 <!--
   Phase 7.1, the second bullet: a forwarded message shown as another message in the thread, on a
   sheet of its own, in a style of its own, joined to the message it came in. Today it's text in
@@ -39,10 +39,10 @@
   stand-ins. What's picked is kept in localStorage; a link can say it (#way=tab&case=deep).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -101,7 +101,7 @@
   .win {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
@@ -291,7 +291,7 @@
   .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; }
   .dr .cnt.yellow { background: var(--sort-front); color: var(--sort-on); }
   .dr .cnt.red { background: var(--later-front); color: var(--later-on); }
-  .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .dr kbd { min-width: 21px; height: 21px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Wavelope Sans', sans-serif; color: var(--secondary); }
 </style>
 </head>
 <body>

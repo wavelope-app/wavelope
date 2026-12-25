@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: attachments while writing</title>
+<title>Wavelope: attachments while writing</title>
 <!--
   Phase 7.7 (TASK.md), as doc/attachments.md designs it: files attached to a message being
   written, in the box a message shows when it's read (references/attachments-outline.html, Rows,
@@ -56,10 +56,10 @@
   the link (#way=rows&case=several&theme=dark&drop=on&keys=box).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -119,7 +119,7 @@
   .win {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
@@ -189,7 +189,7 @@
   .pl .x { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--secondary); opacity: 0.55; }
   .pl .x svg { width: 14px; height: 14px; }
   .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
-  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; white-space: nowrap; }
+  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Wavelope Sans', sans-serif; cursor: pointer; white-space: nowrap; }
   .lnk:hover { background: var(--hover); color: var(--text); }
 
   .body { padding-top: 22px; font-size: 20px; line-height: 31px; color: var(--text); }
@@ -234,26 +234,26 @@
   .dd {
     position: relative; flex: none; height: 35.7px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface); display: inline-flex; align-items: center; gap: 6px;
-    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+    font: 500 15.75px 'Wavelope Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
   }
   .dd > svg { flex: none; color: var(--icon); }
   .dd > svg:nth-of-type(1) { width: 15.75px; height: 15.75px; }
   .dd > svg:nth-of-type(2) { width: 13.65px; height: 13.65px; }
   .kb {
     position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
-    border: 1px solid var(--accent); background: var(--accent); font: 600 15.75px/21px 'Waterway Sans', sans-serif; color: var(--accent-text);
+    border: 1px solid var(--accent); background: var(--accent); font: 600 15.75px/21px 'Wavelope Sans', sans-serif; color: var(--accent-text);
     white-space: nowrap; cursor: pointer; margin-left: 12px;
   }
   kbd.cap {
     flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
-    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); background: var(--accent); font: 600 12.6px/1 'Waterway Sans', -apple-system, sans-serif; color: var(--accent-text);
+    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); background: var(--accent); font: 600 12.6px/1 'Wavelope Sans', -apple-system, sans-serif; color: var(--accent-text);
   }
 
   /* A tooltip, as the app's (ui::tooltip_body): the label, then the key */
   [data-tip]::after {
     content: attr(data-tip) "   " attr(data-key); position: absolute; z-index: 20; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
     width: max-content; white-space: pre; padding: 4px 8px; border-radius: 6px;
-    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Waterway Sans', -apple-system, sans-serif;
+    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Wavelope Sans', -apple-system, sans-serif;
     box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.1s, visibility 0s 0.1s;
   }
   [data-tip]:hover::after, [data-tip].tip-shown::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.45s, visibility 0s 0.45s; }
@@ -543,7 +543,7 @@ const NOTES = `<ul>
   <li><b>Dropping</b> (D): files dragged over the sheet light the box’s line and label in the accent and add a dashed slot at its end, “Drop to attach 2 files”; with no box yet (case 1) the box is drawn for them. Way 4: a dashed pill in the Files row, the row drawn for it.</li>
   <li><b>Keys</b> (K, then ↑ ↓ ⌫ Return Escape): ↓ from the text’s last line (or the forwarded message’s) goes into the box, as it goes into a reply’s quote; the row it’s on is a selected pill’s, <code>pill</code> ringed in the accent, its × shown; ↑ and ↓ move, ⌫ removes, Return opens, ↑ from the first row or Escape goes back to the text. The formatting is dimmed meanwhile, the paperclip isn’t.</li>
   <li><b>A forward</b> (case 5): the forwarded message’s files are in the box as any attached file is (they’re the server’s already: nothing’s uploaded, so nothing’s said), a × away. Asked first (F): the rows faint until “Forward them” or “Leave them out” (the doc’s open question).</li>
-  <li><b>A pasted screenshot</b> (case 7, P): In the box, Image.png, as the doc proposes for now. In the text, where it was pasted, drawn as a message’s picture is, no row (written as an inline part; Waterway reading it would list it too only if its alt text named its file). That needs pictures in an editable field (an open question).</li>
+  <li><b>A pasted screenshot</b> (case 7, P): In the box, Image.png, as the doc proposes for now. In the text, where it was pasted, drawn as a message’s picture is, no row (written as an inline part; Wavelope reading it would list it too only if its alt text named its file). That needs pictures in an editable field (an open question).</li>
   <li><b>Too large</b> (case 4, L): Refused, as the doc proposes (a file over the limit is refused as it’s attached, or, as here, shown in red once the limit is known). A link offered: the notice offers to send a link to it instead (Fastmail’s files, if its API allows: not looked into).</li>
   <li>Open questions the picture doesn’t settle: whether ⌘Z brings a removed file back; with no account, whether to refuse nothing until the limits are known or assume 25 MB.</li>
 </ul>`;
@@ -551,7 +551,7 @@ const NOTES = `<ul>
 // MARK: State
 
 const DEFAULTS = { way: 'rows', case: 'several', theme: 'light', drop: 'off', keys: 'text', paste: 'box', large: 'refuse', fwd: 'carry', sel: 0 };
-const KEY = 'waterway-compose-attachments';
+const KEY = 'wavelope-compose-attachments';
 const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
 for (const part of location.hash.slice(1).split('&')) {
   const [k, v] = part.split('=');

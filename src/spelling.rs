@@ -1,9 +1,9 @@
-//! Spelling (`waterway_core::spelling`) in the app: the dictionaries loaded in the background, and
+//! Spelling (`wavelope_core::spelling`) in the app: the dictionaries loaded in the background, and
 //! the app told as they arrive or a word is learned, which has the text fields check again.
 
 use gpui::{App, BorrowAppContext, Global, Task};
-use waterway_core::spelling as core;
-pub use waterway_core::spelling::{Language, WordList, words_to_check};
+use wavelope_core::spelling as core;
+pub use wavelope_core::spelling::{Language, WordList, words_to_check};
 
 use crate::LogErr as _;
 use crate::store::StoreContext as _;

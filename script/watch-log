@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Follows Waterway's log as it's written (core/src/app_log.rs), in color: the time dim, the level
+# Follows Wavelope's log as it's written (core/src/app_log.rs), in color: the time dim, the level
 # (DEBUG gray, INFO green, WARN yellow, ERROR red), where in the app (each area its own color),
 # and the message, a warning's or failure's in its level's color, the messages and contacts it
 # names in bold. It goes on across the log's rotation, and waits for a log not written yet.
 # ⌃C stops it.
-#   script/watch-log                the installed app's: ~/Library/Logs/Waterway/Waterway.log
-#   script/watch-log --preview      the preview's: target/preview/Waterway.log
+#   script/watch-log                the installed app's: ~/Library/Logs/Wavelope/Wavelope.log
+#   script/watch-log --preview      the preview's: target/preview/Wavelope.log
 #   script/watch-log FILE           another: a test's, beside its database
 #   script/watch-log -n 200         the last 200 lines first (40 without)
 #   script/watch-log --only REGEX   only the lines that match (`--only 'sync|ERROR'`)
@@ -13,12 +13,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage="usage: script/watch-log [--preview | FILE] [-n LINES] [--only REGEX] [--problems]"
-file="$HOME/Library/Logs/Waterway/Waterway.log"
+file="$HOME/Library/Logs/Wavelope/Wavelope.log"
 lines=40
 only=""
 while (($#)); do
   case "$1" in
-    --preview) file="$PWD/target/preview/Waterway.log" ;;
+    --preview) file="$PWD/target/preview/Wavelope.log" ;;
     -n)
       [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "$usage" >&2; exit 2; }
       lines=$2
@@ -37,7 +37,7 @@ while (($#)); do
   shift
 done
 
-[[ -f "$file" ]] || echo "waiting for $file (Waterway hasn't logged there yet)" >&2
+[[ -f "$file" ]] || echo "waiting for $file (Wavelope hasn't logged there yet)" >&2
 # Color only on a terminal (NO_COLOR turns it off there too): piped, the lines as they are.
 color=1
 [[ -t 1 && -z "${NO_COLOR:-}" ]] || color=0

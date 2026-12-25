@@ -1,6 +1,6 @@
 //! The archiver: what the database's log gets, copied into the archive (`archive.rs`) as it's
 //! committed, each commit with when it was seen, and the log checkpointed into the database once
-//! it's safe there. Nothing else checkpoints a database Waterway archives (`Store::open`), and
+//! it's safe there. Nothing else checkpoints a database Wavelope archives (`Store::open`), and
 //! between passes it holds a read transaction, which keeps anyone else's checkpoint from emptying
 //! the log before it's been read (a checkpoint needs `READ_LOCK(0)` to itself to write anything,
 //! and goes no further than the oldest reader).

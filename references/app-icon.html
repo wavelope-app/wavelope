@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the app icon on paper</title>
+<title>Wavelope: the app icon on paper</title>
 <!--
   Ideas for the app icon with the app's paper in it. Each is drawn here as SVG from the shapes of
   assets/app-icon/icon.svg (the master every size is made from, by script/make-icon), so the one
@@ -164,7 +164,7 @@ function art(variation, paper) {
   const swell = c.bare ? OPEN_SWELL : SWELL;
   const place = c.letter ? ` transform="${c.letter}"` : c.bare ? ' transform="translate(-22 -12)"' : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<title>Waterway</title>
+<title>Wavelope</title>
 <defs>
 ${line("sky", 430, 0, c.sky[0] === c.sky[1] ? 430 : 560, 640, c.sky, c.skyAt || [0, .45, 1])}
 ${line("hollow", 250, 240, 330, 790, c.hollow)}

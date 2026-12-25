@@ -265,7 +265,7 @@ fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
     assert!(plan.write.is_empty());
     assert!(plan.group.unwrap().members.contains("phone-m"));
 
-    // Back to New senders, and blocked: Waterway's cards go, the phone's stays.
+    // Back to New senders, and blocked: Wavelope's cards go, the phone's stays.
     let janas_card = (store.card_rows().unwrap().into_iter())
         .find(|row| row.ours && row.contact_id == Some(jana))
         .unwrap()
@@ -279,7 +279,7 @@ fn approved_contacts_and_me_are_cards_and_those_in_the_news_the_groups() {
 }
 
 #[test]
-fn a_name_changed_on_waterways_card_is_the_contacts() {
+fn a_name_changed_on_wavelopes_card_is_the_contacts() {
     let store = Store::open_in_memory().unwrap();
     let jana = mail_from(&store, "jana@example.sk", "Jana");
     store.set_sender_approved(jana, true).unwrap();
@@ -431,7 +431,7 @@ fn a_card_made_elsewhere_thats_one_contacts_is_kept_in_step_and_never_deleted() 
             .any(|write| write.contact == jana),
         "written"
     );
-    // Renamed there: hers here, as on Waterway's own.
+    // Renamed there: hers here, as on Wavelope's own.
     let renamed = ServerCard {
         name: "Jana Nová".into(),
         emails: vec!["jana@example.sk".into(), "jana@work.sk".into()],

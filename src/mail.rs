@@ -1,4 +1,4 @@
-//! What you do to mail and contacts, and undoing it (`waterway_core::mail`), shared by the app's
+//! What you do to mail and contacts, and undoing it (`wavelope_core::mail`), shared by the app's
 //! windows. Every window shares one `Mail`, and listens to it to stay up to date: a message
 //! archived in its own window disappears from the main window's list.
 
@@ -14,8 +14,8 @@ use crate::shake;
 use crate::store::{
     Contact, ContactEdit, ContactId, ContactStatus, EmailId, MergePick, StoreContext as _,
 };
-use waterway_core::mail as core;
-pub use waterway_core::mail::*;
+use wavelope_core::mail as core;
+pub use wavelope_core::mail::*;
 
 pub enum MailEvent {
     /// Messages or senders changed: lists and counts read the database again.

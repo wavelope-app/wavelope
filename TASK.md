@@ -368,7 +368,7 @@ Attachments, as [doc/attachments.md](doc/attachments.md) designs them: what a me
 
 ## Phase 7.8
 
-Import email from HEY archive. It should properly create the Waterway entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
+Import email from HEY archive. It should properly create the Wavelope entities, put the mail from Paper Trail to Archive, Blocked contacts and contacts that go to News. It should be idempotent, i.e. I can import an older archive, then a newer one on top and only the new stuff gets inserted and updated.
 
 First analyze the content in `references/mail`, create the import script and launch a preview with all the email imported in that preview, ensuring the preview doesn't connect to the real servers like the installed app does.
 
@@ -424,7 +424,7 @@ Scan attachments before they're opened or saved, and refuse to open what could r
 
 Out of the box CLI support, with a skill so that agents can use the mail fully, like for example telling my agent "find me an email that mentions Vitamin C". Or "find these contacts, merge them and find a profile picture and set it".
 
-With that it would be useful to have a waterway:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft. A link icon can be in the top right corner of the app, upon clicking it, the waterway:// link for the current screen is copied to the clipboard.
+With that it would be useful to have a wavelope:// link scheme supported on the mac, so that the agent can give me links the app can open, like to an email or draft. A link icon can be in the top right corner of the app, upon clicking it, the wavelope:// link for the current screen is copied to the clipboard.
 
 When running in preview mode, or with different database, the link should carry that information, maybe as URL parameters, so agents can clearly identify exactly what it refers to.
 
@@ -444,7 +444,7 @@ Howering over top menu items brings up a few latest messages in some sort of a f
 
 ## IMAP and STMP integration and multi account support
 
-Use case: I want to connect my Gmail account. The advantage to just getting it forwarded to my main account I already use with Waterway is that I'll also see the spam folder. Plus this greatly expands the usefulness of this app to other people. Initially go with plain server/username/password authentication via https://myaccount.google.com/apppasswords
+Use case: I want to connect my Gmail account. The advantage to just getting it forwarded to my main account I already use with Wavelope is that I'll also see the spam folder. Plus this greatly expands the usefulness of this app to other people. Initially go with plain server/username/password authentication via https://myaccount.google.com/apppasswords
 
 Initially we can just receive all email into a single inbox.
 

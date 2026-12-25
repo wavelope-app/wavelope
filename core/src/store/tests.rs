@@ -1983,14 +1983,14 @@ fn a_draft_written_as_rich_text_goes_as_html_too() {
 }
 
 #[test]
-fn a_database_from_a_newer_waterway_isnt_opened() {
+fn a_database_from_a_newer_wavelope_isnt_opened() {
     let connection = Connection::open_in_memory().unwrap();
     let newer = MIGRATIONS.len() + 2;
     connection
         .execute_batch(&format!("PRAGMA user_version = {newer};"))
         .unwrap();
     let error = Store::with_connection(connection, None).err().unwrap();
-    assert!(error.to_string().contains("newer Waterway"), "{error}");
+    assert!(error.to_string().contains("newer Wavelope"), "{error}");
 }
 
 #[test]
@@ -2000,7 +2000,7 @@ fn a_database_opened_to_read_is_left_as_it_is() {
     let store = Store::open(&path).unwrap();
     store.set_setting("theme", "dark").unwrap();
 
-    // While Waterway has it open, what's still in the log too.
+    // While Wavelope has it open, what's still in the log too.
     let reading = Store::open_read_only(&path).unwrap();
     assert_eq!(reading.setting("theme").unwrap().as_deref(), Some("dark"));
     assert!(reading.set_setting("theme", "light").is_err());
@@ -2009,8 +2009,8 @@ fn a_database_opened_to_read_is_left_as_it_is() {
     // One of another version isn't opened, nor brought up to date.
     let latest = latest_version();
     for (version, said) in [
-        (latest - 1, "earlier Waterway"),
-        (latest + 1, "newer Waterway"),
+        (latest - 1, "earlier Wavelope"),
+        (latest + 1, "newer Wavelope"),
     ] {
         let connection = connect(&path).unwrap();
         connection
@@ -3390,7 +3390,7 @@ fn a_drafts_file_is_kept_as_the_database_opens_in_another_folder() {
     let kept = kept.unwrap().to_path_buf();
     drop(store);
     let new = tempfile::tempdir().unwrap();
-    let moved = new.path().join("Waterway");
+    let moved = new.path().join("Wavelope");
     std::fs::rename(old.path(), &moved).unwrap();
     let store = Store::open(&moved.join("mail.sqlite")).unwrap();
     assert_eq!(store.sweep_attachments().unwrap(), 0);

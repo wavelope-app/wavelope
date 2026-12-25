@@ -185,7 +185,7 @@ impl Store {
     /// Clears what's left in `Attachments/` that no row names any more: a discarded draft's
     /// copies once its undo is gone (the app quit), a download whose message went without
     /// taking it along. Before anything else uses the folder, as the app starts. Only a folder
-    /// named as Waterway names them (`<id>-…`), and the files in it: nothing else, and nothing
+    /// named as Wavelope names them (`<id>-…`), and the files in it: nothing else, and nothing
     /// deeper. Folders go by their names, as the rows' paths are another folder's once the
     /// database has been moved. Returns how many went.
     pub fn sweep_attachments(&self) -> Result<usize> {

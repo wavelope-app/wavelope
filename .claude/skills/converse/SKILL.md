@@ -1,12 +1,12 @@
 ---
 name: converse
-description: Play a cast of made-up people who mail the operator live through the local Stalwart server while they try Waterway in a preview that syncs with it, replying to what they send and reacting to blocks, spam and moves. Only when the operator types /converse.
+description: Play a cast of made-up people who mail the operator live through the local Stalwart server while they try Wavelope in a preview that syncs with it, replying to what they send and reacting to blocks, spam and moves. Only when the operator types /converse.
 disable-model-invocation: true
 ---
 
 # Converse
 
-The operator tries Waterway under real conditions: mail arrives while it runs, their replies go out and get answered in the same thread, and they block, mark spam, archive and file. You play the people who write to them. Make it funny. Anything after `/converse` steers it, such as "only the ex", "in Slovak" or "faster".
+The operator tries Wavelope under real conditions: mail arrives while it runs, their replies go out and get answered in the same thread, and they block, mark spam, archive and file. You play the people who write to them. Make it funny. Anything after `/converse` steers it, such as "only the ex", "in Slovak" or "faster".
 
 ## Keep it on this Mac
 
@@ -19,19 +19,19 @@ The operator tries Waterway under real conditions: mail arrives while it runs, t
 
 ## Start
 
-1. Run `script/converse start`. It builds Waterway.app (a minute or so), quits any open preview, clears me@example.com's mail and Stalwart's queue, and opens Waterway on a new, empty database that syncs with that account. The scratch database in `target/preview/` is replaced.
-2. Tell the operator in two lines that mail is on its way, and that they can say "stop" or quit Waterway to end it.
+1. Run `script/converse start`. It builds Wavelope.app (a minute or so), quits any open preview, clears me@example.com's mail and Stalwart's queue, and opens Wavelope on a new, empty database that syncs with that account. The scratch database in `target/preview/` is replaced.
+2. Tell the operator in two lines that mail is on its way, and that they can say "stop" or quit Wavelope to end it.
 3. Send the first message (beat 1 below). Make files for attachments in a scratch folder outside the repository, such as the session's scratchpad.
 
 ## The loop
 
-- Run `script/converse wait 240` with `run_in_background: true`. It ends when the operator does something and says what: mail sent, with its text and what it answers; a message moved (to Blocked, Junk, Archive, Get back to, News), read, marked spam or not spam, flagged or deleted. Otherwise it says `nothing for 240 s`, or that Waterway was quit. Run one wait at a time, and none while you send.
+- Run `script/converse wait 240` with `run_in_background: true`. It ends when the operator does something and says what: mail sent, with its text and what it answers; a message moved (to Blocked, Junk, Archive, Get back to, News), read, marked spam or not spam, flagged or deleted. Otherwise it says `nothing for 240 s`, or that Wavelope was quit. Run one wait at a time, and none while you send.
 - React in character to what they actually did. Answer their mail with `--reply-to <id>`, using the id of their sent message, so the answer threads. Start new threads with `--subject`.
 - Not everyone answers at once. Kika answers within the minute because she's always online. The others take a round or two: note what's due and use a shorter wait (`wait 60`) as the timer.
 - After a quiet wait, one character may write unprompted with the next beat. After three quiet waits in a row, stop waiting and tell the operator to say "go on" to resume.
 - Keep the chat to one short line a round at most, such as "Kika answered, from a new address". The operator is in the app.
 - This is testing. If `wait` reports something the operator says they didn't do, or mail they sent never shows up, run `script/converse check`. It compares the app's database with the server and lists changes stuck in the app's queue with their errors. Report what looks wrong, with the ids.
-- When the operator says stop, or Waterway was quit, run `script/converse check` once, report anything wrong and stop. Quit Waterway (`script/converse stop`) only when asked.
+- When the operator says stop, or Wavelope was quit, run `script/converse check` once, report anything wrong and stop. Quit Wavelope (`script/converse stop`) only when asked.
 
 Mail they send to an address outside example.com, a character's or anyone's, waits in Stalwart's queue for a relay that isn't there and is never delivered. You read it from `wait`. The next `start` drops it.
 

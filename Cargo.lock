@@ -5836,7 +5836,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "waterway"
+name = "wavelope"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -5859,11 +5859,11 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unicode-segmentation",
- "waterway-core",
+ "wavelope-core",
 ]
 
 [[package]]
-name = "waterway-core"
+name = "wavelope-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",

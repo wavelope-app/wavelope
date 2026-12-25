@@ -1,18 +1,18 @@
-//! The account's address book, as far as Waterway takes part in it (doc/remote-sync.md, "A
+//! The account's address book, as far as Wavelope takes part in it (doc/remote-sync.md, "A
 //! layer written from the records and read back"): approved contacts and me as cards, those in
 //! the news as members of a group card, "News", that a rule the operator pastes in Fastmail files
 //! by. Anyone on a card in any address book is a contact to Fastmail (past its spam filter,
-//! suggested on the phone), so only those Waterway knows are written.
+//! suggested on the phone), so only those Wavelope knows are written.
 //!
-//! What the sync last saw of each card is kept (`cards`, migration 27): its uid, whether Waterway
+//! What the sync last saw of each card is kept (`cards`, migration 27): its uid, whether Wavelope
 //! made it (a record's contact's uid, or the group's), whose it is, its addresses, and what
-//! Waterway last wrote of what it owns on it. From that, a card read from the server approves
+//! Wavelope last wrote of what it owns on it. From that, a card read from the server approves
 //! whoever an address added to it is (made on the phone, in Fastmail's web, by its Autosaved
 //! group); one deleted there makes them a new sender again, unless an address of theirs is on
 //! another card; and what's to write is what differs from what was written. A card made
 //! elsewhere whose addresses are all one approved contact's (or mine) is theirs, kept in step
-//! as Waterway's own are, but never deleted: leaving Approved here deletes only the cards
-//! Waterway made. It's done whenever the token reaches the address book.
+//! as Wavelope's own are, but never deleted: leaving Approved here deletes only the cards
+//! Wavelope made. It's done whenever the token reaches the address book.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -24,7 +24,7 @@ use super::records::digest;
 use super::{ContactEdit, ContactId, PictureEdit, Store};
 use crate::address;
 
-/// The uid of Waterway's group of those in the news: the same for every Mac and account, so the
+/// The uid of Wavelope's group of those in the news: the same for every Mac and account, so the
 /// rule that names it is the same everywhere, and a Mac new to the account finds the group
 /// another made.
 pub const NEWS_GROUP: &str = "urn:uuid:7d0c4a52-1f6b-4c3e-9b8a-5e2f61d4a9c7";
@@ -51,17 +51,17 @@ pub struct CardRow {
     pub id: String,
     pub uid: String,
     pub group: bool,
-    /// Waterway made it: a record's contact's, or the News group.
+    /// Wavelope made it: a record's contact's, or the News group.
     pub ours: bool,
-    /// Whose it is: Waterway's for a contact, or one made elsewhere kept in step with them.
+    /// Whose it is: Wavelope's for a contact, or one made elsewhere kept in step with them.
     pub contact_id: Option<ContactId>,
     /// Its addresses then, lowercased.
     pub emails: Vec<String>,
-    /// What Waterway last wrote of what it owns on it (`CardFields`, or a group's members).
+    /// What Wavelope last wrote of what it owns on it (`CardFields`, or a group's members).
     pub written: Option<Written>,
 }
 
-/// What Waterway owns on a contact's card, as it writes it: their name, company, addresses (in
+/// What Wavelope owns on a contact's card, as it writes it: their name, company, addresses (in
 /// their order), language and picture (by its digest).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardFields {
@@ -74,7 +74,7 @@ pub struct CardFields {
     pub photo: Option<String>,
 }
 
-/// What was written on a card of Waterway's: a contact's fields, or the group's members (their
+/// What was written on a card of Wavelope's: a contact's fields, or the group's members (their
 /// cards' uids), and the photo's blob, to give again while it's the same picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Written {
@@ -91,7 +91,7 @@ pub struct Written {
     pub seen_blob: Option<String>,
 }
 
-/// A card as the server has it, as far as Waterway reads it.
+/// A card as the server has it, as far as Wavelope reads it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerCard {
     pub id: String,
@@ -106,15 +106,15 @@ pub struct ServerCard {
     pub photo: Option<String>,
 }
 
-/// A card for Waterway to write: a contact's, made or brought up to date.
+/// A card for Wavelope to write: a contact's, made or brought up to date.
 #[derive(Clone, Debug)]
 pub struct CardWrite {
     /// The card on the server (none: to make).
     pub card: Option<String>,
-    /// Waterway made it: what it owns is written whole. One made elsewhere is written around
+    /// Wavelope made it: what it owns is written whole. One made elsewhere is written around
     /// what's there (`sync/cards.rs`).
     pub ours: bool,
-    /// What was last written on it, if anything was: on one made elsewhere, only what Waterway
+    /// What was last written on it, if anything was: on one made elsewhere, only what Wavelope
     /// had there is ever taken off.
     pub before: Option<CardFields>,
     pub uid: String,
@@ -137,7 +137,7 @@ pub struct GroupWrite {
 #[derive(Clone, Debug, Default)]
 pub struct CardPlan {
     pub write: Vec<CardWrite>,
-    /// Cards of Waterway's whose contact isn't approved any more, or is gone.
+    /// Cards of Wavelope's whose contact isn't approved any more, or is gone.
     pub destroy: Vec<String>,
     pub group: Option<GroupWrite>,
 }
@@ -202,7 +202,7 @@ impl Store {
         Ok(())
     }
 
-    /// Whose card `card` is: the contact whose record's uid is its (Waterway's), or the one a
+    /// Whose card `card` is: the contact whose record's uid is its (Wavelope's), or the one a
     /// card made elsewhere is kept in step with.
     pub fn card_contact(&self, card: &ServerCard) -> Result<Option<ContactId>> {
         if card.group {
@@ -214,7 +214,7 @@ impl Store {
         Ok(self.card_row(&card.id)?.and_then(|row| row.contact_id))
     }
 
-    /// The contact whose record's uid `uid` is: the card is Waterway's, theirs.
+    /// The contact whose record's uid `uid` is: the card is Wavelope's, theirs.
     pub fn contact_of_card(&self, uid: &str) -> Result<Option<ContactId>> {
         Ok(self
             .connection
@@ -229,7 +229,7 @@ impl Store {
     /// Card `card` as the server has it now, read (each card the first time the sync reads the
     /// address book, then each made or changed). Whoever an address new on it is, is approved
     /// (made a contact with its name if no one is), unless they're blocked or a spammer. On a
-    /// card of a contact's (Waterway's, or one made elsewhere kept in step), a name or company
+    /// card of a contact's (Wavelope's, or one made elsewhere kept in step), a name or company
     /// changed there is the contact's here, and an address added that no one has is theirs; a
     /// photo changed there (`photo`, as a picture) is theirs too. A card made elsewhere whose
     /// addresses are all one approved contact's (or mine), and who has no other, is theirs from
@@ -246,8 +246,8 @@ impl Store {
                 true => None,
                 false => store.contact_of_card(&card.uid)?,
             };
-            // Once Waterway's, always: the card of a contact gone here (merged, or made after
-            // a restore's point) is Waterway's to delete, not one made elsewhere.
+            // Once Wavelope's, always: the card of a contact gone here (merged, or made after
+            // a restore's point) is Wavelope's to delete, not one made elsewhere.
             let ours = made_here.is_some()
                 || card.uid == NEWS_GROUP
                 || before.as_ref().is_some_and(|row| row.ours);
@@ -356,7 +356,7 @@ impl Store {
         self.photo_read_back(contact, picture)
     }
 
-    /// On contact `contact`'s card (Waterway's, or kept in step): what was changed there since it
+    /// On contact `contact`'s card (Wavelope's, or kept in step): what was changed there since it
     /// was written is theirs here (a name, a company; an address added that no one has).
     fn read_back(
         &self,
@@ -532,7 +532,7 @@ impl Store {
         Ok(changed)
     }
 
-    /// Contact `id`'s card as Waterway writes it.
+    /// Contact `id`'s card as Wavelope writes it.
     fn card_fields(&self, id: ContactId) -> Result<Option<(CardFields, Option<Vec<u8>>)>> {
         let Some(contact) = self.contact(id)? else {
             return Ok(None);
@@ -558,13 +558,13 @@ impl Store {
     }
 
     /// What's to write to the address book: a card for each approved contact and me that has
-    /// none (made by Waterway, or elsewhere with one of their addresses), Waterway's brought up
+    /// none (made by Wavelope, or elsewhere with one of their addresses), Wavelope's brought up
     /// to date where they changed here, those of contacts no longer approved deleted, and the
     /// News group with its members, those in the news.
     pub fn cards_to_write(&self) -> Result<CardPlan> {
         let rows = self.card_rows()?;
         let mut plan = CardPlan::default();
-        // Who has a card, made by Waterway or elsewhere: by their addresses.
+        // Who has a card, made by Wavelope or elsewhere: by their addresses.
         let mut by_address: HashMap<&str, &CardRow> = HashMap::new();
         for row in rows.iter().filter(|row| !row.group) {
             for email in &row.emails {
@@ -577,7 +577,7 @@ impl Store {
             .collect();
         let mut members = BTreeSet::new();
         for contact in &wanted {
-            // Their card: Waterway's, or one made elsewhere kept in step with them.
+            // Their card: Wavelope's, or one made elsewhere kept in step with them.
             let theirs = |row: &&CardRow| !row.group && row.contact_id == Some(contact.id);
             let ours = (rows.iter().filter(theirs))
                 .find(|row| row.ours)
@@ -629,7 +629,7 @@ impl Store {
                 fields,
             });
         }
-        // Waterway's cards of those who left Approved (or are gone): deleted.
+        // Wavelope's cards of those who left Approved (or are gone): deleted.
         let wanted_ids: BTreeSet<ContactId> = wanted.iter().map(|contact| contact.id).collect();
         for row in rows.iter().filter(|row| row.ours && !row.group) {
             if !row.contact_id.is_some_and(|id| wanted_ids.contains(&id)) {
@@ -685,7 +685,7 @@ impl Store {
         })
     }
 
-    /// Card `id`, Waterway's, deleted on the server.
+    /// Card `id`, Wavelope's, deleted on the server.
     pub fn card_destroyed(&self, id: &str) -> Result<()> {
         self.connection
             .execute("DELETE FROM cards WHERE id = ?1", [id])?;

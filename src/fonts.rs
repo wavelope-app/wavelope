@@ -30,6 +30,6 @@ const FACES: [&[u8]; 8] = [
 pub fn load(cx: &mut App) {
     let fonts = FACES.iter().map(|face| Cow::Borrowed(*face)).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        log::error!("Waterway couldn't load its fonts: {error:#}");
+        log::error!("Wavelope couldn't load its fonts: {error:#}");
     }
 }

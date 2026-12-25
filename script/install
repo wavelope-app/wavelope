@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds Waterway from this checkout (script/bundle) and installs it in /Applications, over the
-# one there. Installed, it opens on the database in ~/Library/Application Support/Waterway/
-# (made at its first launch, empty) and logs to ~/Library/Logs/Waterway/Waterway.log, which
+# Builds Wavelope from this checkout (script/bundle) and installs it in /Applications, over the
+# one there. Installed, it opens on the database in ~/Library/Application Support/Wavelope/
+# (made at its first launch, empty) and logs to ~/Library/Logs/Wavelope/Wavelope.log, which
 # script/watch-log follows. Only the app is replaced: the database, its attachments, the log and
 # the token in the Keychain are never touched, so what's there stays from one build to the next.
-# A Waterway open from there is waited for to quit (⌘Q, which saves what's being written), and
+# A Wavelope open from there is waited for to quit (⌘Q, which saves what's being written), and
 # opened again once the new build is in.
 # It's signed with the Keychain's first valid code-signing certificate, so macOS takes each build
 # for the same app and the Keychain's "Always Allow" lasts. With none it stays signed ad hoc, as
@@ -34,24 +34,24 @@ while (($#)); do
   shift
 done
 
-app="$PWD/target/release/bundle.noindex/Waterway.app"
-installed="$to/Waterway.app"
+app="$PWD/target/release/bundle.noindex/Wavelope.app"
+installed="$to/Wavelope.app"
 [[ -w "$to" ]] || { echo "can't write in $to: an administrator's account can" >&2; exit 1; }
 ((build)) && script/bundle
 [[ -d "$app" ]] || { echo "no $app: run without --no-build" >&2; exit 1; }
 
-# The installed Waterway's process, if it's running (its executable's path starts its command, in
+# The installed Wavelope's process, if it's running (its executable's path starts its command, in
 # whatever capitals it was started with: the disk doesn't tell them apart).
-running() { pgrep -if "$installed/Contents/MacOS/Waterway" >/dev/null; }
+running() { pgrep -if "$installed/Contents/MacOS/Wavelope" >/dev/null; }
 was_open=0
 if running; then
   was_open=1
-  echo "Waterway is open: quit it (⌘Q) and the new build goes in."
+  echo "Wavelope is open: quit it (⌘Q) and the new build goes in."
   while running; do sleep 0.5; done
 fi
 
 # Copied beside it first, then swapped in, so a failed copy leaves the one there as it was.
-next="$to/.Waterway.app.installing"
+next="$to/.Wavelope.app.installing"
 rm -rf "$next"
 ditto "$app" "$next"
 identity=$(security find-identity -v -p codesigning | awk '/"/ && !found++ { print $2 }')
@@ -69,7 +69,7 @@ mv "$next" "$installed"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$installed" >/dev/null 2>&1 || true
 plist="$installed/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || echo "?")
-build=$(/usr/libexec/PlistBuddy -c 'Print :WaterwayBuild' "$plist" 2>/dev/null || echo "?")
+build=$(/usr/libexec/PlistBuddy -c 'Print :WavelopeBuild' "$plist" 2>/dev/null || echo "?")
 echo "installed $installed: $version, $build"
 if ((was_open && reopen)); then
   open "$installed"

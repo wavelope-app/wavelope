@@ -422,7 +422,7 @@ fn a_reply_to_mail_i_started_here_comes_in_to_its_thread() {
         store.thread_of(mine).unwrap()
     );
 
-    // Sent by an older Waterway, its thread there not kept: the reply came in to a thread of
+    // Sent by an older Wavelope, its thread there not kept: the reply came in to a thread of
     // its own. Once the server says, mine joins it, and the reply stays where it is.
     let lunch = Draft {
         subject: "Lunch".into(),
@@ -1593,4 +1593,27 @@ fn mine_in_the_servers_trash_is_put_back_in_sent_with_others_mail_in_its_thread(
     assert_eq!(store.email(mine).unwrap().unwrap().role, Role::Sent);
     assert_eq!(place(&store, mine), Mailbox::Sent);
     assert_eq!(store.pending_changes(mine).unwrap(), ["mailbox=sent"]);
+}
+
+#[test]
+fn where_a_thread_was_is_read_as_waterway_wrote_it_too() {
+    let words = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let earlier = words(&["$seen", "waterway_trashed_from_archive"]);
+    assert_eq!(
+        Origin::Trashed.in_keywords(&earlier),
+        Some(Mailbox::Archive)
+    );
+    assert_eq!(Origin::Spam.in_keywords(&earlier), None);
+    assert!(Origin::is_one("waterway_trashed_from_archive"));
+    assert!(!Origin::is_one("waterway_trashed"));
+    // Written since, today's goes first.
+    let both = words(&[
+        "waterway_trashed_from_archive",
+        "wavelope_trashed_from_inbox",
+    ]);
+    assert_eq!(Origin::Trashed.in_keywords(&both), Some(Mailbox::Inbox));
+    assert_eq!(
+        Origin::Trashed.keyword(Mailbox::Inbox),
+        "wavelope_trashed_from_inbox"
+    );
 }

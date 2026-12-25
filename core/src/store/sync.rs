@@ -245,7 +245,7 @@ pub fn place_on_server(
 
 /// Where a thread in the Trash, Blocked or Spam was before (`ThreadState`): kept on the server
 /// in keywords on its messages (doc/remote-sync.md), one for each drawer it can have come from
-/// (`waterway_trashed_from_archive`), so a database that's new to them, another Mac's or this
+/// (`wavelope_trashed_from_archive`), so a database that's new to them, another Mac's or this
 /// one's started over, knows where it goes back to. They go wherever the messages go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -257,7 +257,9 @@ pub enum Origin {
 impl Origin {
     const ALL: [Origin; 3] = [Origin::Trashed, Origin::Blocked, Origin::Spam];
     /// What every such keyword starts with.
-    pub const PREFIX: &str = "waterway_";
+    pub const PREFIX: &str = "wavelope_";
+    /// What they started with while the app was Waterway: still read, and taken off as any other.
+    const EARLIER_PREFIX: &str = "waterway_";
 
     fn code(self) -> &'static str {
         match self {
@@ -274,11 +276,15 @@ impl Origin {
 
     /// Where `keywords` say a thread came here from, if they do.
     pub fn in_keywords(self, keywords: &[String]) -> Option<Mailbox> {
-        let prefix = format!("{}{}_from_", Self::PREFIX, self.code());
-        keywords.iter().find_map(|keyword| {
-            let code = keyword.to_ascii_lowercase();
-            Mailbox::from_code(code.strip_prefix(&prefix)?)
-        })
+        [Self::PREFIX, Self::EARLIER_PREFIX]
+            .into_iter()
+            .find_map(|prefix| {
+                let prefix = format!("{prefix}{}_from_", self.code());
+                keywords.iter().find_map(|keyword| {
+                    let code = keyword.to_ascii_lowercase();
+                    Mailbox::from_code(code.strip_prefix(&prefix)?)
+                })
+            })
     }
 
     /// The keywords a message of a thread that's as `state` is has: where it came from, as far as
@@ -300,9 +306,11 @@ impl Origin {
     /// Whether `keyword` is one of these.
     pub fn is_one(keyword: &str) -> bool {
         let keyword = keyword.to_ascii_lowercase();
-        Self::ALL
-            .into_iter()
-            .any(|origin| keyword.starts_with(&format!("{}{}_from_", Self::PREFIX, origin.code())))
+        Self::ALL.into_iter().any(|origin| {
+            [Self::PREFIX, Self::EARLIER_PREFIX]
+                .iter()
+                .any(|prefix| keyword.starts_with(&format!("{prefix}{}_from_", origin.code())))
+        })
     }
 }
 
@@ -794,7 +802,7 @@ impl Store {
     }
 
     /// The messages of mine sent from here that the server has, whose thread there isn't kept
-    /// (sent by an older Waterway, or the server didn't say), by their ids here and there.
+    /// (sent by an older Wavelope, or the server didn't say), by their ids here and there.
     pub fn sent_without_server_thread(&self) -> Result<Vec<(EmailId, JmapEmailId)>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT id, jmap_id FROM emails

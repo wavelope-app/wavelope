@@ -1,4 +1,4 @@
-//! Waterway without its screens: the store, the sync, mail read and written, rich text, spelling,
+//! Wavelope without its screens: the store, the sync, mail read and written, rich text, spelling,
 //! and what's done to mail and undone. The Mac app (`src/` at the root, in gpui) is built on it,
 //! and an iPhone app could be.
 //!
@@ -57,20 +57,20 @@ pub fn off_screen() -> bool {
     OFF_SCREEN.get().is_some()
 }
 
-/// Whether `WATERWAY_DEBUG` is set, as the app starts: the log goes to stderr.
+/// Whether `WAVELOPE_DEBUG` is set, as the app starts: the log goes to stderr.
 pub fn debugging() -> bool {
-    static SET: LazyLock<bool> = LazyLock::new(|| std::env::var_os("WATERWAY_DEBUG").is_some());
+    static SET: LazyLock<bool> = LazyLock::new(|| std::env::var_os("WAVELOPE_DEBUG").is_some());
     *SET
 }
 
-/// Set `WATERWAY_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
+/// Set `WAVELOPE_DEBUG=1` to see what the app does in the terminal (the end-to-end test checks
 /// these lines).
 pub fn debug_log(message: std::fmt::Arguments) {
     if let Some(hears) = OFF_SCREEN.get() {
         hears(message);
     }
     if debugging() {
-        eprintln!("[waterway] {message}");
+        eprintln!("[wavelope] {message}");
     }
 }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: links in a message's text</title>
+<title>Wavelope: links in a message's text</title>
 <!--
   Phase 5.7: the color of links in a message's text (text_field.rs, MarkupColors::link), more
   contrast and a better tint. Today a link is the accent (theme.rs `accent`): oklch(0.580 0.160
@@ -25,10 +25,10 @@
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..800&family=Atkinson+Hyperlegible+Mono:wght@400..600&display=swap">
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -88,7 +88,7 @@
   .win {
     position: relative; overflow: hidden; border-radius: 12px; height: 760px; display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom)); color: var(--text);
-    font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
   }
   .bar { position: relative; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
@@ -156,7 +156,7 @@
   .tile h3 { margin: 0; padding: 8px 12px; display: flex; gap: 8px; align-items: baseline; font-size: 14px; font-weight: 600; background: var(--card); }
   .tile h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }
   .tile .two { display: grid; grid-template-columns: 1fr 1fr; }
-  .tile .side { padding: 14px; background: var(--background); color: var(--text); font-family: 'Atkinson Hyperlegible Next', 'Waterway Sans', system-ui, sans-serif; }
+  .tile .side { padding: 14px; background: var(--background); color: var(--text); font-family: 'Atkinson Hyperlegible Next', 'Wavelope Sans', system-ui, sans-serif; }
   .tile .side .sheet { padding: 16px 18px; font-size: 16px; line-height: 25px; }
   .tile .side .nums { margin-top: 8px; font: 11.5px -apple-system, system-ui, sans-serif; color: var(--secondary); }
 </style>
@@ -278,7 +278,7 @@ const MESSAGES = {
     subject: 'Re: The redesign, second round', who: 'Maria Chen', when: '10:42',
     body: `
       <p>Hi,</p>
-      <p>The second round is up: <a>acme-design.com/waterway/round-2</a>. I followed your notes from Tuesday, and the drawers are now in the <a>style guide</a> too, with the colors you picked.</p>
+      <p>The second round is up: <a>acme-design.com/wavelope/round-2</a>. I followed your notes from Tuesday, and the drawers are now in the <a>style guide</a> too, with the colors you picked.</p>
       <p>What changed:</p>
       <ul>
         <li>The logo’s wave is thinner (files on the <a>shared drive</a>)</li>
@@ -309,13 +309,13 @@ const MESSAGES = {
 
 // MARK: State
 
-const saved = JSON.parse(localStorage.getItem('waterway-link-color') || '{}');
+const saved = JSON.parse(localStorage.getItem('wavelope-link-color') || '{}');
 const state = Object.assign({ view: 'one', theme: 'light', way: 3, mark: null, message: 'maria', tweaks: {} }, saved);
 // The address can say what to show: #theme=dark&view=all&way=2&message=byte.
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   if (k in state) state[k] = k === 'way' ? +v : v;
 }
-const save = () => localStorage.setItem('waterway-link-color', JSON.stringify(state));
+const save = () => localStorage.setItem('wavelope-link-color', JSON.stringify(state));
 const way = n => WAYS.find(w => w.n === n);
 // The way's color in `theme`, as tweaked.
 const colorOf = (n, theme) => (state.tweaks[n] && state.tweaks[n][theme]) || way(n)[theme];
@@ -412,7 +412,7 @@ function boardHtml() {
     return `<div class="side" data-mark="${markOf(n)}" style="${themeVars(theme)};${linkVars(n, theme)}">
       <div class="win" data-mark="${markOf(n)}" style="height:auto;background:none;box-shadow:none;border-radius:0;${themeVars(theme)};${linkVars(n, theme)}">
         <div class="sheet">
-          <p>The second round is up: <a>acme-design.com/waterway/round-2</a>. The drawers are in the <a>style guide</a> now, with the colors you picked.</p>
+          <p>The second round is up: <a>acme-design.com/wavelope/round-2</a>. The drawers are in the <a>style guide</a> now, with the colors you picked.</p>
           <div class="q"><p>Something like <a>the mockup in the repo</a>.</p></div>
         </div>
       </div>

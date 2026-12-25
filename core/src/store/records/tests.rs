@@ -192,7 +192,7 @@ fn what_changed_is_written_once_and_what_came_out_the_same_not_at_all() {
     store
         .add_word(
             crate::spelling::WordList::Learned(Language::EnglishUs),
-            "Waterway",
+            "Wavelope",
         )
         .unwrap();
     store
@@ -209,7 +209,7 @@ fn what_changed_is_written_once_and_what_came_out_the_same_not_at_all() {
     );
     assert_eq!(
         the_contact(&server, "words").fields,
-        json!({"learned": {"en_US": ["Waterway"]}, "ignored": ["jmap"]})
+        json!({"learned": {"en_US": ["Wavelope"]}, "ignored": ["jmap"]})
     );
     // An address, a picture.
     let edit = ContactEdit {
@@ -576,9 +576,9 @@ fn the_headers_and_the_file_read_back_as_written() {
         assert_eq!(RecordHeader::parse(wrong), None, "{wrong}");
     }
     let header = RecordHeader::parse("contact urn:uuid:abc; rev=7").unwrap();
-    assert_eq!(header.message_id(), "contact-abc-7@waterway.invalid");
+    assert_eq!(header.message_id(), "contact-abc-7@wavelope.invalid");
     let file = RecordFile {
-        waterway: FORMAT,
+        wavelope: FORMAT,
         kind: "contact".into(),
         uid: "urn:uuid:abc".into(),
         revision: 7,
@@ -591,7 +591,7 @@ fn the_headers_and_the_file_read_back_as_written() {
     assert!(!packed.windows(4).any(|window| window == b"Jana"));
     assert_eq!(RecordFile::unpack(&packed).unwrap(), file);
     let later = RecordFile {
-        waterway: FORMAT + 1,
+        wavelope: FORMAT + 1,
         ..file
     };
     assert!(RecordFile::unpack(&later.pack().unwrap()).is_err());
@@ -603,7 +603,7 @@ fn the_trashs_dates_go_with_the_threads_on_the_server() {
     let mut server = Vec::new();
     write_all(&a, &mut server, at(0));
     let trash = |fields: Value| RecordFile {
-        waterway: FORMAT,
+        wavelope: FORMAT,
         kind: "trash".into(),
         uid: "trash".into(),
         revision: 5,

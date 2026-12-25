@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests script/cargo-link on fixtures in a new temporary folder (a space in its path), with a
 # stand-in `cc` first on PATH: what it removes, and everything it must leave. Then a real Cargo
-# build of a small crate named waterway, from a checkout whose path has a space, linking through
+# build of a small crate named wavelope, from a checkout whose path has a space, linking through
 # a copy of the script as .cargo/config.toml names it.
 #
 # script/cargo-link-test [--keep]   (--keep leaves the fixtures, and says where)
@@ -56,10 +56,10 @@ linked() {
   for path in "$1"/*."$2".rcgu.o; do printf '%s\n' "$path"; done
 }
 
-# How many of a crate's objects of a session are in a directory (Waterway's by default).
+# How many of a crate's objects of a session are in a directory (Wavelope's by default).
 left() {
   local path n=0
-  for path in "$1"/"${3:-waterway}".*."$2".rcgu.o; do [[ -f $path ]] && n=$((n + 1)); done
+  for path in "$1"/"${3:-wavelope}".*."$2".rcgu.o; do [[ -f $path ]] && n=$((n + 1)); done
   echo "$n"
 }
 
@@ -70,144 +70,144 @@ expect() { # expect WHAT GOT WANTED
 hash=0123456789abcdef
 other=fedcba9876543210
 
-step "A unit of Waterway's: an earlier session's objects go, this link's stay"
-unit="$spaced/target/debug/build/waterway/$hash/out"
-objects "$unit" waterway 0oldses 1newses
+step "A unit of Wavelope's: an earlier session's objects go, this link's stay"
+unit="$spaced/target/debug/build/wavelope/$hash/out"
+objects "$unit" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-run -arch arm64 "${args[@]}" -o "$unit/waterway"
+run -arch arm64 "${args[@]}" -o "$unit/wavelope"
 expect "the link took 1newses: none of 0oldses left" "$(left "$unit" 0oldses)" 0
 expect "this link's three stay" "$(left "$unit" 1newses)" 3
 
-step "Its tests' binary, waterway-<the unit's hash>, and its objects, named for it"
-unit="$spaced/target/debug/build/waterway/$other/out"
-objects "$unit" "waterway-$other" 0oldses 1newses
-objects "$unit" waterway 0oldses
+step "Its tests' binary, wavelope-<the unit's hash>, and its objects, named for it"
+unit="$spaced/target/debug/build/wavelope/$other/out"
+objects "$unit" "wavelope-$other" 0oldses 1newses
+objects "$unit" wavelope 0oldses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-run "${args[@]}" -o "$unit/waterway-$other"
-expect "an earlier session's gone" "$(left "$unit" 0oldses "waterway-$other")" 0
-expect "this link's stay" "$(left "$unit" 1newses "waterway-$other")" 3
+run "${args[@]}" -o "$unit/wavelope-$other"
+expect "an earlier session's gone" "$(left "$unit" 0oldses "wavelope-$other")" 0
+expect "this link's stay" "$(left "$unit" 1newses "wavelope-$other")" 3
 expect "objects named for another binary stay" "$(left "$unit" 0oldses)" 3
-unit="$spaced/target/debug/build/waterway/8888888888888888/out"
-objects "$unit" "waterway-$other" 0oldses 1newses
+unit="$spaced/target/debug/build/wavelope/8888888888888888/out"
+objects "$unit" "wavelope-$other" 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-run "${args[@]}" -o "$unit/waterway-$other"
+run "${args[@]}" -o "$unit/wavelope-$other"
 expect "a test binary whose hash isn't its unit's: none removed" \
-  "$(left "$unit" 0oldses "waterway-$other")" 3
+  "$(left "$unit" 0oldses "wavelope-$other")" 3
 
 step "A failed link leaves everything, and fails"
-unit="$spaced/target/debug/build/waterway/1111111111111111/out"
-objects "$unit" waterway 0oldses 1newses
+unit="$spaced/target/debug/build/wavelope/1111111111111111/out"
+objects "$unit" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-FAKE_CC_STATUS=1 run "${args[@]}" -o "$unit/waterway"
+FAKE_CC_STATUS=1 run "${args[@]}" -o "$unit/wavelope"
 expect "the link's status" "$?" 1
 expect "the earlier session's left" "$(left "$unit" 0oldses)" 3
 
 step "Never a shared directory (the old layout's deps)"
 deps="$spaced/target/debug/deps"
-objects "$deps" waterway 0oldses 1newses
+objects "$deps" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$deps" 1newses)
-run "${args[@]}" -o "$deps/waterway-$hash"
+run "${args[@]}" -o "$deps/wavelope-$hash"
 expect "deps keeps every session" "$(left "$deps" 0oldses)" 3
 
 step "Never another package's unit"
 pkg="$spaced/target/debug/build/gpui/$hash/out"
-objects "$pkg" waterway 0oldses 1newses
+objects "$pkg" wavelope 0oldses 1newses
 objects "$pkg" gpui 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$pkg" 1newses)
-run "${args[@]}" -o "$pkg/waterway"
-expect "another package's directory keeps Waterway-named objects" "$(left "$pkg" 0oldses)" 3
+run "${args[@]}" -o "$pkg/wavelope"
+expect "another package's directory keeps Wavelope-named objects" "$(left "$pkg" 0oldses)" 3
 expect "and its own" "$(left "$pkg" 0oldses gpui)" 3
 
-step "Never a custom output, nor an unrelated binary in Waterway's unit"
+step "Never a custom output, nor an unrelated binary in Wavelope's unit"
 custom="$spaced/elsewhere/out"
-objects "$custom" waterway 0oldses 1newses
+objects "$custom" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$custom" 1newses)
-run "${args[@]}" -o "$custom/waterway"
+run "${args[@]}" -o "$custom/wavelope"
 expect "a directory outside a unit keeps them" "$(left "$custom" 0oldses)" 3
-unit="$spaced/target/debug/build/waterway/2222222222222222/out"
-objects "$unit" waterway 0oldses 1newses
+unit="$spaced/target/debug/build/wavelope/2222222222222222/out"
+objects "$unit" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
 run "${args[@]}" -o "$unit/build_script_build"
 expect "another binary's link there removes nothing" "$(left "$unit" 0oldses)" 3
-run "${args[@]}" -o "$unit/waterway-notahash"
-expect "nor one named waterway-<not a hash>" "$(left "$unit" 0oldses)" 3
-short="$spaced/target/debug/build/waterway/abc123/out"
-objects "$short" waterway 0oldses 1newses
+run "${args[@]}" -o "$unit/wavelope-notahash"
+expect "nor one named wavelope-<not a hash>" "$(left "$unit" 0oldses)" 3
+short="$spaced/target/debug/build/wavelope/abc123/out"
+objects "$short" wavelope 0oldses 1newses
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$short" 1newses)
-run "${args[@]}" -o "$short/waterway"
+run "${args[@]}" -o "$short/wavelope"
 expect "nor a unit whose hash isn't 16 hex digits" "$(left "$short" 0oldses)" 3
 
 step "Only this crate's objects of rustc's shape, regular files"
-unit="$spaced/target/debug/build/waterway/3333333333333333/out"
-objects "$unit" waterway 0oldses 1newses
+unit="$spaced/target/debug/build/wavelope/3333333333333333/out"
+objects "$unit" wavelope 0oldses 1newses
 objects "$unit" gpui 0oldses
-: >"$unit/waterway-$hash.0a1b2c3d4e5f6g7h8i9j0k1l2.0oldses.rcgu.o"
-: >"$unit/waterway.0a1b2c3d4e5f6g7h8i9j0k1l2.rcgu.o"
-: >"$unit/waterway.Upper.0oldses.rcgu.o"
+: >"$unit/wavelope-$hash.0a1b2c3d4e5f6g7h8i9j0k1l2.0oldses.rcgu.o"
+: >"$unit/wavelope.0a1b2c3d4e5f6g7h8i9j0k1l2.rcgu.o"
+: >"$unit/wavelope.Upper.0oldses.rcgu.o"
 : >"$unit/notes.o"
-mkdir "$unit/waterway.dir0000.0oldses.rcgu.o"
+mkdir "$unit/wavelope.dir0000.0oldses.rcgu.o"
 : >"$spaced/kept.o"
-ln -s "$spaced/kept.o" "$unit/waterway.link0000.0oldses.rcgu.o"
+ln -s "$spaced/kept.o" "$unit/wavelope.link0000.0oldses.rcgu.o"
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-run "${args[@]}" -o "$unit/waterway"
+run "${args[@]}" -o "$unit/wavelope"
 gone=0
 for code in 0a1b2c3d4e5f6g7h8i9j0k1l2 1m2n3o4p5q6r7s8t9u0v1w2x3 2y3z4a5b6c7d8e9f0g1h2i3j4; do
-  [[ -e $unit/waterway.$code.0oldses.rcgu.o ]] || gone=$((gone + 1))
+  [[ -e $unit/wavelope.$code.0oldses.rcgu.o ]] || gone=$((gone + 1))
 done
-expect "Waterway's three earlier objects are gone" "$gone" 3
+expect "Wavelope's three earlier objects are gone" "$gone" 3
 expect "this link's stay" "$(left "$unit" 1newses)" 3
 expect "gpui's of that session stay" "$(left "$unit" 0oldses gpui)" 3
-for name in "waterway-$hash.0a1b2c3d4e5f6g7h8i9j0k1l2.0oldses.rcgu.o" \
-  waterway.0a1b2c3d4e5f6g7h8i9j0k1l2.rcgu.o waterway.Upper.0oldses.rcgu.o notes.o \
-  waterway.dir0000.0oldses.rcgu.o waterway.link0000.0oldses.rcgu.o; do
+for name in "wavelope-$hash.0a1b2c3d4e5f6g7h8i9j0k1l2.0oldses.rcgu.o" \
+  wavelope.0a1b2c3d4e5f6g7h8i9j0k1l2.rcgu.o wavelope.Upper.0oldses.rcgu.o notes.o \
+  wavelope.dir0000.0oldses.rcgu.o wavelope.link0000.0oldses.rcgu.o; do
   if [[ -e $unit/$name || -L $unit/$name ]]; then ok "kept: $name"; else bad "removed: $name"; fi
 done
 expect "the symlink's target stays" "$([[ -e $spaced/kept.o ]] && echo yes)" yes
 
 step "Nothing when what was linked doesn't add up"
-unit="$spaced/target/debug/build/waterway/4444444444444444/out"
-objects "$unit" waterway 0oldses 1newses 2three0
+unit="$spaced/target/debug/build/wavelope/4444444444444444/out"
+objects "$unit" wavelope 0oldses 1newses 2three0
 args=()
 while IFS= read -r line; do args+=("$line"); done < <(linked "$unit" 1newses)
-run "${args[@]}" "$unit/waterway.0a1b2c3d4e5f6g7h8i9j0k1l2.2three0.rcgu.o" -o "$unit/waterway"
+run "${args[@]}" "$unit/wavelope.0a1b2c3d4e5f6g7h8i9j0k1l2.2three0.rcgu.o" -o "$unit/wavelope"
 expect "two sessions linked: none removed" "$(left "$unit" 0oldses)" 3
-: >"$unit/waterway.odd.rcgu.o"
-run "${args[@]}" "$unit/waterway.odd.rcgu.o" -o "$unit/waterway"
+: >"$unit/wavelope.odd.rcgu.o"
+run "${args[@]}" "$unit/wavelope.odd.rcgu.o" -o "$unit/wavelope"
 expect "a linked object of another shape: none removed" "$(left "$unit" 0oldses)" 3
-run -o "$unit/waterway" "$spaced/elsewhere/out/waterway.0a1b2c3d4e5f6g7h8i9j0k1l2.1newses.rcgu.o"
+run -o "$unit/wavelope" "$spaced/elsewhere/out/wavelope.0a1b2c3d4e5f6g7h8i9j0k1l2.1newses.rcgu.o"
 expect "none of it linked from the unit: none removed" "$(left "$unit" 0oldses)" 3
-run "${args[@]}" -o "$unit/waterway" -o "$unit/waterway"
+run "${args[@]}" -o "$unit/wavelope" -o "$unit/wavelope"
 expect "two outputs: none removed" "$(left "$unit" 0oldses)" 3
-run "${args[@]}" -o "target/debug/build/waterway/4444444444444444/out/waterway"
+run "${args[@]}" -o "target/debug/build/wavelope/4444444444444444/out/wavelope"
 expect "a relative output: none removed" "$(left "$unit" 0oldses)" 3
 run "${args[@]}" -o
 expect "an -o with nothing after it: none removed" "$(left "$unit" 0oldses)" 3
 
 step "A response file, read only when nothing in it needs unescaping"
-unit="$plain/target/debug/build/waterway/5555555555555555/out"
-objects "$unit" waterway 0oldses 1newses
-{ linked "$unit" 1newses; printf '%s\n' -o "$unit/waterway"; } >"$plain/link.rsp"
+unit="$plain/target/debug/build/wavelope/5555555555555555/out"
+objects "$unit" wavelope 0oldses 1newses
+{ linked "$unit" 1newses; printf '%s\n' -o "$unit/wavelope"; } >"$plain/link.rsp"
 run "@$plain/link.rsp"
 expect "a plain one: the earlier session's gone" "$(left "$unit" 0oldses)" 0
-unit="$spaced/target/debug/build/waterway/6666666666666666/out"
-objects "$unit" waterway 0oldses 1newses
-{ linked "$unit" 1newses; printf '%s\n' -o "$unit/waterway"; } >"$spaced/link.rsp"
+unit="$spaced/target/debug/build/wavelope/6666666666666666/out"
+objects "$unit" wavelope 0oldses 1newses
+{ linked "$unit" 1newses; printf '%s\n' -o "$unit/wavelope"; } >"$spaced/link.rsp"
 run "@$spaced/link.rsp"
 expect "paths with a space in it: none removed" "$(left "$unit" 0oldses)" 3
-unit="$plain/target/debug/build/waterway/7777777777777777/out"
-objects "$unit" waterway 0oldses 1newses
+unit="$plain/target/debug/build/wavelope/7777777777777777/out"
+objects "$unit" wavelope 0oldses 1newses
 for odd in '"quoted"' "it's" 'back\slash' '@nested.rsp'; do
-  { linked "$unit" 1newses; printf '%s\n' "$odd" -o "$unit/waterway"; } >"$plain/odd.rsp"
+  { linked "$unit" 1newses; printf '%s\n' "$odd" -o "$unit/wavelope"; } >"$plain/odd.rsp"
   run "@$plain/odd.rsp"
   expect "a line $odd: none removed" "$(left "$unit" 0oldses)" 3
 done
@@ -218,13 +218,13 @@ step "A real build, from a checkout whose path has a space"
 if ! command -v cargo >/dev/null; then
   bad "cargo isn't on PATH"
 else
-  crate="$spaced/waterway"
+  crate="$spaced/wavelope"
   mkdir -p "$crate/src" "$crate/script" "$crate/.cargo"
   cp "$link" "$crate/script/cargo-link"
   sed -n '/^\[target/,$p' "$here/../.cargo/config.toml" >"$crate/.cargo/config.toml"
   cat >"$crate/Cargo.toml" <<'EOF'
 [package]
-name = "waterway"
+name = "wavelope"
 version = "0.1.0"
 edition = "2024"
 EOF
@@ -239,7 +239,7 @@ EOF
   # Each unit with objects: its binary's name and how many sessions' objects it holds.
   units() {
     local unit path name list
-    for unit in "$crate"/target/debug/build/waterway/*/out; do
+    for unit in "$crate"/target/debug/build/wavelope/*/out; do
       list=""
       for path in "$unit"/*.rcgu.o; do
         [[ -e $path ]] || continue
@@ -250,7 +250,7 @@ EOF
       done
       [[ -n $list ]] || continue
       set -- $list
-      for path in "$unit"/waterway*.rcgu.o; do name=${path##*/}; break; done
+      for path in "$unit"/wavelope*.rcgu.o; do name=${path##*/}; break; done
       printf '%s:%s ' "${name%%.*}" "$#"
     done
   }
@@ -258,14 +258,14 @@ EOF
   both() {
     local got
     got=$(units)
-    [[ $got =~ ^(waterway:$1\ waterway-[0-9a-f]{16}:$1\ |waterway-[0-9a-f]{16}:$1\ waterway:$1\ )$ ]]
+    [[ $got =~ ^(wavelope:$1\ wavelope-[0-9a-f]{16}:$1\ |wavelope-[0-9a-f]{16}:$1\ wavelope:$1\ )$ ]]
   }
   for n in 1 2 3 4; do
     out=$(built "$n") || bad "edit $n: cargo build and cargo test failed: $out"
   done
   if both 1; then ok "four edits, each built and tested: one session in each unit ($(units))"
   else bad "four edits, each built and tested: $(units)"; fi
-  expect "the binary runs (0 + 4 + 8 + 12)" "$("$crate/target/debug/waterway")" 24
+  expect "the binary runs (0 + 4 + 8 + 12)" "$("$crate/target/debug/wavelope")" 24
   # The control: linked by cc itself, the next edit's objects join the last one's.
   host=$(rustc -vV | sed -n 's/^host: //p')
   out=$(built 5 --config "target.$host.linker=\"cc\"") || bad "edit 5 failed: $out"

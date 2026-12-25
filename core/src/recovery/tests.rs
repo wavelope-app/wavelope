@@ -349,7 +349,7 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     moments.push((clock.now(), digest(&path)));
     assert_eq!(generations(), 1, "after a crash it goes on");
 
-    // Written and checkpointed while no Waterway watched: a new generation.
+    // Written and checkpointed while no Wavelope watched: a new generation.
     archiver.flush().unwrap();
     drop(archiver);
     drop(archiving);
@@ -432,7 +432,7 @@ fn keeps_thirty_days() {
     assert_eq!((again.rolled, again.merged, again.removed), (0, 0, 0));
 }
 
-/// A database of Waterway's, its queue and ids as a restore finds them.
+/// A database of Wavelope's, its queue and ids as a restore finds them.
 fn queue(path: &Path) -> Vec<i64> {
     let connection = Connection::open(path).unwrap();
     connection
@@ -485,7 +485,7 @@ fn restores_in_place_without_sending_twice_and_undoes() {
     archiver.flush().unwrap();
     assert_eq!(queue(&path), [2, 3]);
 
-    // Refused while Waterway archives it.
+    // Refused while Wavelope archives it.
     let at = Utc.timestamp_millis_opt(restore_point).unwrap();
     let refused = restore_to(&path, at, clock.clock()).unwrap_err();
     assert!(refused.to_string().contains("quit it first"), "{refused}");
@@ -551,7 +551,7 @@ fn writes_a_copy_that_never_syncs() {
     archiver.flush().unwrap();
     let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
     let into = dir.path().join("copy.sqlite");
-    // While Waterway runs, too.
+    // While Wavelope runs, too.
     let said = restore_copy(&path, at, &into).unwrap();
     assert!(said.contains("never syncs"), "{said}");
     let copy = crate::store::Store::open(&into).unwrap();
@@ -887,7 +887,7 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
         Some("now")
     );
     assert!(restored.contact(ivan).unwrap().unwrap().approved);
-    // Otto's card is Waterway's, of no one here: deleted. Ivan's made again, his record's uid.
+    // Otto's card is Wavelope's, of no one here: deleted. Ivan's made again, his record's uid.
     let plan = restored.cards_to_write().unwrap();
     assert_eq!(plan.destroy, vec![otto_card.clone()]);
     let ivan_write = (plan.write.iter())
@@ -898,7 +898,7 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
         ivan_write.uid,
         restored.record_of(ivan).unwrap().unwrap().uid
     );
-    // Read before it's deleted, it's Waterway's still, and approves no one.
+    // Read before it's deleted, it's Wavelope's still, and approves no one.
     let otto_row = (restored.card_rows().unwrap().into_iter())
         .find(|row| row.id == otto_card)
         .unwrap();
@@ -1016,7 +1016,7 @@ fn the_archiver_stops_with_everything_archived_or_never_having_started() {
 }
 
 #[test]
-fn a_second_waterway_is_refused_once_the_first_has_had_time_to_quit() {
+fn a_second_wavelope_is_refused_once_the_first_has_had_time_to_quit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let first = prepare_within(&path, Duration::ZERO).unwrap().unwrap();

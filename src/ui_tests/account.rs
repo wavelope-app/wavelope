@@ -531,7 +531,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("given");
 
     ui.step("The log file has the account, and none of its tokens");
-    let log = std::fs::read_to_string(ui.file("Waterway.log")).unwrap_or_default();
+    let log = std::fs::read_to_string(ui.file("Wavelope.log")).unwrap_or_default();
     ui.check(
         "the token saved, in the Keychain",
         log.contains(" INFO  account      saved the token for me@example.com in the Keychain"),

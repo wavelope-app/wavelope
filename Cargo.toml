@@ -1,12 +1,12 @@
 [package]
-name = "waterway"
+name = "wavelope"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Waterway: a JMAP email client for macOS"
+description = "Wavelope: a JMAP email client for macOS"
 
 [[bin]]
-name = "waterway"
+name = "wavelope"
 path = "src/main.rs"
 
 [workspace]
@@ -17,7 +17,7 @@ default-members = [".", "core"]
 
 [dependencies]
 # Everything but the screens: the store, the sync, parsing, rich text, spelling.
-waterway-core = { path = "core" }
+wavelope-core = { path = "core" }
 # gpui from git master (zed-industries/zed default branch). Cargo.lock pins the exact commit,
 # the same one Self uses.
 gpui = { git = "https://github.com/zed-industries/zed" }
@@ -32,7 +32,7 @@ anyhow = "1"
 # default browser, for an image in a message's text, and the Downloads stack bouncing for one
 # saved there (email_view/image_menu.rs). The same versions gpui builds.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSApplication", "NSDockTile", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
-# With `WATERWAY_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
+# With `WAVELOPE_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSError", "NSURL", "NSURLRequest", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter", "NSDictionary"] }
 # A message's original (its HTML as it came) in a web view (original.rs): no JavaScript, links to
@@ -64,7 +64,7 @@ resvg = { version = "0.49", default-features = false }
 rusqlite = { version = "0.37", optional = true }
 
 [dev-dependencies]
-waterway-core = { path = "core", features = ["test-support"] }
+wavelope-core = { path = "core", features = ["test-support"] }
 
 [features]
 # The UI tested off screen on this Mac (ui_tests.rs, script/ui-test): gpui's test platform.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the drawers off, on faint pills</title>
+<title>Wavelope: the drawers off, on faint pills</title>
 <!--
   The drawers along the bottom of the page (root/drawers.rs) as they are now: each a pill as a
   tab is (ui_px(32) high, TOOLBAR_TEXT 16, medium, toolbar_text), the open one on the open tab's
@@ -30,10 +30,10 @@
   what's picked is kept in localStorage.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -135,7 +135,7 @@
     position: relative; overflow: hidden; border-radius: 12px; flex: none;
     display: flex; flex-direction: column;
     background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
     user-select: none; -webkit-user-select: none;
   }
@@ -534,7 +534,7 @@ function drawersHtml(tab, v, mode, open) {
 const UNDERLINE = (c, shadow) => `<svg viewBox="0 0 100 12" preserveAspectRatio="none"${shadow ? ` style="filter:drop-shadow(0 0.5px 0.6px ${shadow})"` : ''}><path d="M0 9.6 C 22 2.4, 62 0.9, 99.2 7.6 C 100.4 7.9, 100.4 10, 99.2 10 C 64 5.2, 24 5.4, 0 9.6 Z" fill="${c}"/></svg>`;
 
 const INBOX = [
-  ['[waterway] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread'],
+  ['[wavelope] Build failed on main', 'Forge', 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', 'unread'],
   ['Q4 numbers', 'Sarah Miller', 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', 'unread clip'],
   ['Večera v sobotu?', 'Jana Nováková', 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', 'unread'],
   ['5 Rust roles that match your profile', 'Emma from TalentHub', 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', 'unread clip new sel'],

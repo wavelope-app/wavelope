@@ -1,16 +1,16 @@
 [package]
-name = "waterway-ios"
+name = "wavelope-ios"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Waterway for iPhone: a proof of concept in Rune"
+description = "Wavelope for iPhone: a proof of concept in Rune"
 
 [lib]
-name = "waterway_ios"
+name = "wavelope_ios"
 crate-type = ["rlib"]
 
 [[bin]]
-name = "waterway-ios"
+name = "wavelope-ios"
 path = "src/main.rs"
 
 [dependencies]

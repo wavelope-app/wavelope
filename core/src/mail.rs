@@ -2674,7 +2674,7 @@ mod tests {
     #[test]
     fn nothing_is_asked_about_mail_from_an_address_of_mine_and_an_error_is_no_leave() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("waterway.db");
+        let path = dir.path().join("wavelope.db");
         let store = Store::open(&path).unwrap();
         sample::seed(&store).unwrap();
         // Come in from me (sent from another app, say): nobody to block or move to News.

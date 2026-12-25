@@ -406,7 +406,7 @@ fn agent(server: &str, timeout: Option<Duration>) -> ureq::Agent {
         .http_status_as_error(false)
         // Followed here, keeping the token for the same server only.
         .max_redirects(0)
-        .user_agent("Waterway")
+        .user_agent("Wavelope")
         .build()
         .into()
 }

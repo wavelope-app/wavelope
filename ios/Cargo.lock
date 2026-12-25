@@ -1117,7 +1117,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "waterway-ios"
+name = "wavelope-ios"
 version = "0.1.0"
 dependencies = [
  "chrono",

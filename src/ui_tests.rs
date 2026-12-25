@@ -215,7 +215,7 @@ pub fn log(message: std::fmt::Arguments) {
     LOG.lock().unwrap().push(message.to_string());
 }
 
-/// `waterway --ui-tests [--list] [scenario…]`: runs the scenarios named (every one, with none),
+/// `wavelope --ui-tests [--list] [scenario…]`: runs the scenarios named (every one, with none),
 /// each in a process of its own (`--scenario NAME DIR`), and gives the exit code.
 #[allow(clippy::disallowed_methods)] // How long the run took, on the real clock.
 pub fn run(args: Vec<String>) -> i32 {
@@ -296,7 +296,7 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
     let child = Command::new(std::env::current_exe().expect("this program's path"))
         .args(["--ui-tests", "--scenario", name])
         .arg(dir)
-        .env("WATERWAY_DEBUG", "1")
+        .env("WAVELOPE_DEBUG", "1")
         .stdout(Stdio::piped())
         .stderr(log)
         .spawn();
@@ -343,7 +343,7 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
             let log = std::fs::read_to_string(dir.join("app.log")).unwrap_or_default();
             let lines: Vec<_> = log
                 .lines()
-                .filter(|l| !l.starts_with("[waterway]"))
+                .filter(|l| !l.starts_with("[wavelope]"))
                 .collect();
             for line in &lines[lines.len().saturating_sub(6)..] {
                 output.push_str(&format!("    | {line}\n"));
@@ -391,9 +391,9 @@ fn find(name: &str) -> Option<Scenario> {
 
 /// This process runs scenario `name`, in `dir`: 0 if every check passed.
 fn scenario(name: &str, dir: &Path) -> i32 {
-    waterway_core::go_off_screen(log);
+    wavelope_core::go_off_screen(log);
     // The app's lines reach the checks through the logger, and the scenario's log is its own.
-    crate::app_log::start(&dir.join("Waterway.log"));
+    crate::app_log::start(&dir.join("Wavelope.log"));
     let run = find(name).expect("a scenario");
     let mut ui = Ui::start(dir, With::scenario(name));
     match run(&mut ui) {

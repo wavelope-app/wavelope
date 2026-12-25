@@ -336,7 +336,7 @@ define_class!(
     /// clicked opens in the browser instead (`allows`).
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "WaterwayOriginalNavigation"]
+    #[name = "WavelopeOriginalNavigation"]
     #[ivars = i64]
     struct Navigation;
 

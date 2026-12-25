@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: one style for the buttons, pills</title>
+<title>Wavelope: one style for the buttons, pills</title>
 <!--
   Phase 7.11 (TASK.md): "let's also come up with unified style for all the buttons. I want more of
   a pill design, and let's review the colors for each style. HTML mockup first."
@@ -54,10 +54,10 @@
   (#way=outlined&theme=dark&key=trailing&colors=reviewed).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   :root {
     color-scheme: light;
@@ -109,7 +109,7 @@
   /* ---- The board: the app's page, its colours set on it (see THEMES) ---- */
   .board {
     width: 1200px; padding: 28px 40px 44px; border-radius: 12px; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.20);
   }
   .board h2 { margin: 0 0 4px; font-size: 21px; line-height: 28px; font-weight: 700; color: var(--heading); }
@@ -165,18 +165,18 @@
   .note { font-size: 12.6px; color: var(--secondary); }
 
   /* ---- 1. Now: each as built ---- */
-  .now-key { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border-radius: 9px; font: 500 15.75px/21px 'Waterway Sans', sans-serif; border: 1px solid var(--border); background: var(--sheet); color: var(--text); cursor: pointer; }
+  .now-key { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border-radius: 9px; font: 500 15.75px/21px 'Wavelope Sans', sans-serif; border: 1px solid var(--border); background: var(--sheet); color: var(--text); cursor: pointer; }
   .now-key:hover { background: var(--hover); }
   .now-key.danger { color: var(--danger); }
   .now-key.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .now-key.primary:hover { background: color-mix(in oklab, var(--accent) 88%, transparent); }
-  .now-key kbd, .now-side kbd { flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .now-key kbd, .now-side kbd { flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Wavelope Sans', sans-serif; color: var(--secondary); }
   .now-key.primary kbd { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
-  .now-text { flex: none; height: 31.5px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--sheet); font: 500 14.7px/21px 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-text { flex: none; height: 31.5px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--sheet); font: 500 14.7px/21px 'Wavelope Sans', sans-serif; cursor: pointer; }
   .now-text:hover, .now-action:hover, .now-small:hover, .now-lang:hover { background: var(--hover); }
-  .now-action { flex: none; height: 31.5px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); font: 400 13.65px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-action { flex: none; height: 31.5px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); font: 400 13.65px/1 'Wavelope Sans', sans-serif; cursor: pointer; }
   .now-action svg { width: 15px; height: 15px; color: var(--icon); }
-  .now-danger { flex: none; height: 37.8px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 8px; border: 1.5px solid var(--danger); color: var(--danger); font: 600 15.75px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-danger { flex: none; height: 37.8px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 8px; border: 1.5px solid var(--danger); color: var(--danger); font: 600 15.75px/1 'Wavelope Sans', sans-serif; cursor: pointer; }
   .now-danger:hover { background: color-mix(in oklab, var(--danger) 8%, transparent); }
   .now-side { width: 240px; height: 35.7px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: 15.75px; cursor: pointer; }
   .now-side:hover { background: var(--hover); }
@@ -184,7 +184,7 @@
   .now-small { flex: none; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12.6px; cursor: pointer; }
   .now-lang { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 13.65px; cursor: pointer; }
   .now-lang svg { width: 12px; height: 12px; color: var(--icon); }
-  .now-dd { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font: 500 15.75px/1 'Waterway Sans', sans-serif; cursor: pointer; }
+  .now-dd { flex: none; height: 35.7px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font: 500 15.75px/1 'Wavelope Sans', sans-serif; cursor: pointer; }
   .now-dd svg { width: 15.75px; height: 15.75px; color: var(--icon); }
   .now-dd svg:last-child { width: 13.65px; height: 13.65px; }
   .now-fmt { flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 7px; color: var(--icon); cursor: pointer; }
@@ -198,7 +198,7 @@
   .pb {
     --ring: transparent; --fill: var(--sheet); --ink: var(--text); --cap: var(--secondary); --cap-ring: var(--border);
     flex: none; position: relative; height: 35.7px; display: inline-flex; align-items: center; gap: 9px; padding: 0 7px 0 17px; border: 0; border-radius: 999px;
-    font: 500 15.75px/21px 'Waterway Sans', sans-serif; white-space: nowrap; cursor: pointer; user-select: none;
+    font: 500 15.75px/21px 'Wavelope Sans', sans-serif; white-space: nowrap; cursor: pointer; user-select: none;
     color: var(--ink); background: var(--fill); box-shadow: inset 0 0 0 var(--ring-w, 1px) var(--ring), var(--lift, 0 0 transparent);
     transition: background-color 90ms, box-shadow 90ms, transform 60ms;
   }
@@ -213,7 +213,7 @@
   .pb .chev { width: 13px; height: 13px; margin-left: -3px; color: var(--icon); }
   .pb kbd {
     flex: none; min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
-    font: 600 12.6px/1 'Waterway Sans', sans-serif; color: var(--cap); border: 1px solid var(--cap-ring);
+    font: 600 12.6px/1 'Wavelope Sans', sans-serif; color: var(--cap); border: 1px solid var(--cap-ring);
   }
   .lead .pb kbd { order: -1; }
   .pb.sm kbd { min-width: 20px; height: 20px; font-size: 11.55px; }
@@ -426,7 +426,7 @@ function contrast(fgText, bgText, under) {
 // MARK: State
 
 const state = { way: 'outlined', theme: 'light', key: 'trailing', colours: 'reviewed' };
-try { Object.assign(state, JSON.parse(localStorage.getItem('waterway-buttons') || '{}')); } catch {}
+try { Object.assign(state, JSON.parse(localStorage.getItem('wavelope-buttons') || '{}')); } catch {}
 for (const part of location.hash.slice(1).split('&')) {
   const [k, v] = part.split('=');
   if (k === 'way' && WAYS.some(w => w.id === v)) state.way = v;
@@ -435,7 +435,7 @@ for (const part of location.hash.slice(1).split('&')) {
   if (k === 'colors' && BUTTONS[v]) state.colours = v;
 }
 const save = () => {
-  localStorage.setItem('waterway-buttons', JSON.stringify(state));
+  localStorage.setItem('wavelope-buttons', JSON.stringify(state));
   history.replaceState(null, '', `#way=${state.way}&theme=${state.theme}&key=${state.key}&colors=${state.colours}`);
 };
 

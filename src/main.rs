@@ -1,4 +1,4 @@
-//! Waterway: a JMAP email client for macOS. Everything works against the local SQLite database;
+//! Wavelope: a JMAP email client for macOS. Everything works against the local SQLite database;
 //! syncing with a JMAP server is optional. My database, in Application Support, starts empty and
 //! is never given anything I didn't put there, and only the installed app opens it
 //! (`installed`): a build run from the checkout has to name another. One named with `--db` is
@@ -67,7 +67,7 @@ use std::time::Instant;
 
 // The core (`core/`), its modules called as if they were the app's. One that's in both crates
 // is the app's here (`store`, `mail`, `sync`…): the core's, and what gpui needs of it.
-use waterway_core::{
+use wavelope_core::{
     LogErr, address, app_log, contact_picture, contacts, debug_log, debugging, faces, find, format,
     jmap, languages, mail_file, navigation, off_screen, quarantine, recovery, resolved, rich,
     sample, uploads,
@@ -118,7 +118,7 @@ struct Args {
 }
 
 /// What the command line can do to the database instead of opening the app on it, with
-/// Waterway quit (`recovery.rs`).
+/// Wavelope quit (`recovery.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Command {
     /// `--restore-points`: what it can be restored to.
@@ -127,7 +127,7 @@ enum Command {
     RestoreTo(String),
     /// `--vacuum`: vacuumed now.
     Vacuum,
-    /// `--records`: Waterway's records as the server has them (`store/records.rs`), as JSON.
+    /// `--records`: Wavelope's records as the server has them (`store/records.rs`), as JSON.
     Records,
     /// `--import FILE`: the mail in an mbox file, another service's export (HEY's), put on the
     /// database's account (`import.rs`, `sync/import.rs`); with `--dry-run`, what it would do.
@@ -306,10 +306,10 @@ impl Args {
         }
     }
 
-    /// `--import FILE`: the mail in an mbox file put on the database's account, with Waterway
+    /// `--import FILE`: the mail in an mbox file put on the database's account, with Wavelope
     /// quit, and the senders new here made contacts (`sync/import.rs`). A new database is made
     /// first, to sync with the account `--server` and `--user` name. With `--dry-run`, what it
-    /// would do, nothing imported or made (Waterway may be open): without a database, what the
+    /// would do, nothing imported or made (Wavelope may be open): without a database, what the
     /// export alone says.
     fn import(&self, file: &Path, dry_run: bool) -> anyhow::Result<String> {
         let progress = &mut |line: &str| eprintln!("{line}");
@@ -491,9 +491,9 @@ fn main() {
             app_log::start(&app_log::path_for(&args.database));
             if let Some(command) = &args.command {
                 log::info!(
-                    "Waterway {} ({}) asked for {command:?} on {}",
+                    "Wavelope {} ({}) asked for {command:?} on {}",
                     env!("CARGO_PKG_VERSION"),
-                    option_env!("WATERWAY_BUILD").unwrap_or("dev"),
+                    option_env!("WAVELOPE_BUILD").unwrap_or("dev"),
                     args.database.display(),
                 );
                 std::process::exit(match args.run(command) {
@@ -509,15 +509,15 @@ fn main() {
                 });
             }
             log::info!(
-                "Waterway {} ({}) started on {}, pid {}",
+                "Wavelope {} ({}) started on {}, pid {}",
                 env!("CARGO_PKG_VERSION"),
-                option_env!("WATERWAY_BUILD").unwrap_or("dev"),
+                option_env!("WAVELOPE_BUILD").unwrap_or("dev"),
                 args.database.display(),
                 std::process::id()
             );
             args.env_account = overrides.account();
             // The archive ready before anything is written, so it has every commit; and only if
-            // no other Waterway has the database open.
+            // no other Wavelope has the database open.
             let archiving = recovery::prepare(&args.database)?;
             let store = args.open()?;
             // Vacuumed as it starts, if that gives back enough, and the archive has what it was.
@@ -538,7 +538,7 @@ fn main() {
             Ok((store, archiving, vacuum, config))
         })
         .unwrap_or_else(|error| {
-            eprintln!("Waterway can't start: {error:#}");
+            eprintln!("Wavelope can't start: {error:#}");
             app_log::write(
                 log::Level::Error,
                 "app",
@@ -576,10 +576,10 @@ fn main() {
         })
         .detach();
         cx.set_menus([
-            Menu::new("Waterway").items([
+            Menu::new("Wavelope").items([
                 MenuItem::action("Settings…", keys::ShowSettings),
                 MenuItem::separator(),
-                MenuItem::action("Quit Waterway", Quit),
+                MenuItem::action("Quit Wavelope", Quit),
             ]),
             Menu::new("File").items([
                 MenuItem::action("New Message", keys::NewMessage),
@@ -689,7 +689,7 @@ fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> W
         window_bounds: Some(bounds),
         display_id,
         titlebar: Some(TitlebarOptions {
-            title: Some("Waterway".into()),
+            title: Some("Wavelope".into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
         }),
@@ -968,36 +968,36 @@ mod startup_tests {
         let parse = |args: &[&str]| Args::parse(args.iter().map(Into::into));
         let home = Path::new("/Users/me");
         for (exe, installed) in [
-            ("/Applications/Waterway.app/Contents/MacOS/Waterway", true),
+            ("/Applications/Wavelope.app/Contents/MacOS/Wavelope", true),
             (
-                "/Users/me/Applications/Waterway.app/Contents/MacOS/Waterway",
+                "/Users/me/Applications/Wavelope.app/Contents/MacOS/Wavelope",
                 true,
             ),
-            ("/Applications/Waterway 2.app/Contents/MacOS/Waterway", true),
+            ("/Applications/Wavelope 2.app/Contents/MacOS/Wavelope", true),
             // What cargo builds, and the bundle made of it.
-            ("/Users/me/projects/waterway/target/debug/waterway", false),
-            ("/Users/me/projects/waterway/target/release/waterway", false),
+            ("/Users/me/projects/wavelope/target/debug/wavelope", false),
+            ("/Users/me/projects/wavelope/target/release/wavelope", false),
             (
-                "/Users/me/projects/waterway/target/release/bundle.noindex/Waterway.app/Contents/MacOS/Waterway",
+                "/Users/me/projects/wavelope/target/release/bundle.noindex/Wavelope.app/Contents/MacOS/Wavelope",
                 false,
             ),
             // Not an app in an Applications folder itself.
-            ("/Applications/waterway", false),
-            ("/Applications/MacOS/Waterway", false),
+            ("/Applications/wavelope", false),
+            ("/Applications/MacOS/Wavelope", false),
             (
-                "/Applications/Waterway.app/Contents/Helpers/Waterway",
+                "/Applications/Wavelope.app/Contents/Helpers/Wavelope",
                 false,
             ),
             (
-                "/tmp/Applications/Waterway.app/Contents/MacOS/Waterway",
+                "/tmp/Applications/Wavelope.app/Contents/MacOS/Wavelope",
                 false,
             ),
             (
-                "/Users/other/Applications/Waterway.app/Contents/MacOS/Waterway",
+                "/Users/other/Applications/Wavelope.app/Contents/MacOS/Wavelope",
                 false,
             ),
             (
-                "/Users/me/Desktop/Waterway.app/Contents/MacOS/Waterway",
+                "/Users/me/Desktop/Wavelope.app/Contents/MacOS/Wavelope",
                 false,
             ),
         ] {

@@ -1,7 +1,7 @@
 //! The account the database syncs with, as Settings' Account sets it: the JMAP server, the
-//! username, and an API token, kept in the Keychain (service "Waterway: SERVER", account
-//! USERNAME), never in a file. `WATERWAY_JMAP_SERVER`, `WATERWAY_JMAP_USER` and
-//! `WATERWAY_JMAP_TOKEN` override them, for the tests (`Overrides`): Settings shows what they
+//! username, and an API token, kept in the Keychain (service "Wavelope: SERVER", account
+//! USERNAME), never in a file. `WAVELOPE_JMAP_SERVER`, `WAVELOPE_JMAP_USER` and
+//! `WAVELOPE_JMAP_TOKEN` override them, for the tests (`Overrides`): Settings shows what they
 //! give and doesn't let it be changed.
 //!
 //! My own database's server and username are in a file of mine too (`config.rs`), which wins
@@ -25,11 +25,11 @@ use crate::store::{MailHere, Store, SyncAccount};
 /// what Settings has, which shows them and doesn't let them be changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overrides {
-    /// `WATERWAY_JMAP_SERVER`.
+    /// `WAVELOPE_JMAP_SERVER`.
     pub server: Option<String>,
-    /// `WATERWAY_JMAP_USER`.
+    /// `WAVELOPE_JMAP_USER`.
     pub user: Option<String>,
-    /// `WATERWAY_JMAP_TOKEN`: signs in instead of the Keychain's.
+    /// `WAVELOPE_JMAP_TOKEN`: signs in instead of the Keychain's.
     pub token: Option<String>,
 }
 
@@ -41,9 +41,9 @@ impl Overrides {
             (!value.is_empty()).then(|| value.to_string())
         };
         Self {
-            server: var("WATERWAY_JMAP_SERVER"),
-            user: var("WATERWAY_JMAP_USER"),
-            token: var("WATERWAY_JMAP_TOKEN"),
+            server: var("WAVELOPE_JMAP_SERVER"),
+            user: var("WAVELOPE_JMAP_USER"),
+            token: var("WAVELOPE_JMAP_TOKEN"),
         }
     }
 
@@ -64,7 +64,7 @@ static OFF_SCREEN: LazyLock<Mutex<HashMap<(String, String), String>>> =
 
 /// Where `account`'s token is: the service, as `script/stalwart` and README.md have it too.
 fn service(account: &SyncAccount) -> String {
-    format!("Waterway: {}", account.server)
+    format!("Wavelope: {}", account.server)
 }
 
 /// The token kept for `account`, if there is one.

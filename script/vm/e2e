@@ -9,7 +9,7 @@
 # A run with the jmap scenario (named, or all of them: `full`, or no names) syncs with the JMAP
 # server on this Mac (script/stalwart), not one in the VM. Before it, the server's started,
 # e2e@example.com's mail seeded again, and the server's address and that account's key written to
-# ~/waterway/target/e2e/jmap.env in the VM (target/ isn't copied over). For the run, an SSH tunnel
+# ~/wavelope/target/e2e/jmap.env in the VM (target/ isn't copied over). For the run, an SSH tunnel
 # lets the VM reach the server at the address it has here, http://127.0.0.1:18080, which the
 # server's session names its URLs by.
 set -euo pipefail
@@ -43,7 +43,7 @@ if [[ -n "$jmap" ]]; then
   script/vm/start
   printf 'jmap_server=%q\njmap_token=%q\n' "http://127.0.0.1:$port" "$key" |
     ssh -F "$ssh_config" "lima-$vm" \
-      'mkdir -p waterway/target/e2e && umask 077 && cat >waterway/target/e2e/jmap.env'
+      'mkdir -p wavelope/target/e2e && umask 077 && cat >wavelope/target/e2e/jmap.env'
   ssh -F "$ssh_config" -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
     -R "$port:127.0.0.1:$port" "lima-$vm" &
   tunnel=$!

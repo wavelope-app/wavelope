@@ -207,7 +207,7 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
 }
 
 /// Whether the database built at `path` is whole (`PRAGMA integrity_check`), and of a version
-/// this Waterway knows.
+/// this Wavelope knows.
 pub fn check(path: &Path, quick: bool) -> Result<()> {
     let connection = Connection::open(path)?;
     let pragma = if quick {
@@ -222,7 +222,7 @@ pub fn check(path: &Path, quick: bool) -> Result<()> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let latest = crate::store::latest_version();
     if version > latest {
-        bail!("it's from a newer Waterway (version {version}; this one knows {latest})");
+        bail!("it's from a newer Wavelope (version {version}; this one knows {latest})");
     }
     Ok(())
 }
@@ -324,7 +324,7 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Waterway's records (`store/records.rs`) as the server has them now, from the database
+/// Wavelope's records (`store/records.rs`) as the server has them now, from the database
 /// replaced (`live`), with the state restored to written as the next revision of each: what's
 /// there that differs. A record of a contact that's here is theirs again; one of a contact made
 /// since is a tombstone; a tombstone stays one. A record the server doesn't have (one written
@@ -373,8 +373,8 @@ fn reconcile_records(connection: &Connection) -> Result<()> {
 }
 
 /// The address book's cards as the server has them now, and where its read had got to, from
-/// the database replaced: read from the restored one's state, a card Waterway deleted since
-/// would be one deleted elsewhere, its contact sent back to New senders. Each of Waterway's is
+/// the database replaced: read from the restored one's state, a card Wavelope deleted since
+/// would be one deleted elsewhere, its contact sent back to New senders. Each of Wavelope's is
 /// its contact's by its uid, the record's, in the database restored: a contact made since has
 /// none there, so its card is deleted, and one approved then and not since gets a card again.
 /// One made elsewhere stays in step with its contact while they're there (ids aren't reused).

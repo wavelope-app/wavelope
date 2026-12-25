@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: pictures in the lists</title>
+<title>Wavelope: pictures in the lists</title>
 <!--
   A small picture of who a message is from on its sheet in a list (mail_list.rs `render_face`,
   `render_who`), as beside a message in a thread (margin.rs `picture_of`): their own (here
@@ -35,10 +35,10 @@
   localStorage.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -137,7 +137,7 @@
     position: relative; overflow: hidden; border-radius: 12px; flex: none;
     display: flex; flex-direction: column;
     background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
     user-select: none; -webkit-user-select: none;
   }
@@ -503,7 +503,7 @@ const PEOPLE = {
 // mine; flags: unread, sel, clip, three) and its dates.
 const LISTS = {
   sort: { title: 'Sort through', stroke: 'yellow', tab: 'inbox', drawer: 'sort', rows: [
-    { from: 'forge', subj: '[waterway] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', flags: 'unread sel' },
+    { from: 'forge', subj: '[wavelope] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', flags: 'unread sel' },
     { from: 'sarah', subj: 'Q4 numbers', pv: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', flags: 'unread clip' },
     { from: 'jana', subj: 'Večera v sobotu?', pv: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', flags: 'unread' },
     { from: 'emma', subj: '5 Rust roles that match your profile', pv: 'Hi there! We found 5 new Rust roles that match your profile: Senior Rust En…', flags: 'unread clip' },

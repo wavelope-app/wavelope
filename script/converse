@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Mail from made-up people, coming in live, to try Waterway as mail comes and goes: the tool of
-# the /converse skill (.claude/skills/converse/). Waterway opens on a new database syncing with
+# Mail from made-up people, coming in live, to try Wavelope as mail comes and goes: the tool of
+# the /converse skill (.claude/skills/converse/). Wavelope opens on a new database syncing with
 # me@example.com on the local Stalwart (script/stalwart: sealed, so nothing sent leaves this Mac),
 # and mail is delivered to that account as if it had just come in. What's done in the app (mail
 # sent, moved, read, marked spam, deleted) is read back from the server.
 #
 #   script/converse start [--no-build] [--no-open]
 #                                       seal Stalwart, clear me@example.com's mail and the queue,
-#                                       open Waterway (script/preview) on a new database syncing
+#                                       open Wavelope (script/preview) on a new database syncing
 #                                       with it (not with --no-open: to try this script alone)
 #   script/converse send --from "NAME <ADDRESS>" [OPTIONS] < TEXT
 #                                       deliver a message to me@example.com, TEXT its body; says
@@ -23,7 +23,7 @@
 #                                       then say what
 #   script/converse news                say what's been done in the app since the last time
 #   script/converse check               compare the app's database with the server
-#   script/converse stop                quit Waterway
+#   script/converse stop                quit Wavelope
 #
 # The addresses it writes from, and to beside me, are all at domains kept for examples (RFC 2606:
 # example.net, example.org, *.example, *.test, *.invalid): never anyone's. Its state (where the
@@ -34,7 +34,7 @@ cd "$(dirname "$0")/.."
 url=http://127.0.0.1:18080
 me=me@example.com
 dir=target/converse
-app="$PWD/target/release/bundle.noindex/Waterway.app"
+app="$PWD/target/release/bundle.noindex/Wavelope.app"
 db="$PWD/target/preview/mail.sqlite"
 using='"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail",
   "urn:ietf:params:jmap:submission"]'
@@ -60,8 +60,8 @@ jmap() {
   curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
     "$url/jmap/" -d "$1"
 }
-# Waterway's open (or was never to be: started with --no-open).
-running() { [[ -f "$dir/no-app" ]] || pgrep -qf "$app/Contents/MacOS/Waterway"; }
+# Wavelope's open (or was never to be: started with --no-open).
+running() { [[ -f "$dir/no-app" ]] || pgrep -qf "$app/Contents/MacOS/Wavelope"; }
 
 # One at a time: a wait in the background and a send beside it both move the state on.
 lock() {
@@ -209,7 +209,7 @@ start() {
   done
   script/stalwart up
   # The last one first, so it doesn't sync what's cleared.
-  pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && sleep 0.5 || true
+  pkill -f "$app/Contents/MacOS/Wavelope" 2>/dev/null && sleep 0.5 || true
   script/stalwart clear me
   script/stalwart drop-queue
   connect
@@ -222,9 +222,9 @@ start() {
   rm -rf "$dir"
   mkdir -p "$dir"
   snapshot
-  ((open)) || { touch "$dir/no-app"; say "ready, Waterway not opened"; return; }
+  ((open)) || { touch "$dir/no-app"; say "ready, Wavelope not opened"; return; }
   script/preview ${build[@]+"${build[@]}"} --server "$url" --user "$me"
-  say "Waterway is syncing with $me, its mail empty: script/converse send delivers some"
+  say "Wavelope is syncing with $me, its mail empty: script/converse send delivers some"
 }
 
 send() {
@@ -366,7 +366,7 @@ wait_news() {
       echo "$news"
       return
     fi
-    running || { echo "[$(date +%T)] Waterway isn't running: it was quit"; return; }
+    running || { echo "[$(date +%T)] Wavelope isn't running: it was quit"; return; }
     sleep 2
   done
   echo "[$(date +%T)] nothing for $seconds s"
@@ -387,7 +387,7 @@ news() {
 check() {
   [[ -f "$db" ]] || die "no database at $db: script/converse start"
   [[ "$(sqlite3 -readonly "$db" "SELECT value FROM sync_state WHERE key = 'username'")" == "$me" ]] ||
-    die "$db isn't Waterway's for $me (the preview opened since?): script/converse start"
+    die "$db isn't Wavelope's for $me (the preview opened since?): script/converse start"
   connect
   local server app
   # The server as it is (not as known): a snapshot to compare, then put back as it was.
@@ -421,7 +421,7 @@ case "$command" in
   wait) [[ -d "$dir" ]] || die "script/converse start first"; wait_news "${1:-300}" ;;
   news) [[ -d "$dir" ]] || die "script/converse start first"; news ;;
   check) [[ -d "$dir" ]] || die "script/converse start first"; check ;;
-  stop) pkill -f "$app/Contents/MacOS/Waterway" 2>/dev/null && say "quit Waterway" ||
-    say "Waterway wasn't running" ;;
+  stop) pkill -f "$app/Contents/MacOS/Wavelope" 2>/dev/null && say "quit Wavelope" ||
+    say "Wavelope wasn't running" ;;
   *) usage ;;
 esac

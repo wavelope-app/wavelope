@@ -14,7 +14,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let height = ui.height();
     let dinner = ui.id_of("Večera v sobotu?");
-    let build = ui.id_of("[waterway] Build failed on main");
+    let build = ui.id_of("[wavelope] Build failed on main");
     let q4 = ui.id_of("Q4 numbers");
     let in_thread = |id: i64| format!("showed email {id} in its thread");
     ui.load_spelling();
@@ -283,7 +283,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals(
         "the build, read now, stays where it was, selected: the second",
         subject.as_str(),
-        "[waterway] Build failed on main",
+        "[wavelope] Build failed on main",
     )?;
     ui.key("j");
     let subject = ui.selected_subject();

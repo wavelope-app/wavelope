@@ -23,7 +23,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Fastmail's upload and attachment limits, as its session states them, weren't checked: only Stalwart's.
 - [ ] Mine in a mailbox other than Sent reads as mail that came in from me (`place_on_server` goes by the mailbox alone), and approves no one I wrote to. `--import` puts mine in Sent; another service's import may not.
 - [ ] A message the server refused can't be edited: it's tried again until it's sent or put in the Trash.
-- [ ] The Waterway mailbox shows in Fastmail's web sidebar and iPhone app though it's unsubscribed. Whether Fastmail can hide a folder, and whether its own search finds the records, wasn't looked at.
+- [ ] The Wavelope mailbox shows in Fastmail's web sidebar and iPhone app though it's unsubscribed. Whether Fastmail can hide a folder, and whether its own search finds the records, wasn't looked at.
 - [ ] Whether `$junk` and `$notjunk` teach Fastmail's spam filter is unknown. Left as it is, the operator's decision.
 - [ ] An upload reads the whole file into memory (`Client::upload_counting`).
 - [ ] The installed app had sockets to other hosts, likely remote images, in `CLOSE_WAIT`: closed by the server, never by the app. Not looked into.
@@ -65,14 +65,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Import
 
-- [ ] A message deleted for good after an import comes back with a newer export, and mail a newer export no longer has stays: Waterway keeps no list of what it imported.
+- [ ] A message deleted for good after an import comes back with a newer export, and mail a newer export no longer has stays: Wavelope keeps no list of what it imported.
 - [ ] The newsletter and notice rules (`is_news`, `is_notice`) were tuned on one export, in English, Slovak and Czech.
 
 ### Tests and other projects
 
 - [ ] Not covered: a drop from Finder in the VM (off screen, gpui's own events are used), the Downloads stack's bounce, and going straight from one link onto the next.
 - [ ] iPhone: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
-- [ ] Self's `window_state.rs`, which Waterway's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
+- [ ] Self's `window_state.rs`, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
@@ -157,7 +157,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-22 — Phase 8: the core a crate of its own (`phase-8`, merged)
 
-- [x] **`core/` (`waterway-core`)** has the store, the sync, JMAP, parsing, rich text, spelling, addresses, recovery, sample mail, and what's done to mail and contacts with its undo (`mail::Actions`). It has no gpui. The Mac app in `src/` keeps the drawing, input, windows, globals and events. Nothing changes for whoever uses it.
+- [x] **`core/` (`wavelope-core`)** has the store, the sync, JMAP, parsing, rich text, spelling, addresses, recovery, sample mail, and what's done to mail and contacts with its undo (`mail::Actions`). It has no gpui. The Mac app in `src/` keeps the drawing, input, windows, globals and events. Nothing changes for whoever uses it.
 - [x] **`script/check-core`** fails if a UI framework gets into the core's dependencies, if the core doesn't lint on its own, or if it doesn't build for an iPhone.
 - [x] **The agents' instructions** (AGENTS.md, Keep the core apart from the screens, and the three skills) say where new code goes.
 - Decision: a module with both halves has the same name in each crate (`mail`, `sync`, `store`, `account`, `config`, `images`, `memo`, `spelling`, `color`). The app reaches the database with `cx.store()`, as gpui's globals can't be another crate's types.
@@ -185,7 +185,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] **`⌘Z` in a message's own window** undoes only what's typed there.
 - [x] **Permanently delete** says a recovery copy stays on this Mac for up to 37 days.
 - [x] **Editing a contact** from their card or an image goes back, saved or not, to the page it was started from, scrolled where it was, and to the window it was in.
-- Decision: Waterway keeps its own purge of the Trash, whatever Fastmail's folder settings say.
+- Decision: Wavelope keeps its own purge of the Trash, whatever Fastmail's folder settings say.
 - Decision: what else asks stays as it is, and a contact being edited is still dropped by a tab, a menu or a search.
 - Decision: a record forged before today's fix is an acceptable risk. The operator's database isn't looked at for them.
 - Decision: approved senders' mail isn't taken out of Spam (gone from Phase 7.12).
@@ -193,8 +193,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-22 — The whole code reviewed: security, bugs, Rust, documentation
 
-- [x] **Security.** Mail can't pass for one of Waterway's records on the server. A chip in the text opens only an image. Nothing blocked loads through a `<link>` in the original. Invisible characters are taken out of names, and an address with one is nobody's. Mail made to take forever opens in about a second. Answers from the server and contact pictures have a limit.
-- [x] **Mail and drafts that could be lost.** Older mail and mine no longer follow a message into the Trash. An old Trash date is forgotten. One failure no longer stops the sync, and nothing is sent twice. What's written is kept as a new draft if its own is gone, its files with it or not at all. A damaged recovery archive starts over and leaves the rest restorable, and a second Waterway on one database is refused.
+- [x] **Security.** Mail can't pass for one of Wavelope's records on the server. A chip in the text opens only an image. Nothing blocked loads through a `<link>` in the original. Invisible characters are taken out of names, and an address with one is nobody's. Mail made to take forever opens in about a second. Answers from the server and contact pictures have a limit.
+- [x] **Mail and drafts that could be lost.** Older mail and mine no longer follow a message into the Trash. An old Trash date is forgotten. One failure no longer stops the sync, and nothing is sent twice. What's written is kept as a new draft if its own is gone, its files with it or not at all. A damaged recovery archive starts over and leaves the rest restorable, and a second Wavelope on one database is refused.
 - [x] **Crashes and wrong turns.** A no-break space before a link crashed. `⇧N` on marked rows could go both ways. The keyboard is back where it was after a question or a menu. A message left before its 3 seconds isn't marked read. The rest is in the commits.
 - [x] **Large mailboxes.** Migration 32 adds four indexes, and queries by contact, Spam and the Dock's badge use them.
 - [x] **Code in parts:** `sync.rs`, `root.rs`, `text_field.rs` and `email_view.rs` split. One `layout::logged` for where things are drawn.
@@ -219,7 +219,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 ### 2026-12-22 — Trash and Spam retention against Fastmail's: not in its API
 
 - [x] Checked on the operator's account, read-only: Fastmail doesn't give `autoPurge` or `purgeOlderThanDays` to an API token. Findings and options in [doc/trash-retention.md](doc/trash-retention.md).
-- Decision: nothing built until the operator picks. Should Fastmail ever expose the setting, Waterway follows it, a purge turned off there included.
+- Decision: nothing built until the operator picks. Should Fastmail ever expose the setting, Wavelope follows it, a purge turned off there included.
 
 ### 2026-12-22 — A spammer stays one once their spam is deleted for good
 
@@ -296,7 +296,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] Attachments are rows in a box: a double-click opens one, and one or all are saved to Downloads, never over a file (7df75f0).
 - [x] Images up to 50 megapixels are taken, and drawn from at most 1,584 pixels wide, twice the text's widest.
 - [x] A quote HEY splits around the quoted message's photos is hidden whole. Previews kept from before stay as they were.
-- Rule: an interface link has no hover effect unless the operator asks for one (the waterway-ui skill).
+- Rule: an interface link has no hover effect unless the operator asks for one (the wavelope-ui skill).
 - [x] Attachment security recommendations written, not built ([doc/attachment-security.md](doc/attachment-security.md)).
 - [x] Checks: 495 Rust tests; 1,849 off screen; VM, 0 failed at the end.
 
@@ -312,7 +312,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-20 — Phase 7.5: records on the server, approved contacts as cards, News as a group (`phase-7.5`, merged)
 
-- Decisions, in [doc/remote-sync.md](doc/remote-sync.md): blocked senders and spammers in records only, never on a card; a card added elsewhere approves, one deleted elsewhere makes a new sender; leaving Approved deletes only the cards Waterway made.
+- Decisions, in [doc/remote-sync.md](doc/remote-sync.md): blocked senders and spammers in records only, never on a card; a card added elsewhere approves, one deleted elsewhere makes a new sender; leaving Approved deletes only the cards Wavelope made.
 - [x] Records (5a7afc9, migration 26), cards (598ba23, migration 27), checked on Fastmail (243aaaf), a restore keeping the address book's state (16a480c).
 - [x] Checks: 482 Rust tests; 16 live; 1,828 off screen; VM core 224, `jmap` and `recovery` 81, full 523, 0 failed.
 

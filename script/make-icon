@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the app icon from its master, assets/app-icon/icon.svg: the Mac's AppIcon.icns and
-# Waterway-1024.png (in the frame of macos.svg), and the iPhone's AppIcon-1024.png (the whole
+# Wavelope-1024.png (in the frame of macos.svg), and the iPhone's AppIcon-1024.png (the whole
 # square, without transparency, as iOS wants it). Change the SVG, never what's made from it, and
 # commit them together. Each size is drawn from the vectors, not scaled down from a larger one.
 # Needs librsvg and ImageMagick (`brew install librsvg imagemagick`); iconutil ships with macOS.
@@ -21,8 +21,8 @@ for size in 16 32 128 256 512; do
   draw macos.svg "$((size * 2))" "$iconset/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$iconset" -o "$icon/AppIcon.icns"
-cp "$iconset/icon_512x512@2x.png" "$icon/Waterway-1024.png"
+cp "$iconset/icon_512x512@2x.png" "$icon/Wavelope-1024.png"
 
 draw icon.svg 1024 "$work/ios.png"
 magick "$work/ios.png" -alpha off -strip "$ios"
-echo "wrote $icon/AppIcon.icns, $icon/Waterway-1024.png and $ios"
+echo "wrote $icon/AppIcon.icns, $icon/Wavelope-1024.png and $ios"

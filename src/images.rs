@@ -1,4 +1,4 @@
-//! The images in a message's text (`waterway_core::images`), loaded where they're drawn (Phase
+//! The images in a message's text (`wavelope_core::images`), loaded where they're drawn (Phase
 //! 4.11): only in an approved sender's mail, or my own (`Store::remote_content`, which
 //! `email_view.rs` asks). Anyone else's mail asks for none: its images are chips
 //! (`rich::Rich::without_decoration`).
@@ -16,8 +16,8 @@ use gpui::{App, Asset, Global, Pixels, RenderImage, SharedString, Size, Window, 
 
 use crate::store::StoreContext as _;
 use crate::{email_view, layout, rich};
-use waterway_core::images as core;
-pub use waterway_core::images::{ImageRequest, bytes, file_name, read_file, short};
+use wavelope_core::images as core;
+pub use wavelope_core::images::{ImageRequest, bytes, file_name, read_file, short};
 
 /// An image loaded for a message's text, or why it isn't.
 pub type Loaded = Result<LoadedImage, SharedString>;

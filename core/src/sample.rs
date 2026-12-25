@@ -257,10 +257,10 @@ const SAMPLES: &[Sample] = &[
         seen: false,
         from: ("Forge", "notifications@forge.dev"),
         to: ME,
-        subject: "[waterway] Build failed on main",
+        subject: "[wavelope] Build failed on main",
         body: "The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 \
                passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: \
-               https://forge.dev/me/waterway/builds/1182",
+               https://forge.dev/me/wavelope/builds/1182",
         hours_ago: 1.5,
         remote_images: 1,
         attachments: &[],
@@ -773,16 +773,16 @@ const HEADERS: &[(&str, &str, &str)] = &[
 
 /// Archived notifications, for a long archive to page through and search.
 const NOTIFICATION_SUBJECTS: &[&str] = &[
-    "[waterway] Issue opened: Attachments should never download by default",
-    "[waterway] Issue opened: Spellcheck per language",
+    "[wavelope] Issue opened: Attachments should never download by default",
+    "[wavelope] Issue opened: Spellcheck per language",
     "[self] Build passed on main",
     "[self] Issue closed: Window opens off screen",
-    "[waterway] Build passed on main",
+    "[wavelope] Build passed on main",
     "[self] Pull request opened: Sensitive entries",
     "[self] Release v0.4 published",
-    "[waterway] Issue closed: Search ignores diacritics",
+    "[wavelope] Issue closed: Search ignores diacritics",
     "[self] Build failed on main",
-    "[waterway] Pull request merged: Power through",
+    "[wavelope] Pull request merged: Power through",
 ];
 /// How many there are, and how far apart (in days): back more than a year.
 const NOTIFICATIONS: usize = 220;

@@ -192,7 +192,7 @@ show_actions!(
     ShowReadLater => ReadLater,
 );
 
-/// With `WATERWAY_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
+/// With `WAVELOPE_DEBUG`, every keystroke the app gets and the action it ran (`key enter:
 /// mail_list::OpenSelected`), or `nothing` when none took it: which of the e2e test's keys the
 /// VM dropped, and which got here but did nothing. What's typed in a text field stays out.
 pub fn log_keystrokes(cx: &mut App) {
@@ -471,7 +471,7 @@ pub fn let_shift_option_tab_through() {
         if !is_shift_option_tab(key.keyCode(), key.modifierFlags()) {
             return event.as_ptr();
         }
-        // The input log (with `WATERWAY_DEBUG`) takes the event that came, with its tag: the one
+        // The input log (with `WAVELOPE_DEBUG`) takes the event that came, with its tag: the one
         // made here has none.
         if !input_log::take(key) {
             return std::ptr::null_mut();

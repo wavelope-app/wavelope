@@ -1,8 +1,8 @@
-//! The core's colors (`waterway_core::color`) as gpui draws them: in Display P3's values, which is
+//! The core's colors (`wavelope_core::color`) as gpui draws them: in Display P3's values, which is
 //! what the window takes them for (`main.rs`).
 
 use gpui::{Hsla, Rgba};
-use waterway_core::color;
+use wavelope_core::color;
 
 /// Lightness 0–1, chroma (0 is gray, reading tints stay under 0.04), hue in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,8 +1,8 @@
 //! The sync against a real JMAP server: the local Stalwart (`script/stalwart`), as
 //! test@example.com, its mail the fixtures in `script/jmap-mail/` (`script/stalwart seed test`)
 //! before each test. They're ignored without one: `script/stalwart test` starts the server, then
-//! runs them one at a time (they share the account), with WATERWAY_JMAP_SERVER and the tokens
-//! for test@ and friend@ (WATERWAY_JMAP_TOKEN, WATERWAY_JMAP_FRIEND_TOKEN).
+//! runs them one at a time (they share the account), with WAVELOPE_JMAP_SERVER and the tokens
+//! for test@ and friend@ (WAVELOPE_JMAP_TOKEN, WAVELOPE_JMAP_FRIEND_TOKEN).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -33,8 +33,8 @@ struct Live {
 
 /// The server and the test account's token, if they're given (else the test is skipped).
 fn server() -> Option<(String, String)> {
-    let server = std::env::var("WATERWAY_JMAP_SERVER").ok()?;
-    let token = std::env::var("WATERWAY_JMAP_TOKEN").ok()?;
+    let server = std::env::var("WAVELOPE_JMAP_SERVER").ok()?;
+    let token = std::env::var("WAVELOPE_JMAP_TOKEN").ok()?;
     Some((server, token))
 }
 
@@ -1051,7 +1051,7 @@ fn a_reply_to_mail_started_here_comes_in_to_its_thread() {
         "in the thread it answers"
     );
 
-    // Sent by an older Waterway, which didn't keep it: the reply came in to a thread of its own.
+    // Sent by an older Wavelope, which didn't keep it: the reply came in to a thread of its own.
     // The sync asks the server, and mine joins the reply's.
     let lunch = send(&mut live, "Lunch on Friday");
     let alone = live.store.thread_of(lunch).unwrap().unwrap();
@@ -1188,7 +1188,7 @@ fn a_message_refused_and_put_in_the_trash_isnt_tried_again_and_goes_for_good() {
     assert_eq!(delivered_to_friend(&made["messageId"]), 0, "never sent");
 }
 
-/// Waterway archiving the database as it runs (`recovery`), till it's dropped, as the app quits.
+/// Wavelope archiving the database as it runs (`recovery`), till it's dropped, as the app quits.
 fn archiving(path: &std::path::Path) -> Archiving {
     let prepared = crate::recovery::prepare(path).expect("no one else's");
     crate::recovery::start(prepared.expect("archiving it"));
@@ -2101,6 +2101,43 @@ fn fake_record(id: &str, header: &str, blob: Option<&str>) -> Value {
 }
 
 #[test]
+fn the_records_mailbox_waterway_made_is_renamed_if_its_records_are_known() {
+    let refuses = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let refusing = refuses.clone();
+    let fake = Fake::start(move |method, arguments| match method {
+        "Mailbox/get" => Ok(json!({"state": "m1", "list": [
+            {"id": "I", "name": "Inbox", "role": "inbox"},
+            {"id": "C", "name": crate::store::records::EARLIER_MAILBOX, "parentId": "I"},
+            {"id": "W", "name": crate::store::records::EARLIER_MAILBOX}]})),
+        _ if refusing.load(std::sync::atomic::Ordering::Relaxed) => {
+            Ok(json!({"notUpdated": {"W": {"type": "forbidden"}}}))
+        }
+        _ => Ok(all_set(arguments)),
+    });
+    let capabilities = [jmap::CORE, jmap::MAIL, jmap::SUBMISSION];
+    let (_dir, store, mut engine, _heard) = offline(jmap::test_session(&capabilities, false));
+    let client = fake.client(&capabilities);
+
+    // No record of this database's is on the server: a folder of that name is someone's own.
+    store.no_records_on_the_server();
+    engine.refresh_mailboxes(&client).unwrap();
+    assert_eq!(engine.records_mailbox, None);
+    assert_eq!(fake.asked("Mailbox/set"), Vec::<Value>::new());
+
+    store.records_on_the_server_already();
+    engine.refresh_mailboxes(&client).unwrap();
+    assert_eq!(engine.records_mailbox.as_deref(), Some("W"));
+    let asked = fake.asked("Mailbox/set");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["update"], json!({"W": {"name": records::MAILBOX}}));
+
+    // Refused, it's used by its earlier name.
+    refuses.store(true, std::sync::atomic::Ordering::Relaxed);
+    engine.refresh_mailboxes(&client).unwrap();
+    assert_eq!(engine.records_mailbox.as_deref(), Some("W"));
+}
+
+#[test]
 fn a_record_that_cant_be_read_is_left_and_the_mail_comes_in() {
     let (_dir, store, mut engine, _fake) = with_fake(|method, arguments| match method {
         "download" => Ok(json!({"bytes": b"not a record".to_vec()})),
@@ -2119,7 +2156,7 @@ fn a_record_that_cant_be_read_is_left_and_the_mail_comes_in() {
 #[test]
 fn starting_over_reads_the_records_again() {
     let file = crate::store::records::RecordFile {
-        waterway: crate::store::records::FORMAT,
+        wavelope: crate::store::records::FORMAT,
         kind: "contact".into(),
         uid: "urn:uuid:nina".into(),
         revision: 3,
@@ -2311,7 +2348,7 @@ fn each_messages_headers_are_kept_and_asked_for_where_theyre_missing() {
         live.store.remote_content(&email)
     };
     assert_eq!(remote(&live), RemoteContent::Blocked);
-    // Brought in by an older Waterway, none kept: the sync asks for them as it goes on, the
+    // Brought in by an older Wavelope, none kept: the sync asks for them as it goes on, the
     // fixtures' too.
     live.db()
         .execute("UPDATE emails SET headers = NULL", [])
@@ -2437,7 +2474,7 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
     assert!(headers.contains(&&*format!("contact {}; rev=1", a.uid_of(sender))));
     let trashed = a.only_on_server("This week in Rust: 3 new crates");
     assert_eq!(
-        trashed["keywords"]["waterway_trashed_from_inbox"], true,
+        trashed["keywords"]["wavelope_trashed_from_inbox"], true,
         "{trashed}"
     );
     assert!(has(&trashed, "mailboxIds", &a.mailbox("trash")));
@@ -2519,7 +2556,7 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
 /// friend@example.com, whose mail to test@example.com the server delivers.
 fn friend() -> Client {
     let (server, _) = server().unwrap();
-    let token = std::env::var("WATERWAY_JMAP_FRIEND_TOKEN").expect("friend's token");
+    let token = std::env::var("WAVELOPE_JMAP_FRIEND_TOKEN").expect("friend's token");
     Client::connect(&server, &token).unwrap()
 }
 
@@ -2579,7 +2616,7 @@ fn mail_delivered_with_a_records_header_is_mail_and_changes_nothing() {
     let (records, inbox) = (live.mailbox(records::MAILBOX), live.mailbox("inbox"));
     let before = live.records_on_server();
     let forged = |kind: &str, uid: &str, fields: Value| RecordFile {
-        waterway: 1,
+        wavelope: 1,
         kind: kind.into(),
         uid: uid.into(),
         revision: 100,
@@ -2606,7 +2643,7 @@ fn mail_delivered_with_a_records_header_is_mail_and_changes_nothing() {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    // As the server files `test+waterway@`: straight in the records' mailbox.
+    // As the server files `test+wavelope@`: straight in the records' mailbox.
     let signs = live.only_on_server("Sign this")["id"].clone();
     let in_records = json!({"mailboxIds": {&records: true}});
     live.update(signs.as_str().unwrap(), in_records.clone());
@@ -2685,7 +2722,7 @@ impl Live {
 fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
     use crate::store::cards::NEWS_GROUP;
     // Seeding clears the address book. A card made on the phone for the stranger, before
-    // Waterway first reads it.
+    // Wavelope first reads it.
     let Some(mut a) = seeded() else { return };
     assert!(a.cards().is_empty());
     let phone = a.phone_card("phone-lukas", "Lukas B.", "lukas@example.net");
@@ -2803,7 +2840,7 @@ fn approved_contacts_are_cards_and_cards_made_elsewhere_approve_them() {
     assert!(set["notDestroyed"].is_null(), "{set}");
     a.pass();
     assert!(!a.store.contact(lukas).unwrap().unwrap().approved);
-    // Jana taken back to New senders here: Waterway's card of hers goes, and from the group.
+    // Jana taken back to New senders here: Wavelope's card of hers goes, and from the group.
     a.store.set_sender_approved(jana, false).unwrap();
     a.pass();
     let cards = a.cards();

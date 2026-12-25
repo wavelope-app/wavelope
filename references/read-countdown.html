@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: marking as read, a pill on the paper's edge</title>
+<title>Wavelope: marking as read, a pill on the paper's edge</title>
 <!--
   Phase 7.11 (TASK.md): "Redesign the "Marking as read" count down. It should not make the email
   paper have extra margin due to it. HTML mockup for it being centered, in a pill, that fills up and
@@ -40,10 +40,10 @@
   link (#way=tint&case=thread&theme=dark&read=say&pad=44).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   :root {
     color-scheme: light;
@@ -101,7 +101,7 @@
   .win {
     position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); background: var(--background); }
@@ -128,7 +128,7 @@
   .dw.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
   .dw svg { width: 19px; height: 19px; }
   .dw .n { min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 12.3px; font-weight: 700; }
-  .dw kbd { min-width: 19px; height: 19px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font: 600 11.55px/1 'Waterway Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+  .dw kbd { min-width: 19px; height: 19px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font: 600 11.55px/1 'Wavelope Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
 
   /* A message, who wrote it in the margin */
   .sw { position: relative; margin-bottom: 16px; }
@@ -276,7 +276,7 @@ const shadow = (layers, [l, c, h, a], scale = 1) => layers
 // MARK: State
 
 const state = { way: 'tint', case: 'alone', theme: 'light', read: 'say', pad: '44', t: 0, playing: true };
-try { Object.assign(state, JSON.parse(localStorage.getItem('waterway-read-countdown') || '{}'), { t: 0, playing: true }); } catch {}
+try { Object.assign(state, JSON.parse(localStorage.getItem('wavelope-read-countdown') || '{}'), { t: 0, playing: true }); } catch {}
 const hash = location.hash.slice(1);
 for (const part of hash.split('&')) {
   const [k, v] = part.split('=');
@@ -289,7 +289,7 @@ for (const part of hash.split('&')) {
   if (k === 'at') { state.t = +v; state.playing = false; }
 }
 const save = () => {
-  localStorage.setItem('waterway-read-countdown', JSON.stringify({ way: state.way, case: state.case, theme: state.theme, read: state.read, pad: state.pad }));
+  localStorage.setItem('wavelope-read-countdown', JSON.stringify({ way: state.way, case: state.case, theme: state.theme, read: state.read, pad: state.pad }));
   history.replaceState(null, '', `#way=${state.way}&case=${state.case}&theme=${state.theme}&read=${state.read}&pad=${state.pad}`);
 };
 

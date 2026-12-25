@@ -1,6 +1,6 @@
-# Rune or gpui for Waterway
+# Rune or gpui for Wavelope
 
-Should all of Waterway move from gpui to [Rune](https://github.com/anomalyco/rune), with an iPhone app coming? To find out, the message editor and the message animations were built again in Rune: [rune-poc/](../rune-poc/README.md). [rune.md](rune.md) has what the iPhone proof of concept showed before it. Rune is at `24916ef` here, gpui at the revision `Cargo.lock` has (`9fa23a0`), on 22 December 2026.
+Should all of Wavelope move from gpui to [Rune](https://github.com/anomalyco/rune), with an iPhone app coming? To find out, the message editor and the message animations were built again in Rune: [rune-poc/](../rune-poc/README.md). [rune.md](rune.md) has what the iPhone proof of concept showed before it. Rune is at `24916ef` here, gpui at the revision `Cargo.lock` has (`9fa23a0`), on 22 December 2026.
 
 ## The answer
 
@@ -27,7 +27,7 @@ Left out, so not proven:
 
 ## Side by side
 
-| | gpui, as Waterway has it | Rune, the proof of concept |
+| | gpui, as Wavelope has it | Rune, the proof of concept |
 |---|---|---|
 | Editor, lines without tests | 10,910 | 2,877 |
 | of which the text field itself | 5,917 | none: `TextEdit` is Rune's |
@@ -41,7 +41,7 @@ Left out, so not proven:
 How to read it:
 
 - **Lines.** The Mac editor does more: the list above, saving to the store, and errors from it. The gap would narrow in a full port. The text field is the part that wouldn't come back.
-- **Times.** Release builds on this Mac, 205 keys, spellchecking on, CPU only: handling the key and building the frame, without the GPU's part. gpui drew Waterway's whole window and Rune a page alone, so part of the difference is that. A frame at 120 Hz has 8.3 ms: nobody would feel either.
+- **Times.** Release builds on this Mac, 205 keys, spellchecking on, CPU only: handling the key and building the frame, without the GPU's part. gpui drew Wavelope's whole window and Rune a page alone, so part of the difference is that. A frame at 120 Hz has 8.3 ms: nobody would feel either.
 - The Rune figures come from `cargo test --release --lib measure -- --ignored --nocapture` in `rune-poc/`. gpui's came from the same measurement in a temporary off-screen scenario, not kept.
 
 ## Where Rune is better

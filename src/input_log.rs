@@ -1,4 +1,4 @@
-//! With `WATERWAY_DEBUG`, a line for every key, modifier change, click and scroll as the app takes
+//! With `WAVELOPE_DEBUG`, a line for every key, modifier change, click and scroll as the app takes
 //! it off its queue, before gpui and macOS's text system see it: `input 17 key-down 36
 //! t=1765450000.123`. The number is the tag the e2e test's driver put on the event (in its
 //! `eventSourceUserData` field), and `t` when it got here, in seconds since 1970. The driver reads
@@ -7,7 +7,7 @@
 //! that's here already is dropped (`input 17 key-down 36 again, dropped`), so a key the driver
 //! thought lost, and posted again, isn't pressed twice.
 //!
-//! With `WATERWAY_TICKS` set to a file too, the main thread writes `tick N` to it every 50 ms: the
+//! With `WAVELOPE_TICKS` set to a file too, the main thread writes `tick N` to it every 50 ms: the
 //! driver's clock for how long the app has had a chance to take an event (its run loop turning),
 //! however slow the VM is.
 //!
@@ -31,7 +31,7 @@ use objc2_core_graphics::{CGEvent, CGEventField};
 
 use crate::{LogErr, debug_log, debugging, keys};
 
-/// How often the main thread ticks, with `WATERWAY_TICKS`.
+/// How often the main thread ticks, with `WAVELOPE_TICKS`.
 const TICK: Duration = Duration::from_millis(50);
 
 /// The top 16 bits of an event's `eventSourceUserData` when the e2e test's driver posted it: its
@@ -86,7 +86,7 @@ pub fn start(cx: &mut App) {
     // It stays for as long as the app runs.
     std::mem::forget(token);
 
-    if let Some(path) = std::env::var_os("WATERWAY_TICKS") {
+    if let Some(path) = std::env::var_os("WAVELOPE_TICKS") {
         let file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -107,7 +107,7 @@ pub fn start(cx: &mut App) {
 }
 
 /// Logs an event as the app takes it, and says whether to take it: not when its tag was taken
-/// already, the driver having posted it again. Only with `WATERWAY_DEBUG`.
+/// already, the driver having posted it again. Only with `WAVELOPE_DEBUG`.
 pub fn take(event: &NSEvent) -> bool {
     if !debugging() {
         return true;

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway for iPhone: the first screens</title>
+<title>Wavelope for iPhone: the first screens</title>
 <!--
   The operator: "Let's build a HTML mockup that can be used as a reference to build a POC of iOS
-  version of Waterway. We want to start with just a few screens, no sync, just the UI basics, a
+  version of Wavelope. We want to start with just a few screens, no sync, just the UI basics, a
   few mails in the sqlite database that I can move around. By no means the full functionality we
   have in the desktop version. We'll build the POC in https://github.com/anomalyco/rune"
 
@@ -53,11 +53,11 @@
   where to start: #screen=thread&theme=dark.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf'); font-weight: 400; font-style: italic; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; font-style: normal; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; font-style: normal; }
 
   /* The page around the phone: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -132,7 +132,7 @@
   .screen {
     position: relative; width: 393px; height: 852px; border-radius: 55px; overflow: hidden; isolation: isolate;
     background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; cursor: default;
   }
   .screen ::selection { background: var(--selection); }
@@ -312,7 +312,7 @@
 </head>
 <body>
 <header>
-  <h1>Waterway for iPhone</h1>
+  <h1>Wavelope for iPhone</h1>
   <div class="group"><span class="label">Appearance</span><div class="segmented" id="themes"><button data-theme="light">Light</button><button data-theme="dark">Dark</button></div></div>
   <button class="plain" id="reset">Put the mail back</button>
   <div class="hint"><kbd>←</kbd><kbd>→</kbd> screen<i>·</i><kbd>T</kbd> light or dark<i>·</i>on the phone: tap a row, drag one sideways, tap a drawer</div>
@@ -399,8 +399,8 @@ const THREADS = [
   { id: 9, mailbox: 'inbox' }, { id: 10, mailbox: 'later' }, { id: 11, mailbox: 'archive' }, { id: 12, mailbox: 'archive' },
 ];
 const EMAILS = [
-  { id: 1, thread: 1, from: 1, to: TO_ME, h: 1.5, seen: 0, subject: '[waterway] Build failed on main',
-    body: 'The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: https://forge.dev/me/waterway/builds/1182' },
+  { id: 1, thread: 1, from: 1, to: TO_ME, h: 1.5, seen: 0, subject: '[wavelope] Build failed on main',
+    body: 'The build for commit 232e3e1 on main failed.\n\n  cargo test: 1 failed, 41 passed\n  store::tests::search_ranks_subject_matches_first\n\nView the log: https://forge.dev/me/wavelope/builds/1182' },
   { id: 2, thread: 2, from: 2, to: TO_ME, h: 3, seen: 0, subject: 'Q4 numbers',
     body: 'Hey,\n\nHere are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual plans. Churn is flat.\n\nI put the breakdown per month in the attached CSV. Let me know if you want it per plan too.\n\nSarah',
     atts: [['q4-numbers.csv', 'text/csv', 1180]] },
@@ -439,7 +439,7 @@ const EMAILS = [
 ];
 
 // ---- What changes, kept between visits (the database's side of it) ----
-const KEY = 'waterway-ios-poc';
+const KEY = 'wavelope-ios-poc';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
 let db = fresh();
@@ -1101,7 +1101,7 @@ function endPreview() {
 function seedSql() {
   const q = s => `'${String(s).replace(/'/g, "''")}'`;
   const lines = [];
-  lines.push(`-- Waterway on iPhone, the proof of concept: a subset of the Mac's tables, the same names.
+  lines.push(`-- Wavelope on iPhone, the proof of concept: a subset of the Mac's tables, the same names.
 -- A thread is in one drawer: moving it is one UPDATE of threads.mailbox.
 CREATE TABLE contacts (
     id         INTEGER PRIMARY KEY,

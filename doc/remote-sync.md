@@ -1,10 +1,10 @@
-# Keeping Waterway's data on the server
+# Keeping Wavelope's data on the server
 
 How the server holds what isn't mail, why it's done this way, and what was found on Fastmail and Stalwart. Decided with the operator and built on 2026-12-20 (`store/records.rs`, `sync/records.rs`, `store/cards.rs`, `sync/cards.rs`, migrations 26 to 29).
 
 ## In short
 
-- **Records.** A mailbox, "Waterway", has one message for each record, with a header saying what it is and gzipped JSON attached. It needs only Mail access, works on any JMAP server and holds everything, blocked senders and spammers too.
+- **Records.** A mailbox, "Wavelope", has one message for each record, with a header saying what it is and gzipped JSON attached. It needs only Mail access, works on any JMAP server and holds everything, blocked senders and spammers too.
 - **Keywords** on a thread's messages say where it was before the Trash, Blocked or Spam.
 - **Cards.** Approved contacts and I are also cards in Fastmail's address book, for the three things only cards do: file mail while the Mac is off, keep known senders out of spam, and suggest them on the phone.
 
@@ -28,9 +28,9 @@ The theme and the window's place belong to the Mac and stay there.
 ### As a message
 
 - The mailbox is made by name when first needed, and unsubscribed.
-- From and to me, read, with the subject "Waterway record". Neither the subject nor the text names the contact, so a search for someone doesn't find their record.
-- `X-Waterway-Record: contact urn:uuid:…; rev=7` says what it is. `record.json.gz` has the fields, a format version, the revision, when it changed and which database wrote it. A picture is `picture.png`.
-- Its own Message-ID, `<contact-…-7@waterway.invalid>`, and no References: a thread of its own.
+- From and to me, read, with the subject "Wavelope record". Neither the subject nor the text names the contact, so a search for someone doesn't find their record.
+- `X-Wavelope-Record: contact urn:uuid:…; rev=7` says what it is. `record.json.gz` has the fields, a format version, the revision, when it changed and which database wrote it. A picture is `picture.png`.
+- Its own Message-ID, `<contact-…-7@wavelope.invalid>`, and no References: a thread of its own.
 
 ### Rules
 
@@ -50,7 +50,7 @@ The theme and the window's place belong to the Mac and stay there.
 
 ## Keywords for where a thread was
 
-`waterway_trashed_from_…`, `waterway_blocked_from_…` and `waterway_spam_from_…`, one for each drawer. There are three sets because a thread in Blocked can go to the Trash and still go back to where it was before Blocked. The set is small and fixed on purpose: Cyrus allows 128 user flags per mailbox ([`mailbox.h`](https://github.com/cyrusimap/cyrus-imapd/blob/master/imap/mailbox.h)) and [doesn't free one once used](https://lists.andrew.cmu.edu/pipermail/info-cyrus/2012-May/036162.html), so never a keyword per contact or date.
+`wavelope_trashed_from_…`, `wavelope_blocked_from_…` and `wavelope_spam_from_…`, one for each drawer. There are three sets because a thread in Blocked can go to the Trash and still go back to where it was before Blocked. The set is small and fixed on purpose: Cyrus allows 128 user flags per mailbox ([`mailbox.h`](https://github.com/cyrusimap/cyrus-imapd/blob/master/imap/mailbox.h)) and [doesn't free one once used](https://lists.andrew.cmu.edu/pipermail/info-cyrus/2012-May/036162.html), so never a keyword per contact or date.
 
 ## Fastmail's contacts, for what only cards do
 
@@ -59,7 +59,7 @@ The theme and the window's place belong to the Mac and stay there.
 - **The API** ([fastmail.com/dev](https://www.fastmail.com/dev/)): core, mail, submission, vacation response, contacts and Masked Email. No calendars, files or Sieve.
 - **Contacts** ([RFC 9610](https://www.rfc-editor.org/rfc/rfc9610.html), cards as [RFC 9553](https://www.rfc-editor.org/rfc/rfc9553.html)). The operator's account has one address book and can't make another.
 - **Contacts are the allow list** ([spam protection](https://www.fastmail.com/help/receive/stopspam.html)): no greylisting and a spam score of 0. There's no separate list.
-- **Its own Block** ([Filters & Rules](https://www.fastmail.com/help/articles/1500000278122)) moves mail to the Trash and deletes the contact. It isn't in the API, so Waterway's Blocked isn't built on it.
+- **Its own Block** ([Filters & Rules](https://www.fastmail.com/help/articles/1500000278122)) moves mail to the Trash and deletes the contact. It isn't in the API, so Wavelope's Blocked isn't built on it.
 - **Rules are edited only in its web settings** ([Sieve](https://www.fastmail.com/help/articles/1500000280481/using-sieve-scripts-in-fastmail/)). [fastmail-sieve](https://github.com/hugoh/fastmail-sieve) uses private methods with a web session's cookie, and notes that Fastmail's terms forbid unpublished APIs. So the operator pastes the rule once.
 - **Rules can go by a contact group.** Fastmail runs Cyrus, whose [`Email/query` filters](https://github.com/cyrusimap/cyrus-imapd/blob/master/imap/jmap_mail_query.c) have `fromContactGroupId`, read at delivery through `vnd.cyrus.jmapquery`, so the rule follows the group's members. Folders are named after `INBOX.`, and mail for a folder it doesn't find goes to the Inbox:
 
@@ -79,15 +79,15 @@ if jmapquery text:
 
 Anyone on a card is known to Fastmail: past its spam filter and suggested on the phone. So the address book holds only people the operator knows.
 
-- **Approved contacts and me** are cards. Waterway patches only the name, company, addresses, language and photo. A card it makes has the record's `uid`.
+- **Approved contacts and me** are cards. Wavelope patches only the name, company, addresses, language and photo. A card it makes has the record's `uid`.
 - **News** is a group card with a fixed `uid`. `⇧N` approves, so only someone approved is in it.
-- **New senders, blocked senders and spammers** never have a card. Their mail is filed when Waterway next runs, and is in the inbox on the phone until then.
+- **New senders, blocked senders and spammers** never have a card. Their mail is filed when Wavelope next runs, and is in the inbox on the phone until then.
 - **A card or address added elsewhere approves,** unless that person is blocked or a spammer here. An address no contact has makes a new contact.
 - **A card deleted elsewhere makes them a new sender,** unless an address of theirs is on another card. Never me.
 - **A card made elsewhere is kept in step** when all its addresses are one approved contact's, or mine, and they have no other card. What they lack is taken from it first. It's never deleted. One with two contacts' addresses is left alone.
-- **Leaving Approved** deletes only the cards Waterway made. A card that stays doesn't approve them again; only one added, or an address added to one, does.
+- **Leaving Approved** deletes only the cards Wavelope made. A card that stays doesn't approve them again; only one added, or an address added to one, does.
 - **Names in parts** read given name first unless the card says they're in order (`isOrdered`): Fastmail keeps the surname first without saying so.
-- **Photos.** Fastmail gives a photo a blob of its own, so it's read once and not taken as a new picture when it's the one Waterway wrote.
+- **Photos.** Fastmail gives a photo a blob of its own, so it's read once and not taken as a new picture when it's the one Wavelope wrote.
 - **Without asking.** The address book is kept whenever the token reaches it. A token that doesn't goes on syncing mail and records, and Settings says so.
 
 ## Checked on Fastmail (2026-12-20)

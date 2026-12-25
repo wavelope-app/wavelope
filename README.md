@@ -1,6 +1,6 @@
-# Waterway
+# Wavelope
 
-<img src="assets/app-icon/Waterway-1024.png" width="96" alt="">
+<img src="assets/app-icon/Wavelope-1024.png" width="96" alt="">
 
 A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust with [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui). Everything happens on a local SQLite database first, and a background sync keeps it in step with the server.
 
@@ -40,7 +40,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 - A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
-- **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Waterway mark them, in English, Slovak and Czech) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
+- **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Wavelope mark them, in English, Slovak and Czech) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
 - **The quote at the end of a reply** is hidden, and so is Outlook's unmarked original. A round button or `⌃Q` shows it. A quote between the reply's own lines stays, and a forward is never hidden.
 - A signature is fainter than the text, and a little smaller: from a `-- ` line, or a last line that's only the sender's name.
 - **Text and HTML** show in the app's own font and colors, from a subset of HTML: paragraphs, headings, lists, quotes, links, bold, italics, data tables and images. Layout tables become paragraphs, and very deeply nested HTML falls back to its visible text, with its lines, quotes and links. A message with no text to show says so.
@@ -160,7 +160,7 @@ A macOS email client for [JMAP](https://jmap.io) (Fastmail), written in Rust wit
 
 ## Running
 
-A build run from the checkout needs `--db`. One Waterway at a time has a database open: a second one waits 5 seconds for the first to quit, then says so and exits. My own database, in Application Support, is opened only by the app installed in `/Applications` or `~/Applications`. Any other build is refused it, however its path is written, before it opens or logs anything.
+A build run from the checkout needs `--db`. One Wavelope at a time has a database open: a second one waits 5 seconds for the first to quit, then says so and exits. My own database, in Application Support, is opened only by the app installed in `/Applications` or `~/Applications`. Any other build is refused it, however its path is written, before it opens or logs anything.
 
 ```sh
 cargo run -- --db /tmp/mail.db                 # a new database starts with sample mail
@@ -169,15 +169,15 @@ cargo run -- --db /tmp/mail.db --mail FILE.json  # a new one with a JSON file's 
 cargo run -- --db /tmp/mail.db --preview       # a new one, with the preview's threads and pictures
 cargo run -- --db /tmp/mail.db --my-picture FILE --my-signatures FILE.json  # a new one, with mine
 cargo run -- --db /tmp/mail.db --server URL --user NAME  # a new one, syncing with a JMAP account
-WATERWAY_DEBUG=1 cargo run -- --db /tmp/mail.db  # logs what it does to stderr, as the tests read it
+WAVELOPE_DEBUG=1 cargo run -- --db /tmp/mail.db  # logs what it does to stderr, as the tests read it
 
-script/preview                    # build Waterway.app and open it on a fresh scratch database
+script/preview                    # build Wavelope.app and open it on a fresh scratch database
 script/preview --keep             # on the last preview's database (--no-build: the build there is)
 script/preview --mail FILE.json   # with a JSON file's mail
 script/preview --server URL --user NAME [--import FILE.mbox]  # syncing; an import goes to the local Stalwart only
 script/stalwart up                # a local JMAP server to sync with, in Docker (its header has the rest)
 script/converse start             # the preview syncing with it, for the /converse skill's made-up people
-script/bundle                     # Waterway.app in target/release/bundle.noindex/
+script/bundle                     # Wavelope.app in target/release/bundle.noindex/
 script/install                    # build and install in /Applications
 script/watch-log                  # follow the installed app's log
 ```
@@ -186,23 +186,23 @@ script/watch-log                  # follow the installed app's log
 
 `script/cargo-link` uses `~/.config/bin/cargo-link-clean` when it's installed, which removes obsolete incremental object files after a link. Without it, it runs `cc`.
 
-`ios/` is a proof of concept of Waterway for iPhone, on sample mail only: see [ios/README.md](ios/README.md).
+`ios/` is a proof of concept of Wavelope for iPhone, on sample mail only: see [ios/README.md](ios/README.md).
 
 `rune-poc/` is the message editor and the message animations built in Rune, to compare with gpui: see [rune-poc/README.md](rune-poc/README.md) and [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md).
 
 ### The app icon
 
-`assets/app-icon/icon.svg` is the icon's master, and every size is drawn from it. After a change to it, run `script/make-icon` and commit what it makes with it: the Mac's `AppIcon.icns` and `Waterway-1024.png`, in the frame of `macos.svg`, and the iPhone's `AppIcon-1024.png`. It needs `brew install librsvg imagemagick`.
+`assets/app-icon/icon.svg` is the icon's master, and every size is drawn from it. After a change to it, run `script/make-icon` and commit what it makes with it: the Mac's `AppIcon.icns` and `Wavelope-1024.png`, in the frame of `macos.svg`, and the iPhone's `AppIcon-1024.png`. It needs `brew install librsvg imagemagick`.
 
 ### Installing, and its log
 
-`script/install` builds the app and swaps it in over the one in /Applications. If Waterway is open, it waits for it to quit and then opens the new build. `--no-build` installs the build there is, and `--to DIR` installs elsewhere and opens nothing. Only the app is replaced: the database, attachments, log and Keychain token stay. A newer build upgrades the database as it opens it, and an older build refuses a database from a newer one.
+`script/install` builds the app and swaps it in over the one in /Applications. If Wavelope is open, it waits for it to quit and then opens the new build. `--no-build` installs the build there is, and `--to DIR` installs elsewhere and opens nothing. Only the app is replaced: the database, attachments, log and Keychain token stay. A newer build upgrades the database as it opens it, and an older build refuses a database from a newer one.
 
 It signs the installed app with the first valid code-signing certificate in your Keychain, so that Always Allow for the token carries over to the next build. Xcode makes one, Apple Development, with a free account. Without a certificate the signature is ad hoc, and macOS asks for the login password again after each new build. Don't share an app signed with your certificate, which can hold your name or email address: `script/bundle` always signs ad hoc.
 
 A new database of mine is empty. Nothing is put there but what I connect, write or import.
 
-The log is `~/Library/Logs/Waterway/Waterway.log`, or `Waterway.log` beside a database named with `--db`. A line has the time, the level, the area and what happened:
+The log is `~/Library/Logs/Wavelope/Wavelope.log`, or `Wavelope.log` beside a database named with `--db`. A line has the time, the level, the area and what happened:
 
 ```text
 2026-12-16 09:12:41.020 INFO  mail         archived email 7
@@ -215,40 +215,40 @@ It has addresses and attachment names, but never a message's text or subject, a 
 
 ### Going back to an earlier state
 
-Every change to the database is kept for 30 days in `Recovery/` beside it (`NAME.Recovery/` for a database not called `mail.sqlite`, beside the file itself if its path is a link), so the database can be put back as it was at any moment since. Quit Waterway first; the binary is `/Applications/Waterway.app/Contents/MacOS/Waterway`, and `--db` names another database.
+Every change to the database is kept for 30 days in `Recovery/` beside it (`NAME.Recovery/` for a database not called `mail.sqlite`, beside the file itself if its path is a link), so the database can be put back as it was at any moment since. Quit Wavelope first; the binary is `/Applications/Wavelope.app/Contents/MacOS/Wavelope`, and `--db` names another database.
 
 ```sh
-Waterway --restore-points                    # what it can be put back to
-Waterway --restore-to '2026-12-17 14:30'     # put back as it was then (or RFC 3339, seconds optional)
-Waterway --restore-to TIME --into FILE       # written to a new file instead, Waterway open or not
-Waterway --vacuum                            # vacuum now
-Waterway --records                           # print the records kept on the server, as JSON
+Wavelope --restore-points                    # what it can be put back to
+Wavelope --restore-to '2026-12-17 14:30'     # put back as it was then (or RFC 3339, seconds optional)
+Wavelope --restore-to TIME --into FILE       # written to a new file instead, Wavelope open or not
+Wavelope --vacuum                            # vacuum now
+Wavelope --records                           # print the records kept on the server, as JSON
 ```
 
-- A restore is refused while Waterway has the database open. It's checked first, written in one transaction and archived as a change of its own, so it can be undone: it prints the time to restore to for that, with its UTC offset.
+- A restore is refused while Wavelope has the database open. It's checked first, written in one transaction and archived as a change of its own, so it can be undone: it prints the time to restore to for that, with its UTC offset.
 - After a restore the sync goes on from there. Mail comes back as the server has it. Contacts, signatures and the other records are written to the server as they were then. Nothing already sent is sent again, and no id is used twice.
 - A copy made with `--into` has no account and nothing queued, so it never syncs. Only you can read the file.
 - Part of the archive that can't be read is left as it is and listed by `--restore-points`. Archiving goes on in a new part, and the rest can still be restored to. A restore to a time only the damaged part has is refused.
-- `--records` only reads, with Waterway open or not, and refuses a database of another version.
+- `--records` only reads, with Wavelope open or not, and refuses a database of another version.
 - `Attachments/` isn't archived. Received files are downloaded again as they're opened.
 - Only the archive checkpoints SQLite's log. If it can't tell that the log is the one it was reading, it starts a new generation instead of leaving a gap a restore could cross.
 - The app vacuums the database as it starts when a quarter of it and at least 64 MiB is free, and not while an account's mail is still coming in. The main window shows a screen of its own meanwhile, and `⌘Q` stops it safely.
 
 ### Syncing with a JMAP server
 
-Settings' Account takes the server (Fastmail's to start with), the username and an API token (in Fastmail: Settings → Privacy & Security). Connect checks the token, then keeps it in the Keychain (service `Waterway: SERVER`), never in a file.
+Settings' Account takes the server (Fastmail's to start with), the username and an API token (in Fastmail: Settings → Privacy & Security). Connect checks the token, then keeps it in the Keychain (service `Wavelope: SERVER`), never in a file.
 
 - A token without Email access is refused. One that can't send, is read-only or can't reach contacts connects, and Settings says what it can't do.
 - Connecting a database that has other mail replaces that mail, after asking. My card, signatures, language rules and settings stay.
 - HTTPS is required for the server and its session's endpoints. HTTP is accepted only on loopback, for testing.
-- **config.toml:** my own database's server and username are also in `~/.config/waterway/config.toml` (or under `XDG_CONFIG_HOME`), in an `[account]` table. It's read as the app starts and as Settings opens. An empty database takes the account it names. Connect writes it, through a symlink, keeping the rest of the file. One that isn't valid TOML is never written over. Databases named with `--db` ignore it.
+- **config.toml:** my own database's server and username are also in `~/.config/wavelope/config.toml` (or under `XDG_CONFIG_HOME`), in an `[account]` table. It's read as the app starts and as Settings opens. An empty database takes the account it names. Connect writes it, through a symlink, keeping the rest of the file. One that isn't valid TOML is never written over. Databases named with `--db` ignore it.
 - `--server URL --user NAME` connects a new database without asking. It never replaces mail or changes an account.
-- `WATERWAY_JMAP_SERVER`, `WATERWAY_JMAP_USER` and `WATERWAY_JMAP_TOKEN` override Settings, which shows them grayed.
+- `WAVELOPE_JMAP_SERVER`, `WAVELOPE_JMAP_USER` and `WAVELOPE_JMAP_TOKEN` override Settings, which shows them grayed.
 
 A token can go in the Keychain from the command line too:
 
 ```sh
-security add-generic-password -s "Waterway: https://api.fastmail.com" -a you@fastmail.com -w
+security add-generic-password -s "Wavelope: https://api.fastmail.com" -a you@fastmail.com -w
 ```
 
 **Mail coming in.** The first sync brings in all the account's mail, 50 messages at a time, newest first, the front drawers' before the rest, and goes on after a quit. After that the server pushes changes, or is asked every 30 seconds where it can't. It's asked every 5 minutes anyway, and a push stream that misses a change sent from here within a minute is started again. The sync state is saved only after its batch is. If the server can't say what changed, the records are read again and each stored message is checked before any is removed. An answer over 256 MiB is asked for again by halves.
@@ -257,31 +257,31 @@ security add-generic-password -s "Waterway: https://api.fastmail.com" -a you@fas
 
 **Where mail is.** Drawers are mailboxes on the server: Inbox, Archive, Junk, Trash, Sent and Drafts by role, the others by name (Get back to, News, News archive, Read later, Blocked), made when first needed.
 
-- Other folders and labels on a message are kept. Mail in a mailbox Waterway doesn't know shows in the archive.
+- Other folders and labels on a message are kept. Mail in a mailbox Wavelope doesn't know shows in the archive.
 - A move made by another app moves the thread here if it's the newest message that came in. Otherwise the message is put back with its thread.
-- `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `waterway_trashed_from_…`, `waterway_blocked_from_…` and `waterway_spam_from_…` say where a thread was before.
+- `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `wavelope_trashed_from_…`, `wavelope_blocked_from_…` and `wavelope_spam_from_…` say where a thread was before.
 - Someone I've written to from another app comes in approved.
 
 **Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, so it isn't sent twice. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
 
-**Records.** What isn't mail is kept on the server too, so another Mac has it: contacts worth keeping, signatures, language rules, the spellchecker's words, three settings (diacritics as you type, full dates, small square images) and when threads went to the Trash. Each is a message in a mailbox called Waterway, which some apps show. The later revision wins between two Macs, and deleting a contact leaves a tombstone for 90 days. See [doc/remote-sync.md](doc/remote-sync.md).
+**Records.** What isn't mail is kept on the server too, so another Mac has it: contacts worth keeping, signatures, language rules, the spellchecker's words, three settings (diacritics as you type, full dates, small square images) and when threads went to the Trash. Each is a message in a mailbox called Wavelope, which some apps show. The later revision wins between two Macs, and deleting a contact leaves a tombstone for 90 days. See [doc/remote-sync.md](doc/remote-sync.md).
 
 **The address book.** With a token that reaches contacts, approved contacts and I are cards in it, so Fastmail's spam filter and the phone know them.
 
-- Waterway changes only the name, company, addresses, language and picture on a card.
+- Wavelope changes only the name, company, addresses, language and picture on a card.
 - A card or an address added elsewhere approves that person, unless they're blocked or a spammer. A card deleted elsewhere makes them a new sender again, unless another card has an address of theirs.
-- Leaving Approved deletes the cards Waterway made. Cards made elsewhere are never deleted.
+- Leaving Approved deletes the cards Wavelope made. Cards made elsewhere are never deleted.
 - News senders are in a group card, News. Settings has a Sieve rule to paste in Fastmail so their mail is filed while the Mac is off.
 
 **The local server.** `script/stalwart` runs [Stalwart](https://stalw.art) in Docker, sealed: no route out, reachable only on `127.0.0.1:18080`, delivering only to example.com. Each command that starts or uses it checks the seal and stops if it's broken.
 
 ### Importing from HEY
 
-`--import FILE` puts the mail in HEY's mbox export on the account the database syncs with, and makes its senders contacts. Quit Waterway, look at a dry run, then import:
+`--import FILE` puts the mail in HEY's mbox export on the account the database syncs with, and makes its senders contacts. Quit Wavelope, look at a dry run, then import:
 
 ```sh
-/Applications/Waterway.app/Contents/MacOS/Waterway --import ~/Downloads/HEY.mbox --dry-run
-/Applications/Waterway.app/Contents/MacOS/Waterway --import ~/Downloads/HEY.mbox
+/Applications/Wavelope.app/Contents/MacOS/Wavelope --import ~/Downloads/HEY.mbox --dry-run
+/Applications/Wavelope.app/Contents/MacOS/Wavelope --import ~/Downloads/HEY.mbox
 ```
 
 The export says nothing of HEY's boxes, so places are worked out from the mail ([doc/hey-import.md](doc/hey-import.md)):
@@ -290,9 +290,9 @@ The export says nothing of HEY's boxes, so places are worked out from the mail (
 - Senders of newsletters are put in the news, their mail in News archive.
 - A sender first seen in the export's last 30 days, never written to, is a new sender, their mail unread in Sort through.
 - Everyone else is approved, their mail in the archive.
-- A sender Waterway already knows stays as they are, and their mail goes where theirs goes.
+- A sender Wavelope already knows stays as they are, and their mail goes where theirs goes.
 
-Messages are matched by Message-ID, so an import can be stopped, repeated or followed by a newer export, and only what's new is added. Nothing is ever removed. A read-only token is refused. A dry run only reads, here and on the server, and works with Waterway open.
+Messages are matched by Message-ID, so an import can be stopped, repeated or followed by a newer export, and only what's new is added. Nothing is ever removed. A read-only token is refused. A dry run only reads, here and on the server, and works with Wavelope open.
 
 ## Keyboard
 
@@ -389,8 +389,8 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 
 Two crates. Each file's own header says more.
 
-- **`core/`** (`waterway-core`) is everything but the screens. It has no gpui in it, so an iPhone app or another framework could be built on it. `script/check-core` makes sure of that, and that it builds for an iPhone.
-- **`src/`** (`waterway`) is the Mac app, in gpui. It draws what the core has and passes on what's done.
+- **`core/`** (`wavelope-core`) is everything but the screens. It has no gpui in it, so an iPhone app or another framework could be built on it. `script/check-core` makes sure of that, and that it builds for an iPhone.
+- **`src/`** (`wavelope`) is the Mac app, in gpui. It draws what the core has and passes on what's done.
 
 A module in both, like `mail.rs`, is the core's logic there, and what gpui needs of it here: a global, events, a background task. The app calls the core's modules as its own (`crate::rich`), and the open database is `cx.store()`. What the core has to say comes back as a value, or through a channel the app drains on its main thread (`sync::start`).
 
@@ -513,7 +513,7 @@ Paths are under `src/`.
 
 ## Storage
 
-`~/Library/Application Support/Waterway/` has `mail.sqlite` (WAL), `Attachments/` (downloads and drafts' files, a private folder each) and `Recovery/`. What no message names any more is cleared from `Attachments/` as the app starts.
+`~/Library/Application Support/Wavelope/` has `mail.sqlite` (WAL), `Attachments/` (downloads and drafts' files, a private folder each) and `Recovery/`. What no message names any more is cleared from `Attachments/` as the app starts.
 
 - **Threads.** Every message is in a thread, and `threads.mailbox` is where it is, one place only. It's empty for a thread of only mine. A message's role (`received`, `sent`, `draft`) and its thread's place give its mailbox (`Role::mailbox_in`). `trashed_from`, `blocked_from` and `spam_from` remember where a thread was. Triggers keep `latest_at` and `arrived_at`.
 - **Messages** keep their HTML as it came, their header section, what the sheet shows (`rich`, JSON), plain text for search and a preview. `emails_search` is an FTS5 index kept by triggers.
@@ -538,7 +538,7 @@ script/cargo-link-test            # script/cargo-link, on fixtures and real buil
 script/prune-e2e-runs-test        # script/prune-e2e-runs, on fixtures
 ```
 
-Before each commit: formatting, both Clippy runs, `cargo test`, and after a change in `core/` `script/check-core`. From the root, Cargo goes over both crates. `cargo test -p waterway-core` runs the core's tests alone. After a UI change: `script/ui-test`, `script/vm/e2e core` and the scenarios it touches. After a change to the sync: `script/stalwart test`. Before merging a phase: `script/vm/e2e full`.
+Before each commit: formatting, both Clippy runs, `cargo test`, and after a change in `core/` `script/check-core`. From the root, Cargo goes over both crates. `cargo test -p wavelope-core` runs the core's tests alone. After a UI change: `script/ui-test`, `script/vm/e2e core` and the scenarios it touches. After a change to the sync: `script/stalwart test`. Before merging a phase: `script/vm/e2e full`.
 
 **Off screen.** `script/ui-test` runs each scenario (`src/ui_tests/`) in a process of its own, on a new database, in the app's own window at -10000,-10000. Keys go straight to gpui, time is gpui's test clock, and checks read the log, the database and the test clipboard. Nothing shows on screen or reaches past the app. The window is never active, so focus and blur, macOS's text system, keyboard layouts and real windows are the VM's to test. Logs, databases and pictures are in `target/ui-tests/<scenario>/`.
 

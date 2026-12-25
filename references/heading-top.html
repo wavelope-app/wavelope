@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: headings nearer the top</title>
+<title>Wavelope: headings nearer the top</title>
 <!--
   A list's name (mail_list.rs `title`: Sort through, underlined in its drawer's color) and a
   thread's subject (email_view.rs, the heading over its sheets) brought closer to the toolbar.
@@ -29,10 +29,10 @@
   and shades the fade. What's picked is kept in localStorage.
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -126,7 +126,7 @@
   .win {
     overflow: hidden; border-radius: 12px; display: flex; flex-direction: column;
     background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.55), 0 10px 30px oklch(0 0 0 / 0.22);
     user-select: none; -webkit-user-select: none;
   }
@@ -390,13 +390,13 @@ function outline(width) {
 const measure = document.createElement('canvas').getContext('2d');
 function textWidth(text, font) { measure.font = font; return measure.measureText(text).width; }
 function underline(text, color) {
-  const w = textWidth(text, '700 33.6px "Waterway Sans"') + 2 * UL.overhang;
+  const w = textWidth(text, '700 33.6px "Wavelope Sans"') + 2 * UL.overhang;
   return `<svg class="ul" width="${w.toFixed(1)}" viewBox="0 0 ${w.toFixed(1)} ${UL.below + UL.thickness}"><path d="${outline(w)}" fill="${color}"/></svg>`;
 }
 
 // ---- Sample mail (src/sample.rs) ----
 const ROWS = [
-  { n: 3, from: 'GitHub', subj: '[waterway] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', flags: 'unread sel' },
+  { n: 3, from: 'GitHub', subj: '[wavelope] Build failed on main', pv: 'The build for commit 232e3e1 on main failed. cargo test: 1 failed, 41 passed store::tests::search…', flags: 'unread sel' },
   { n: 11, from: 'Sarah Novak', subj: 'Q4 numbers', pv: 'Hey, Here are the Q4 numbers so far. Revenue is up 12% on Q3, mostly from the annual…', flags: 'unread clip' },
   { n: 7, from: 'Jana Kováčová', subj: 'Večera v sobotu?', pv: 'Ahoj, máte v sobotu večer čas? Chceli by sme vás pozvať na večeru, konečne sme dok…', flags: 'unread' },
   { n: 5, from: 'Tomáš Horváth', subj: 'Faktúra 2026/11', pv: 'Dobrý deň, v prílohe posielam faktúru za vedenie účtovníctva za november. Splatnosť je…', flags: 'unread clip' },
@@ -441,7 +441,7 @@ function bar(back) {
 }
 
 const LIST_LINE = 42, SUBJECT_LINE = 39.9;
-const TITLE_FONT = '700 33.6px "Waterway Sans"', SUBJECT_FONT = '700 31.5px "Waterway Sans"';
+const TITLE_FONT = '700 33.6px "Wavelope Sans"', SUBJECT_FONT = '700 31.5px "Wavelope Sans"';
 const SUBJECT = 'Proposal: website redesign';
 
 // What's laid over the page: where the heading is now (dashed), the room above it measured,
@@ -495,7 +495,7 @@ function fit(html, width, height, scale, crop) {
 }
 
 // ---- State ----
-const KEY = 'waterway-heading-top';
+const KEY = 'wavelope-heading-top';
 const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
 const state = {
   mode: saved.mode || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),

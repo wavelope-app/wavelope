@@ -10,7 +10,7 @@ use crate::store::StoreContext as _;
 use crate::text_field;
 
 pub fn run(ui: &mut Ui) -> Checked {
-    let build = ui.id_of("[waterway] Build failed on main");
+    let build = ui.id_of("[wavelope] Build failed on main");
 
     ui.step("Delete: to the Trash, a drawer, and back");
     let selected = ui.selected();

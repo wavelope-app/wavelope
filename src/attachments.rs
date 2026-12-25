@@ -38,7 +38,7 @@ pub fn open(
         let opening = (fetched.clone())
             .map_err(anyhow::Error::msg)
             .and_then(|path| Ok(path.canonicalize()?))
-            // Downloaded by an older Waterway, it isn't marked yet.
+            // Downloaded by an older Wavelope, it isn't marked yet.
             .and_then(|path| crate::quarantine::mark(&path).map(|()| path))
             .map(|path| crate::opening::file(&path, None, cx));
         cx.spawn(async move |cx| {

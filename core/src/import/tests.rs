@@ -300,7 +300,7 @@ fn each_message_goes_where_its_sender_says_and_mine_to_sent() {
 #[test]
 fn mine_is_what_went_from_an_address_mail_came_to_and_wasnt_delivered() {
     let mail = [
-        // Sent from an address of mine Waterway doesn't know: one HEY delivered to.
+        // Sent from an address of mine Wavelope doesn't know: one HEY delivered to.
         (
             OLD,
             "From: old-me@example.org\nTo: Bob <bob@example.com>\nMessage-ID: <1@example.com>\n\
@@ -490,13 +490,13 @@ fn what_the_server_has_is_left_out_and_a_sender_known_here_stays_as_they_are() {
                 "Blocked one",
                 Mailbox::Blocked,
                 true,
-                vec!["waterway_blocked_from_archive".to_string()]
+                vec!["wavelope_blocked_from_archive".to_string()]
             ),
             (
                 "Spam",
                 Mailbox::Junk,
                 true,
-                vec!["waterway_spam_from_archive".to_string()]
+                vec!["wavelope_spam_from_archive".to_string()]
             ),
             ("News here", Mailbox::NewsArchive, true, vec![]),
             ("Approved here", Mailbox::Archive, true, vec![]),

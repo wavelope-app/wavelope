@@ -31,7 +31,7 @@ use crate::margin;
 use crate::store::EmailId;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
-pub use waterway_core::memo::*;
+pub use wavelope_core::memo::*;
 
 /// From the labels' column to the names.
 const LABEL_GAP: f32 = 16.;

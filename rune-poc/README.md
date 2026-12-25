@@ -1,4 +1,4 @@
-# Waterway's editor and animations in Rune, a proof of concept
+# Wavelope's editor and animations in Rune, a proof of concept
 
 The Mac app's message editor and message animations built in [Rune](https://github.com/anomalyco/rune), to compare with gpui: [doc/rune-vs-gpui.md](../doc/rune-vs-gpui.md) has the result. The mail is a sample, in memory. Nothing is sent, synced or saved to disk, and quitting forgets it all.
 

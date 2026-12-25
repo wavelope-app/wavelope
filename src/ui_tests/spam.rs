@@ -181,7 +181,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step(
         "An approved sender's message archived, then moved to Spam: the band's Not spam takes it back to the archive",
     );
-    let build = ui.id_of("[waterway] Build passed on main");
+    let build = ui.id_of("[wavelope] Build passed on main");
     ui.key_logs("escape", "Escape: Spam's list", "showed list")?;
     ui.key_logs("shift-a", "⇧A shows the archive", "showed tab archive")?;
     let newer = ui.sql(&format!(

@@ -421,7 +421,7 @@ pub(super) fn new_message_id(from: &str, id: EmailId, at: DateTime<Utc>) -> Stri
     use std::hash::{BuildHasher, RandomState};
     let random = RandomState::new().hash_one((id, at));
     let domain = match address::domain(from) {
-        domain if domain.is_empty() => "waterway.invalid".to_string(),
+        domain if domain.is_empty() => "wavelope.invalid".to_string(),
         domain => domain,
     };
     format!("<{}.{id}.{random:016x}@{domain}>", at.timestamp_millis())

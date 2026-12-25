@@ -1,4 +1,4 @@
-//! The account the database syncs with (`waterway_core::account`), in the app: what names it, what
+//! The account the database syncs with (`wavelope_core::account`), in the app: what names it, what
 //! its token may do, and connecting another in Settings (`settings_page/account.rs`).
 //!
 //! Connecting stops the sync (`sync::stop`) and starts it again with the account. A database with
@@ -11,8 +11,8 @@ use gpui::{App, Global, Task};
 
 use crate::jmap::Access;
 use crate::store::{StoreContext as _, SyncAccount};
-use waterway_core::account as core;
-pub use waterway_core::account::{Connecting, Overrides, limits, token_for};
+use wavelope_core::account as core;
+pub use wavelope_core::account::{Connecting, Overrides, limits, token_for};
 
 /// What the environment says of the account, for as long as the app runs (`set_overrides`).
 struct Given(Overrides);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the app icon's water</title>
+<title>Wavelope: the app icon's water</title>
 <!--
   The second round, after app-icon.html: the paper letter kept as it is, and other water under it.
   Each is drawn here as SVG, so the one picked can go in as the new master,
@@ -165,7 +165,7 @@ const VARIATIONS = [
   { id: "foam-line", name: "Foam line", about: "The rolling swell with foam along the one crest that carries the letter. It keeps some white water without a curl.",
     watch: "The foam is thin, and gone by 16 px.",
     behind: fill(sea(ROLL.back), "light"), front: fill(sea(ROLL.mid), "middle") + fill(foam(ROLL.mid, [2], 40), "white") + fill(sea(ROLL.front), "deep") },
-  { id: "current", name: "Current", about: "A waterway more than a sea: one stream comes in on the left and widens as it carries the letter up and out.",
+  { id: "current", name: "Current", about: "A wavelope more than a sea: one stream comes in on the left and widens as it carries the letter up and out.",
     watch: "The furthest from a wave, the nearest to the name.",
     behind: fill(`M0 520C260 700 640 640 1024 300${down}`, "pale") + fill(`M0 570C260 760 660 720 1024 440${down}`, "light"),
     front: fill(`M0 625C250 815 680 800 1024 585${down}`, "middle") + fill(`M0 690C240 870 690 890 1024 745${down}`, "blue") + fill(`M0 765C230 930 700 975 1024 900${down}`, "deep") },
@@ -192,7 +192,7 @@ function art(v, sky) {
   const w = WATER;
   const place = v.place || "translate(519 680) scale(1.08) translate(-519 -680)";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<title>Waterway</title>
+<title>Wavelope</title>
 <defs>
 ${across("sky", 430, 0, 560, 640, ...SKIES[sky][1])}
 ${across("pale", 0, 520, 1024, 400, ...w.pale)}
@@ -230,7 +230,7 @@ ${across("flap", 470, 280, 510, 570, "#fefdf9", "#f8f6f0", "#fefdf9")}
 
 // assets/app-icon/icon.svg as these were drawn.
 const BEFORE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <title>Waterway</title>
+  <title>Wavelope</title>
   <defs>
     <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="430" y1="0" x2="560" y2="640">
       <stop offset="0" stop-color="#56bbfe"/><stop offset=".45" stop-color="#2d9bf8"/><stop offset="1" stop-color="#036fe0"/>

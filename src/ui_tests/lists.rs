@@ -9,17 +9,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals(
         "the newest",
         selected.as_str(),
-        "[waterway] Build failed on main",
+        "[wavelope] Build failed on main",
     )?;
 
     ui.step("j and k move through the list; l has nowhere to jump; G and g go to its ends");
     for (keys, what, subject) in [
         ("j", "j selects the next message", "Q4 numbers"),
-        ("k", "k goes back", "[waterway] Build failed on main"),
+        ("k", "k goes back", "[wavelope] Build failed on main"),
         (
             "l",
             "l stays: no section after this one",
-            "[waterway] Build failed on main",
+            "[wavelope] Build failed on main",
         ),
         (
             "shift-g",
@@ -29,7 +29,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         (
             "g",
             "g back to the first",
-            "[waterway] Build failed on main",
+            "[wavelope] Build failed on main",
         ),
         (
             "j j j",

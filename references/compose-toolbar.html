@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: the compose toolbar, apart from the text</title>
+<title>Wavelope: the compose toolbar, apart from the text</title>
 <!--
   The operator: "Let's work on the write/reply/forward email form, via HTML mockups. I want to
   improve the toolbar, with language switcher, send buttons and I want to add text formatting
@@ -88,10 +88,10 @@
   it (#way=pill&case=reply&theme=dark&caret=text&lang=sk).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -153,7 +153,7 @@
   .win {
     position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
     display: flex; flex-direction: column; background: var(--background); color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
   }
   .win ::selection { background: var(--selection); }
@@ -212,7 +212,7 @@
   .row.subj .fieldbox { min-height: 24.15px; }
   input.f {
     flex: 1 0 60px; min-width: 60px; height: 24.15px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text);
-    font: 400 16.8px/24.15px 'Waterway Sans', sans-serif; caret-color: var(--accent);
+    font: 400 16.8px/24.15px 'Wavelope Sans', sans-serif; caret-color: var(--accent);
   }
   input.f::placeholder { color: var(--placeholder); }
   .pl {
@@ -223,7 +223,7 @@
   .pl .x svg { width: 14px; height: 14px; }
   .pl .x:hover { opacity: 1; background: color-mix(in oklab, currentColor 16%, transparent); }
   .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
-  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; }
+  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Wavelope Sans', sans-serif; cursor: pointer; }
   .lnk:hover { background: var(--hover); color: var(--text); }
 
   /* The text: rich.rs's subset, as the editor draws it (text_field.rs) */
@@ -244,7 +244,7 @@
     font-size: 13.65px; line-height: 20px; color: var(--secondary); cursor: pointer; user-select: none;
   }
   .reveal:hover { color: var(--text); }
-  .reveal kbd { padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); font: 400 11.55px/15.75px 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .reveal kbd { padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); font: 400 11.55px/15.75px 'Wavelope Sans', sans-serif; color: var(--secondary); }
   .quoted { display: none; margin-top: 14px; font-size: 20px; line-height: 31px; color: var(--secondary); cursor: default; }
   .quoted.open { display: block; }
   .quoted .qb { padding-left: 12px; box-shadow: inset 2px 0 0 var(--border); }
@@ -254,7 +254,7 @@
   /* ui::key_button: its key on a keycap, then its label */
   .kb {
     position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Waterway Sans', sans-serif; color: var(--text);
+    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Wavelope Sans', sans-serif; color: var(--text);
     white-space: nowrap; cursor: pointer;
   }
   .kb:hover { background: var(--hover); }
@@ -267,7 +267,7 @@
   .kb:active, .kb.pressed, .ib.pressed { transform: translateY(0.5px); filter: brightness(0.95); }
   kbd.cap {
     flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
-    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', -apple-system, sans-serif; color: var(--secondary);
+    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Wavelope Sans', -apple-system, sans-serif; color: var(--secondary);
   }
   kbd.cap.long { padding: 0 3px; font-size: 9.98px; }
   .kb.primary kbd.cap { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
@@ -302,7 +302,7 @@
   /* The language as a small menu: its icon, its name, a chevron */
   .lm {
     position: relative; flex: none; height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: 999px; background: transparent; display: inline-flex; align-items: center; gap: 6px;
-    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+    font: 500 15.75px 'Wavelope Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
   }
   .lm > svg { flex: none; }
   .lm > svg:nth-of-type(1) { width: 17px; height: 17px; color: var(--icon); }
@@ -314,7 +314,7 @@
   .dd {
     position: relative; flex: none; height: 35.7px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface); display: inline-flex; align-items: center; gap: 6px;
-    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+    font: 500 15.75px 'Wavelope Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
   }
   .dd > svg { flex: none; color: var(--icon); }
   .dd > svg:nth-of-type(1) { width: 15.75px; height: 15.75px; }
@@ -326,7 +326,7 @@
   .hk {
     display: none; position: absolute; z-index: 6; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap;
     padding: 0 4px; border-radius: 4px; border: 1px solid var(--border); background: var(--sheet);
-    font: 600 11.55px/17px 'Waterway Sans', sans-serif; color: var(--secondary); pointer-events: none; box-shadow: var(--pill-sh);
+    font: 600 11.55px/17px 'Wavelope Sans', sans-serif; color: var(--secondary); pointer-events: none; box-shadow: var(--pill-sh);
   }
   .keys .hk { display: block; }
   .up .hk { top: auto; bottom: calc(100% + 5px); }
@@ -336,7 +336,7 @@
   [data-tip]::after {
     content: attr(data-tip) "   " attr(data-key); position: absolute; z-index: 20; left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
     width: max-content; max-width: 320px; white-space: pre; text-align: left; padding: 4px 8px; border-radius: 6px;
-    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Waterway Sans', -apple-system, sans-serif;
+    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Wavelope Sans', -apple-system, sans-serif;
     box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.1s, visibility 0s 0.1s;
   }
   [data-tip]:hover::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.45s, visibility 0s 0.45s; }
@@ -365,7 +365,7 @@
   .drawers.sunk { transform: translateY(60px); opacity: 0; }
   .dr { height: 33.6px; display: flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; border-radius: 999px; white-space: nowrap; font-size: 16.8px; font-weight: 500; color: var(--toolbar-text); background: var(--drawer-field); box-shadow: var(--ghost-sh); }
   .dr .cnt { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 13.65px; font-weight: 700; background: var(--drawer-count); color: var(--drawer-count-text); }
-  .dr kbd { min-width: 20px; height: 20px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Waterway Sans', sans-serif; color: var(--secondary); }
+  .dr kbd { min-width: 20px; height: 20px; padding: 0 4px; display: inline-grid; place-items: center; border-radius: 5px; border: 1px solid var(--border); font: 600 11.55px/1 'Wavelope Sans', sans-serif; color: var(--secondary); }
 
   /* ---- 1. Now: compose.rs's row ---- */
   .now-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 30px; cursor: default; }
@@ -405,7 +405,7 @@
   .strip .lq { margin-left: auto; }
   .lq {
     position: relative; flex: none; height: 32px; padding: 0 5px 0 8px; border: 0; border-radius: 8px; background: transparent; display: inline-flex; align-items: center; gap: 7px;
-    font: 500 15.75px 'Waterway Sans', sans-serif; color: var(--text); cursor: pointer; white-space: nowrap;
+    font: 500 15.75px 'Wavelope Sans', sans-serif; color: var(--text); cursor: pointer; white-space: nowrap;
   }
   .lq > svg { flex: none; width: 17px; height: 17px; color: var(--icon); }
   .lq:hover { background: var(--hover); }
@@ -442,7 +442,7 @@
   .side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; cursor: default; }
   .sb {
     position: relative; height: 35.7px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 5px; border: 0; border-radius: 8px; background: transparent;
-    color: var(--text); font: 400 15.75px 'Waterway Sans', sans-serif; cursor: pointer; text-align: left; white-space: nowrap;
+    color: var(--text); font: 400 15.75px 'Wavelope Sans', sans-serif; cursor: pointer; text-align: left; white-space: nowrap;
   }
   .sb .kcol { flex: none; width: 35.7px; display: flex; justify-content: center; }
   .sb kbd.cap { background: var(--background); }

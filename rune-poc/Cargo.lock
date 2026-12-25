@@ -969,7 +969,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "waterway-rune-poc"
+name = "wavelope-rune-poc"
 version = "0.1.0"
 dependencies = [
  "rune",

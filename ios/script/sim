@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Waterway for the iOS Simulator, installs it on the booted simulator (booting one first if
+# Builds Wavelope for the iOS Simulator, installs it on the booted simulator (booting one first if
 # none is) and opens it.
 #
 #   script/sim                  the booted simulator, or the newest iPhone Pro
@@ -8,9 +8,9 @@ set -euo pipefail
 source "$(dirname "$0")/xcode-env"
 
 device="${1:-}"
-xcodebuild -project "$PROJECT" -scheme Waterway -configuration Release -sdk iphonesimulator \
+xcodebuild -project "$PROJECT" -scheme Wavelope -configuration Release -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" -quiet build
-app="$DERIVED/Build/Products/Release-iphonesimulator/Waterway.app"
+app="$DERIVED/Build/Products/Release-iphonesimulator/Wavelope.app"
 
 if [[ -n "$device" ]]; then
   xcrun simctl boot "$device" 2>/dev/null || true
@@ -37,4 +37,4 @@ xcrun simctl install "$target" "$app"
 id="$(bundle_id "$app")"
 xcrun simctl terminate "$target" "$id" 2>/dev/null || true
 xcrun simctl launch "$target" "$id" >/dev/null
-echo "Waterway is open in the Simulator."
+echo "Wavelope is open in the Simulator."

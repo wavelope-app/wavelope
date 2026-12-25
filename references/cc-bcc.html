@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterway: Cc and Bcc, hidden till asked for</title>
+<title>Wavelope: Cc and Bcc, hidden till asked for</title>
 <!--
   Phase 5.3, the first bullet: Cc and Bcc hidden by default while writing (a new message, a
   reply, a draft), and a way to bring them out. compose.rs draws four rows now, To, Cc, Bcc and
@@ -51,7 +51,7 @@
     Cc showing with the three Sarah copied (Phase 5.3 makes every reply a reply to all, so this is
     the common case in a group thread); a draft saved with a Bcc.
 
-  Recommended: 3, Keys shown in To, with 4's typed cc: on top. Waterway is keyboard first (plain
+  Recommended: 3, Keys shown in To, with 4's typed cc: on top. Wavelope is keyboard first (plain
   letters for mail, ⌘ keys while writing, every button led by its key), and a copy is the rare
   case: most mail goes to one person. So nothing is drawn for it on every sheet; while To has the
   cursor (where a new message starts) or the mouse rests on it, the keys show in keycaps, which is
@@ -73,10 +73,10 @@
   localStorage; a link can say it (#way=typed&scene=reply&theme=dark&keys=shift&left=stay).
 -->
 <style>
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
-  @font-face { font-family: 'Waterway Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
 
   /* The page around the window: neutral grey, so it doesn't tint what's judged. */
   :root {
@@ -157,7 +157,7 @@
     display: flex; flex-direction: column;
     background: linear-gradient(180deg in oklab, var(--frame-top), var(--frame-bottom));
     color: var(--text);
-    font-family: 'Waterway Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
     box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.6), 0 18px 50px oklch(0 0 0 / 0.30);
   }
   .win code { font: 400 0.94em ui-monospace, "SF Mono", Menlo, monospace; }
@@ -214,10 +214,10 @@
     flex: 1 0 40px; min-width: 40px; height: 29.9px; border: 0; outline: 0; padding: 0 2px; background: transparent; color: var(--text);
     font: 400 16.8px/24.15px ui-monospace, "SF Mono", Menlo, monospace; caret-color: var(--accent);
   }
-  input.typing::placeholder, input.subject::placeholder { color: var(--placeholder); font-family: 'Waterway Sans', sans-serif; }
+  input.typing::placeholder, input.subject::placeholder { color: var(--placeholder); font-family: 'Wavelope Sans', sans-serif; }
   input.subject {
     flex: 1; min-width: 0; height: 24.15px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text);
-    font: 400 16.8px/24.15px 'Waterway Sans', sans-serif; caret-color: var(--accent);
+    font: 400 16.8px/24.15px 'Wavelope Sans', sans-serif; caret-color: var(--accent);
   }
   .body { padding-top: 22px; min-height: 84px; font-size: 20px; line-height: 31px; outline: none; caret-color: var(--accent); }
   .body:empty::before { content: attr(data-placeholder); color: var(--placeholder); }
@@ -229,7 +229,7 @@
   /* ui::key_button: its key in a keycap, then its label */
   .btn {
     display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Waterway Sans', sans-serif; color: var(--text);
+    border: 1px solid var(--border); background: var(--sheet); font: 500 15.75px/21px 'Wavelope Sans', sans-serif; color: var(--text);
     white-space: nowrap; cursor: pointer;
   }
   .btn:hover { background: var(--hover); }
@@ -238,7 +238,7 @@
   .btn.send:hover { background: color-mix(in oklab, var(--accent) 88%, transparent); }
   kbd.cap {
     flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
-    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Waterway Sans', -apple-system, sans-serif; color: var(--secondary);
+    border: 1px solid var(--border); background: var(--sheet); font: 600 12.6px/1 'Wavelope Sans', -apple-system, sans-serif; color: var(--secondary);
   }
   kbd.cap.long { padding: 0 3px; font-size: 9.98px; }
   .btn.send kbd.cap { background: var(--accent); border-color: color-mix(in oklab, var(--accent-text) 45%, transparent); color: var(--accent-text); }
@@ -294,12 +294,12 @@
   .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
   .lnk {
     height: 27px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary);
-    font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer;
+    font: 500 14.7px 'Wavelope Sans', sans-serif; cursor: pointer;
   }
   .lnk:hover { background: var(--hover); color: var(--text); }
   .kc {
     height: 29px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 3px; border: 0; border-radius: 8px;
-    background: transparent; color: var(--secondary); font: 500 14.7px 'Waterway Sans', sans-serif; cursor: pointer; white-space: nowrap;
+    background: transparent; color: var(--secondary); font: 500 14.7px 'Wavelope Sans', sans-serif; cursor: pointer; white-space: nowrap;
   }
   .kc:hover { background: var(--hover); color: var(--text); }
   .kc.static { cursor: default; }
@@ -379,7 +379,7 @@
   [data-tip]::after {
     content: attr(data-tip); position: absolute; z-index: 20; left: 50%; top: calc(100% + 7px); transform: translateX(-50%);
     width: max-content; max-width: 360px; white-space: pre-line; text-align: left; padding: 7px 10px; border-radius: 8px;
-    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Waterway Sans', -apple-system, sans-serif;
+    background: var(--tip); color: var(--tip-text); font: 500 13.65px/1.4 'Wavelope Sans', -apple-system, sans-serif;
     box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden;
     transition: opacity 0.1s, visibility 0s 0.1s;
   }
@@ -561,7 +561,7 @@ const LABEL = { to: 'To', cc: 'Cc', bcc: 'Bcc' };
 
 // MARK: State
 
-const SAVED = 'waterway-cc-bcc';
+const SAVED = 'wavelope-cc-bcc';
 const DEFAULTS = { theme: 'light', keys: 'alt', left: 'hide', way: 'keys', scene: 'new' };
 const state = Object.assign({}, DEFAULTS,
   JSON.parse(localStorage.getItem(SAVED) || '{}'),

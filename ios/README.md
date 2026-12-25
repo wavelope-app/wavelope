@@ -1,4 +1,4 @@
-# Waterway for iPhone, a proof of concept
+# Wavelope for iPhone, a proof of concept
 
 The screens of `references/ios-poc.html` built in [Rune](https://github.com/anomalyco/rune), a Rust framework that draws everything itself (Metal, its own layout, text and springs). It's the Mac app's page made narrow: a drawer's list, a thread's page and the three drawers along the bottom, in Linen or Warm graphite as the phone is light or dark. The mail is the mockup's sample, in SQLite on the phone. Nothing syncs.
 
@@ -42,13 +42,13 @@ ios/script/device                    # the iPhone connected, signed with the tea
 ios/script/device --team ABCDE12345  # with that team, if Xcode knows more than one
 ```
 
-It finds the team, writes it and a bundle identifier of its own to `xcode/Local.xcconfig` (not in Git), builds for the iPhone with automatic signing (registering the iPhone with the team), installs it and opens it. The first time, with a free account, iOS won't open an app from an unknown developer: on the iPhone open Settings › General › VPN & Device Management, tap your Apple Account under Developer App, and Trust it. Then open Waterway from the Home Screen. After the first time, the iPhone can be on the same Wi-Fi instead of the cable.
+It finds the team, writes it and a bundle identifier of its own to `xcode/Local.xcconfig` (not in Git), builds for the iPhone with automatic signing (registering the iPhone with the team), installs it and opens it. The first time, with a free account, iOS won't open an app from an unknown developer: on the iPhone open Settings › General › VPN & Device Management, tap your Apple Account under Developer App, and Trust it. Then open Wavelope from the Home Screen. After the first time, the iPhone can be on the same Wi-Fi instead of the cable.
 
-Or with Xcode itself: open `xcode/Waterway.xcodeproj`, pick your team under the Waterway target's Signing & Capabilities (and a bundle identifier of your own, as they're unique across all teams), pick the iPhone in the toolbar and Run.
+Or with Xcode itself: open `xcode/Wavelope.xcodeproj`, pick your team under the Wavelope target's Signing & Capabilities (and a bundle identifier of your own, as they're unique across all teams), pick the iPhone in the toolbar and Run.
 
 ## How it's built
 
-`xcode/Waterway.xcodeproj` is an app target with no sources of its own: its Build Rust phase (`script/xcode-rust`) builds the `waterway-ios` binary with Cargo for the simulator or the iPhone and puts it in the bundle, then the asset catalog (the app icon) is added and Xcode signs it. Rune's iOS host starts it (`UIApplicationMain`, the scene delegate named in `xcode/Info.plist`). The crate has its own workspace, apart from the Mac app's.
+`xcode/Wavelope.xcodeproj` is an app target with no sources of its own: its Build Rust phase (`script/xcode-rust`) builds the `wavelope-ios` binary with Cargo for the simulator or the iPhone and puts it in the bundle, then the asset catalog (the app icon) is added and Xcode signs it. Rune's iOS host starts it (`UIApplicationMain`, the scene delegate named in `xcode/Info.plist`). The crate has its own workspace, apart from the Mac app's.
 
 | File | |
 |---|---|
@@ -60,7 +60,7 @@ Or with Xcode itself: open `xcode/Waterway.xcodeproj`, pick your team under the 
 | `src/body.rs`, `src/when.rs` | a message's text cut into paragraphs, lists, its signature and its quote; times and sizes |
 | `src/art.rs`, `src/theme.rs` | Lucide's icons, faces, the folded corner, the line under a name, the empty drawers' drawings, the envelope's flap; the colours and shadows |
 
-The database is `Library/Application Support/waterway-poc.sqlite` in the app's own folder on the phone. On the Mac, `cargo run` opens the app in a window on a scratch file in the temporary folder (`-- --db PATH` for another), and headless runs start from the sample each time.
+The database is `Library/Application Support/wavelope-poc.sqlite` in the app's own folder on the phone. On the Mac, `cargo run` opens the app in a window on a scratch file in the temporary folder (`-- --db PATH` for another), and headless runs start from the sample each time.
 
 ## Checks
 

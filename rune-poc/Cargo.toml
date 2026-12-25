@@ -1,15 +1,15 @@
 [package]
-name = "waterway-rune-poc"
+name = "wavelope-rune-poc"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Waterway's message editor and message animations: a proof of concept in Rune"
+description = "Wavelope's message editor and message animations: a proof of concept in Rune"
 
 [lib]
-name = "waterway_rune_poc"
+name = "wavelope_rune_poc"
 
 [[bin]]
-name = "waterway-rune-poc"
+name = "wavelope-rune-poc"
 path = "src/main.rs"
 
 [dependencies]

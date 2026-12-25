@@ -5,7 +5,7 @@
 //! log be checkpointed. From a base and the commits after it the database is built again as of
 //! any of them (`restore.rs`); once a day the archive is kept to the window (`maintain.rs`).
 //!
-//! It's restored from the command line, with Waterway quit (`--restore-points`, `--restore-to`):
+//! It's restored from the command line, with Wavelope quit (`--restore-points`, `--restore-to`):
 //! in place, written into the database in one transaction, which the archive keeps as one more
 //! commit, so restoring to before it undoes it; or into a copy to look at (`--into`), which never
 //! syncs. A database that syncs goes on from the state restored: what's on the server comes back
@@ -126,14 +126,14 @@ pub struct Prepared {
     archiving: Archiving,
 }
 
-/// What a second Waterway on a database says, and a command that needs it quit.
-const OPEN_ALREADY: &str = "Waterway has this database open: quit it first";
+/// What a second Wavelope on a database says, and a command that needs it quit.
+const OPEN_ALREADY: &str = "Wavelope has this database open: quit it first";
 
-/// How long a Waterway starting waits for the one before it, which may still be archiving as it
+/// How long a Wavelope starting waits for the one before it, which may still be archiving as it
 /// quits.
 const QUITTING: Duration = Duration::from_secs(5);
 
-/// Ready to archive `database`, before the app opens (and writes to) it. Another Waterway has it
+/// Ready to archive `database`, before the app opens (and writes to) it. Another Wavelope has it
 /// open: an error. None if the archive can't be made (said in the log): the mail is there to be
 /// read all the same.
 pub fn prepare(database: &Path) -> Result<Option<Prepared>> {
@@ -320,7 +320,7 @@ fn done(report: &maintain::Report) -> String {
 
 // MARK: From the command line
 
-/// Holds the archive's lock and archives everything, for a command: refused while Waterway has
+/// Holds the archive's lock and archives everything, for a command: refused while Wavelope has
 /// the database open. `database` is where it really is (`crate::resolved`).
 fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
     if !database.exists() {
@@ -335,7 +335,7 @@ fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
     Ok((archiver, archiving))
 }
 
-/// Does `work` to `database` with Waterway quit (refused while one has it open), every commit
+/// Does `work` to `database` with Wavelope quit (refused while one has it open), every commit
 /// it makes archived as the app's are: `--import`'s.
 pub fn with_app_quit<T>(database: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
     let (mut archiver, _archiving) = take_over(&crate::resolved(database), system_clock())?;
@@ -363,7 +363,7 @@ pub fn restore_points(database: &Path) -> Result<String> {
             return Ok(unread.join("\n"));
         }
         return Ok(format!(
-            "There's nothing in {}'s archive yet: Waterway keeps it while it runs.",
+            "There's nothing in {}'s archive yet: Wavelope keeps it while it runs.",
             database.display()
         ));
     };
@@ -385,7 +385,7 @@ pub fn restore_points(database: &Path) -> Result<String> {
     }
     if spans.len() > 1 {
         lines.push(
-            "Between those it's as it was at the end of the one before (Waterway wasn't \
+            "Between those it's as it was at the end of the one before (Wavelope wasn't \
              watching, or the database changed without it)."
                 .into(),
         );
@@ -489,7 +489,7 @@ fn remove_built(building: &Path) {
     restore::remove_journal(building);
 }
 
-/// `--vacuum`: the database vacuumed now, with Waterway quit.
+/// `--vacuum`: the database vacuumed now, with Wavelope quit.
 pub fn vacuum_now(database: &Path) -> Result<String> {
     let database = &crate::resolved(database);
     let (mut archiver, _archiving) = take_over(database, system_clock())?;

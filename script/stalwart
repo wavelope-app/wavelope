@@ -16,7 +16,7 @@
 #                                       to the Inbox, or MAILBOX (a role, inbox, junk, …, or a
 #                                       name); `$seen` and other keywords as given
 #   script/stalwart run USER [--seed] [ARGS...]
-#                                       Waterway (cargo run) on a new database in target/jmap/,
+#                                       Wavelope (cargo run) on a new database in target/jmap/,
 #                                       syncing with USER's account (seeded first with --seed)
 #   script/stalwart test [ARGS...]      the sync's live tests (cargo test), as test@example.com
 #   script/stalwart drop-queue          drop the mail waiting to go nowhere (sent outside
@@ -24,10 +24,10 @@
 #
 # Its accounts, all at example.com: me (the preview's), e2e (the VM's test), test (cargo test's
 # live tests, `script/stalwart test`), friend (who they write to). Each has an API key, kept in the
-# Keychain as the app looks for one: service "Waterway: http://127.0.0.1:18080", account
-# USER@example.com. They're made readable by any app (-A), so a new build of Waterway can read them
+# Keychain as the app looks for one: service "Wavelope: http://127.0.0.1:18080", account
+# USER@example.com. They're made readable by any app (-A), so a new build of Wavelope can read them
 # without asking: they're keys to a server on this Mac's loopback, holding made-up mail. The
-# administrator's (admin@example.com) is under service "waterway-stalwart".
+# administrator's (admin@example.com) is under service "wavelope-stalwart".
 #
 # Nothing sent to it leaves this Mac, whatever address it's sent to, two ways over:
 # - Stalwart is on a Docker network of its own that's internal: no route off its subnet, no DNS.
@@ -42,15 +42,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 image=stalwartlabs/stalwart:v1.2.4
-container=waterway-stalwart
-network=waterway-stalwart-net
-door=waterway-stalwart-door
-door_image=waterway-stalwart-door:alpine-3.24
+container=wavelope-stalwart
+network=wavelope-stalwart-net
+door=wavelope-stalwart-door
+door_image=wavelope-stalwart-door:alpine-3.24
 port=18080
 url="http://127.0.0.1:$port"
 users=(me e2e test friend)
-admin_service=waterway-stalwart
-key_service="Waterway: $url"
+admin_service=wavelope-stalwart
+key_service="Wavelope: $url"
 
 usage() { sed -n '7,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 say() { echo "stalwart: $*" >&2; }
@@ -104,8 +104,8 @@ create_container() {
   docker run -d --name "$container" \
     --network "$network" \
     -e STALWART_PUBLIC_URL="$url" \
-    -v waterway-stalwart-data:/var/lib/stalwart \
-    -v waterway-stalwart-etc:/etc/stalwart \
+    -v wavelope-stalwart-data:/var/lib/stalwart \
+    -v wavelope-stalwart-etc:/etc/stalwart \
     "$image" >/dev/null
 }
 
@@ -274,7 +274,7 @@ configure() {
     check "$response" "adding $user@example.com"
     own=$(account_of "$user@example.com:$password")
     response=$(jmap_basic "$user@example.com:$password" '{'"$sys"',"methodCalls":[
-      ["x:ApiKey/set",{"accountId":"'"$own"'","create":{"k":{"description":"Waterway"}}},
+      ["x:ApiKey/set",{"accountId":"'"$own"'","create":{"k":{"description":"Wavelope"}}},
       "0"]]}')
     check "$response" "making $user@example.com's key"
     keychain_set "$key_service" "$user@example.com" \
@@ -437,7 +437,7 @@ case "$command" in
     ;;
   reset)
     docker rm -f -v "$door" "$container" >/dev/null 2>&1 || true
-    docker volume rm waterway-stalwart-data waterway-stalwart-etc >/dev/null 2>&1 || true
+    docker volume rm wavelope-stalwart-data wavelope-stalwart-etc >/dev/null 2>&1 || true
     keychain_delete "$admin_service" admin@example.com
     for user in "${users[@]}"; do keychain_delete "$key_service" "$user@example.com"; done
     up
@@ -466,9 +466,9 @@ case "$command" in
     # The sync's tests against the server (core/src/sync/tests.rs), as test@example.com, one at a
     # time: they share the account.
     up
-    WATERWAY_JMAP_SERVER=$url WATERWAY_JMAP_TOKEN=$(key test) \
-      WATERWAY_JMAP_FRIEND_TOKEN=$(key friend) \
-      exec cargo test -p waterway-core sync::tests -- --ignored --test-threads=1 "$@"
+    WAVELOPE_JMAP_SERVER=$url WAVELOPE_JMAP_TOKEN=$(key test) \
+      WAVELOPE_JMAP_FRIEND_TOKEN=$(key friend) \
+      exec cargo test -p wavelope-core sync::tests -- --ignored --test-threads=1 "$@"
     ;;
   run)
     user=${1:?which user?}
@@ -481,7 +481,7 @@ case "$command" in
     db="target/jmap/$user.sqlite"
     mkdir -p target/jmap
     rm -rf "$db" "$db-wal" "$db-shm" "$db.Recovery" target/jmap/Attachments
-    WATERWAY_DEBUG=${WATERWAY_DEBUG:-1} exec cargo run -- --db "$db" --empty \
+    WAVELOPE_DEBUG=${WAVELOPE_DEBUG:-1} exec cargo run -- --db "$db" --empty \
       --server "$url" --user "$(usage_of "$user")" "$@"
     ;;
   *) usage ;;

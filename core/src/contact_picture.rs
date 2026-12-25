@@ -38,7 +38,7 @@ pub fn load(bytes: &[u8]) -> Result<RgbaImage, String> {
         read => read,
     };
     let image = image.map_err(|unread| match unread {
-        Unread::Unknown => "That isn't a picture Waterway can read.",
+        Unread::Unknown => "That isn't a picture Wavelope can read.",
         Unread::TooBig => "That picture is too big.",
     })?;
     let short = image.width().min(image.height());
@@ -463,7 +463,7 @@ mod tests {
     fn what_isnt_a_picture_is_said() {
         assert_eq!(
             load(b"Hello, this is text").unwrap_err(),
-            "That isn't a picture Waterway can read."
+            "That isn't a picture Wavelope can read."
         );
     }
 

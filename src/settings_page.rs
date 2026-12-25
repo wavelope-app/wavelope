@@ -208,7 +208,7 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// The address book, when the account's token reaches it (Waterway keeps approved contacts
+    /// The address book, when the account's token reaches it (Wavelope keeps approved contacts
     /// there, `store/cards.rs`): the rule that files the News group's mail, to paste in
     /// Fastmail. None otherwise (the account's box says what the token can't do).
     fn render_contacts(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {

@@ -1,5 +1,5 @@
 //! Records (Phase 7.5, doc/remote-sync.md): what only this database had, kept on the server too,
-//! a message each in a mailbox of Waterway's own ("Waterway"), its fields gzipped JSON in an
+//! a message each in a mailbox of Wavelope's own ("Wavelope"), its fields gzipped JSON in an
 //! attachment (`RecordFile`), a contact's picture in another. A contact with anything mail can't
 //! give again has one, by a `uid` of its own (approved, in the news, blocked, a spammer, me, a
 //! picture; edited or merged: `Store::keep_contact`), a tombstone once it's gone; and there's one
@@ -28,14 +28,19 @@ use super::{ContactId, EmailId, Store};
 use crate::spelling::Language;
 
 /// The server's mailbox the records are in, made by its name (unsubscribed).
-pub const MAILBOX: &str = "Waterway";
+pub const MAILBOX: &str = "Wavelope";
 /// The header that says a message is a record, which one and its revision (`RecordHeader`).
-pub const HEADER: &str = "X-Waterway-Record";
+pub const HEADER: &str = "X-Wavelope-Record";
+/// What the mailbox and the header were called while the app was Waterway (until December 2026).
+/// The mailbox is renamed (`Engine::refresh_mailboxes`); a record keeps its header till it's next
+/// written.
+pub const EARLIER_MAILBOX: &str = "Waterway";
+pub const EARLIER_HEADER: &str = "X-Waterway-Record";
 /// Every record's subject: it names no one.
-pub const SUBJECT: &str = "Waterway record";
+pub const SUBJECT: &str = "Wavelope record";
 /// Every record's text.
-pub const TEXT: &str = "Waterway keeps its contacts and settings in this folder, a message for \
-                        each, so that every Mac it runs on has them. Leave them here: Waterway \
+pub const TEXT: &str = "Wavelope keeps its contacts and settings in this folder, a message for \
+                        each, so that every Mac it runs on has them. Leave them here: Wavelope \
                         replaces them as they change.";
 /// The record's JSON, gzipped.
 pub const FILE_NAME: &str = "record.json.gz";
@@ -43,7 +48,7 @@ pub const FILE_TYPE: &str = "application/gzip";
 /// A contact's picture, beside it.
 pub const PICTURE_NAME: &str = "picture.png";
 pub const PICTURE_TYPE: &str = "image/png";
-/// The JSON's version: a later Waterway reads an earlier one's.
+/// The JSON's version: a later Wavelope reads an earlier one's.
 pub const FORMAT: u32 = 1;
 /// How long a tombstone is kept on the server, for every Mac to apply.
 pub const TOMBSTONE_DAYS: i64 = 90;
@@ -150,14 +155,14 @@ impl RecordHeader {
     }
 
     /// The Message-ID of its message (without the brackets), each revision's its own:
-    /// `contact-<uuid>-7@waterway.invalid`.
+    /// `contact-<uuid>-7@wavelope.invalid`.
     pub fn message_id(&self) -> String {
         let uid = self.uid.strip_prefix("urn:uuid:").unwrap_or(&self.uid);
         if self.kind.single() {
-            format!("{}-{}@waterway.invalid", self.kind.code(), self.revision)
+            format!("{}-{}@wavelope.invalid", self.kind.code(), self.revision)
         } else {
             format!(
-                "{}-{uid}-{}@waterway.invalid",
+                "{}-{uid}-{}@wavelope.invalid",
                 self.kind.code(),
                 self.revision
             )
@@ -169,7 +174,7 @@ impl RecordHeader {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RecordFile {
     /// The format's version (`FORMAT`).
-    pub waterway: u32,
+    pub wavelope: u32,
     #[serde(rename = "type")]
     pub kind: String,
     pub uid: String,
@@ -209,11 +214,11 @@ impl RecordFile {
             // The record's fault, not the connection's: no `io::Error` (`jmap::unreachable`).
             .map_err(|error| anyhow!("ungzipping a record: {error}"))?;
         let file: RecordFile = serde_json::from_slice(&json).context("reading a record")?;
-        if file.waterway > FORMAT {
+        if file.wavelope > FORMAT {
             bail!(
-                "record {} is in a later format ({}) than this Waterway reads ({FORMAT})",
+                "record {} is in a later format ({}) than this Wavelope reads ({FORMAT})",
                 file.uid,
-                file.waterway
+                file.wavelope
             );
         }
         Ok(file)
@@ -430,6 +435,15 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Whether any record here is on the server.
+    pub fn has_records_on_server(&self) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM records WHERE jmap_id IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// Whether the server's message `jmap_id` is known here as a record's: the one written or read
@@ -682,7 +696,7 @@ impl Store {
             kind => kind,
         };
         RecordFile {
-            waterway: FORMAT,
+            wavelope: FORMAT,
             kind: kind.code().to_string(),
             uid: row.uid.clone(),
             revision,
@@ -1398,6 +1412,13 @@ impl Store {
                 "UPDATE records SET revision = 1, jmap_id = 'm-' || uid, changed = 0",
                 [],
             )
+            .unwrap();
+    }
+
+    /// The other way round: none of them written.
+    pub fn no_records_on_the_server(&self) {
+        self.connection
+            .execute("UPDATE records SET revision = 0, jmap_id = NULL", [])
             .unwrap();
     }
 }

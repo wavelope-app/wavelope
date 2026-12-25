@@ -1,4 +1,4 @@
-//! News: an HTML newsletter through Waterway's own subset of HTML, its images drawn (its sender's
+//! News: an HTML newsletter through Wavelope's own subset of HTML, its images drawn (its sender's
 //! approved; inline ones, attachments: nothing comes over the network), a link and a picture
 //! clicked (logged, not opened: `crate::off_screen`). News's drawers along the
 //! bottom of its pages, as the inbox's: its archive, the latest news (pulled out over its list and
@@ -19,7 +19,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
 
     ui.step(
-        "An HTML newsletter shows through Waterway's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in",
+        "An HTML newsletter shows through Wavelope's own subset of HTML, its images drawn (its sender's approved); a click on a link opens it, and on a picture, the link it's in",
     );
     ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let title = ui.log_has("title news at ");

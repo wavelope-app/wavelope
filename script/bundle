@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a release Waterway.app in target/release/bundle.noindex/. The `.noindex` suffix keeps
+# Builds a release Wavelope.app in target/release/bundle.noindex/. The `.noindex` suffix keeps
 # Spotlight from listing the build next to the installed app. script/install puts it in
 # /Applications. The build is the commit it's from (`git describe`, `-dirty` with changes not
 # committed), which the log's first line says (core/src/app_log.rs).
@@ -7,13 +7,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 build=$(git describe --always --dirty 2>/dev/null || echo unknown)
-WATERWAY_BUILD=$build cargo build --release
+WAVELOPE_BUILD=$build cargo build --release
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-app=target/release/bundle.noindex/Waterway.app
+app=target/release/bundle.noindex/Wavelope.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/waterway "$app/Contents/MacOS/Waterway"
+cp target/release/wavelope "$app/Contents/MacOS/Wavelope"
 cp assets/app-icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -21,15 +21,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Waterway</string>
-  <key>CFBundleDisplayName</key><string>Waterway</string>
-  <key>CFBundleIdentifier</key><string>sk.klevo.waterway</string>
-  <key>CFBundleExecutable</key><string>Waterway</string>
+  <key>CFBundleName</key><string>Wavelope</string>
+  <key>CFBundleDisplayName</key><string>Wavelope</string>
+  <key>CFBundleIdentifier</key><string>com.wavelope</string>
+  <key>CFBundleExecutable</key><string>Wavelope</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>
-  <key>WaterwayBuild</key><string>${build}</string>
+  <key>WavelopeBuild</key><string>${build}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>

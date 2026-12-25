@@ -9,7 +9,7 @@ HEY exports one mbox with all the mail and its attachments, and the contacts as 
 - **Nothing of HEY's boxes.** No Imbox, Feed, Paper Trail, Set Aside, Reply Later or Screener, no labels and no read state. [Others found the same](https://dev.to/borama/moving-from-hey-to-fastmail-phe).
 - **Mine is HEY's copy of what I sent:** from my address, with no `Delivered-To` or `X-Original-To`, and no Bcc. The topmost `Delivered-To` and `X-Original-To` of each message are taken as mine: one further down may have come with the mail.
 - **Every message has a Message-ID.** 9 were there twice, nearly all delivered to two of my addresses.
-- **Replies** often have `In-Reply-To` without `References`. The server threads them, and Waterway takes its threads.
+- **Replies** often have `In-Reply-To` without `References`. The server threads them, and Wavelope takes its threads.
 - **The file:** a `From ` line before each message with its time in UTC, the message in CRLF and an empty line after it. A line starting `From ` in a message is written `>From `. The messages aren't in date order.
 - **HEY recycles.** A second export a week later had 106 new messages and 187 fewer old ones.
 - **The vCard** (553 cards) has no Screener, groups or notes. Its names are nearly all the mail's, and 156 of its addresses are nowhere in the mail.
@@ -29,6 +29,6 @@ Fastmail takes the mbox under Settings → Migration → Import ([from HEY](http
 
 ## Not done
 
-- A message deleted for good comes back with a newer export: Waterway keeps no list of what it imported.
+- A message deleted for good comes back with a newer export: Wavelope keeps no list of what it imported.
 - Mail a newer export no longer has stays on the account: the import only adds. Mirroring would need that list, and an export known to be whole.
 - The vCard isn't read. Its people with no mail could be contacts, suggested in To, but whether HEY screened them in isn't known, and approved they'd be Fastmail cards.

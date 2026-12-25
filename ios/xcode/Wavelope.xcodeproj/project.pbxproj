@@ -11,9 +11,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		5EA000000000000000000001 /* Waterway.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Waterway.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5EA000000000000000000001 /* Wavelope.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wavelope.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5EA000000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		5EA000000000000000000003 /* Waterway.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Waterway.xcconfig; sourceTree = "<group>"; };
+		5EA000000000000000000003 /* Wavelope.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Wavelope.xcconfig; sourceTree = "<group>"; };
 		5EA000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -22,7 +22,7 @@
 			isa = PBXGroup;
 			children = (
 				5EA000000000000000000002 /* Info.plist */,
-				5EA000000000000000000003 /* Waterway.xcconfig */,
+				5EA000000000000000000003 /* Wavelope.xcconfig */,
 				5EA000000000000000000004 /* Assets.xcassets */,
 				5EA000000000000000000007 /* Products */,
 			);
@@ -31,7 +31,7 @@
 		5EA000000000000000000007 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				5EA000000000000000000001 /* Waterway.app */,
+				5EA000000000000000000001 /* Wavelope.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -39,9 +39,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		5EA000000000000000000008 /* Waterway */ = {
+		5EA000000000000000000008 /* Wavelope */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 5EA000000000000000000011 /* Build configuration list for PBXNativeTarget "Waterway" */;
+			buildConfigurationList = 5EA000000000000000000011 /* Build configuration list for PBXNativeTarget "Wavelope" */;
 			buildPhases = (
 				5EA00000000000000000000B /* Build Rust */,
 				5EA00000000000000000000A /* Resources */,
@@ -50,9 +50,9 @@
 			);
 			dependencies = (
 			);
-			name = Waterway;
-			productName = Waterway;
-			productReference = 5EA000000000000000000001 /* Waterway.app */;
+			name = Wavelope;
+			productName = Wavelope;
+			productReference = 5EA000000000000000000001 /* Wavelope.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -69,7 +69,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 5EA000000000000000000010 /* Build configuration list for PBXProject "Waterway" */;
+			buildConfigurationList = 5EA000000000000000000010 /* Build configuration list for PBXProject "Wavelope" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -82,7 +82,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				5EA000000000000000000008 /* Waterway */,
+				5EA000000000000000000008 /* Wavelope */,
 			);
 		};
 /* End PBXProject section */
@@ -152,7 +152,7 @@
 		};
 		5EA00000000000000000000E /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 5EA000000000000000000003 /* Waterway.xcconfig */;
+			baseConfigurationReference = 5EA000000000000000000003 /* Wavelope.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -162,7 +162,7 @@
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
-				PRODUCT_NAME = Waterway;
+				PRODUCT_NAME = Wavelope;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -173,7 +173,7 @@
 		};
 		5EA00000000000000000000F /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 5EA000000000000000000003 /* Waterway.xcconfig */;
+			baseConfigurationReference = 5EA000000000000000000003 /* Wavelope.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -183,7 +183,7 @@
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
-				PRODUCT_NAME = Waterway;
+				PRODUCT_NAME = Wavelope;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -195,7 +195,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		5EA000000000000000000010 /* Build configuration list for PBXProject "Waterway" */ = {
+		5EA000000000000000000010 /* Build configuration list for PBXProject "Wavelope" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				5EA00000000000000000000C /* Debug */,
@@ -204,7 +204,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		5EA000000000000000000011 /* Build configuration list for PBXNativeTarget "Waterway" */ = {
+		5EA000000000000000000011 /* Build configuration list for PBXNativeTarget "Wavelope" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				5EA00000000000000000000E /* Debug */,
