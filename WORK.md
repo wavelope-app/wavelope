@@ -10,7 +10,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
-- [ ] The checks token ("Waterway checks" in Fastmail, its Keychain item "Waterway checks: https://api.fastmail.com" and `/tmp/Waterway-checks.txt`) is kept at the operator's word. Revoke it and delete both when it's no longer needed.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 
@@ -82,6 +81,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [x] Every commit, message, image and branch checked against the mail in `references/mail/` (addresses, names, subjects, phone numbers, phrases and numbers of the text). Test fixtures and notes adapted from real mail were rewritten with made-up values throughout the history, and a photo's metadata taken off. Authors, dates and messages stay, and the commits named in this file are the rewritten ones.
 - [x] `.gitignore` has `references/mail/`, which only this Mac's `.git/info/exclude` left out before.
+- [x] The token made for the checks on Fastmail is revoked (the operator's word), and its file in `/tmp` is gone.
 
 ### 2026-12-25 — Phase 8.2: a thread's subject goes up into the toolbar (`phase-8.2`)
 
