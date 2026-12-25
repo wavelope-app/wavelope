@@ -4,7 +4,7 @@
 //   uihelper serve <prefix> <ticks> <session log>
 //                                       the test's driver, for the whole run: commands on stdin,
 //                                       a line each, and a line back for each (see The driver);
-//                                       <prefix> starts the app's log lines (`[waterway]`)
+//                                       <prefix> starts the app's log lines (`[app]`)
 //   uihelper key <code> [cmd|shift|...] presses a key by virtual key code (48 = Tab)
 //   uihelper type <text>                types text, including characters like ď ľ ô
 //   uihelper click <x> <y> [2]          clicks at a point on screen (2: a double-click)

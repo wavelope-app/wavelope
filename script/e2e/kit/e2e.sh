@@ -8,7 +8,7 @@
 #   scenarios=(launch editor ...)    # every scenario, in the order they run
 #   db_name=journal.sqlite           # the scenario's database, in its folder ($db)
 #   start_app() {                    # the app, on $db, its log lines under $log_prefix: exec it
-#     exec env SELF_DEBUG=1 SELF_TICKS="$ticks" "$app" --db "$db" "$@"
+#     exec env APP_DEBUG=1 APP_TICKS="$ticks" "$app" --db "$db" "$@"
 #   }
 #   scenario_start() { ...; }        # optional: after the app's window is up (wait for it to load)
 #   after_scenario() { ...; }        # optional: after its app is closed (quit what it opened)

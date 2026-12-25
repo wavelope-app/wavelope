@@ -1,5 +1,5 @@
 # The macOS VM (Lima) the e2e tests run in, without taking over the Mac's mouse and keyboard: one
-# for every project that tests there (Waterway, Self), taking turns. Setting it up from scratch:
+# for every project that tests there, taking turns. Setting it up from scratch:
 # the macos-vm-e2e skill's setup.md.
 #
 #   limactl create --name=macos-dev script/e2e/kit/macos-dev.yaml --tty=false
