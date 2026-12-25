@@ -4,6 +4,8 @@
 
 # Wavelope
 
+[![CI](https://github.com/wavelope-app/wavelope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wavelope-app/wavelope/actions/workflows/ci.yml?query=branch%3Amain)
+
 </div>
 
 Wavelope is a mail app for the Mac, at home on the keyboard. One key archives a thread, puts it aside to get back to, or sends a newsletter's mail to a tab of its own. Mail from someone new is marked until you approve or block them, and nothing remote loads from it before that. The text of all your mail is on your Mac, so it opens at once, online or not.

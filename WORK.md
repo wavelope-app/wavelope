@@ -76,6 +76,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-25 — CI on GitHub
+
+- [x] `.github/workflows/ci.yml`: the unit tests, Clippy, the core's check and the UI off screen on macOS 26 on Intel, and formatting, workflows and scripts linted on Linux. Dependabot updates the actions monthly. The README has its badge.
+- [x] The `find` and `image-menu` scenarios pass in a window 959 points tall, all the runner's display leaves room for (992e59a).
+- [x] `AGENTS.md` has stricter rules on private information, and no other project of the operator's is named in the files.
+- Decisions: Intel, as GitHub often has no Apple silicon runner free. The VM's scenarios and the sync against Stalwart stay on the Mac. A change to Markdown alone isn't run.
+- [x] Checks: run 51782729281, all four jobs, with 467 core tests, 167 of the app's and 2,510 off screen. With a build cached a job takes 5 to 7 minutes, without one up to 28.
+
 ### 2026-12-25 — Waterway is Wavelope, under wavelope-app
 
 - [x] Renamed throughout, with the bundle ID `com.wavelope` from wavelope.com. [doc/rename.md](doc/rename.md) has what changed and the steps to move a Mac over.
