@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Make the repository public when it's ready to be.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
@@ -73,7 +72,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Not covered: a drop from Finder in the VM (off screen, gpui's own events are used), the Downloads stack's bounce, and going straight from one link onto the next.
 - [ ] iPhone: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
 - [ ] Self's `window_state.rs`, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
-- [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
+- [ ] Self's copy of the e2e kit may not have the `log_since` fix (94ae2f9): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
 
@@ -83,7 +82,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] MIT license, in `LICENSE`, the crates and the app's copyright line.
 - [x] The README is short now, and what it had is in [doc/guide.md](doc/guide.md) and [doc/development.md](doc/development.md). `AGENTS.md` says how private information is kept out.
 - [x] `design/org-avatar.png` and `design/social-preview.png`, drawn by `script/make-icon`, and uploaded to GitHub by the operator: the organization's picture and the repository's social preview.
-- [x] The repository is `wavelope-app/wavelope`, private till the operator opens it, with `main` alone. The phase branches stayed behind.
+- [x] The repository is `wavelope-app/wavelope`, public now, with `main` alone. The phase branches stayed behind.
+- [x] The `Co-Authored-By: Claude` lines are gone from 44 commit messages, back to 2026-12-15, by a rewrite of `main` and one force-push the operator approved. Files, authors and dates stay, and the commits named in this file are the rewritten ones. `AGENTS.md` says to add no such lines.
 - Decisions: nothing local is carried over by the app, as there's one user, and the steps are few. On the server the old names are still read, and the records' mailbox is renamed only by a database that has records there: a new one would otherwise take over a mailbox it knows nothing of.
 - [x] Checks: 467 core tests and 167 of the app's; 22 live sync tests against the local Stalwart; 2,510 off screen, all 50 scenarios; VM core 248 (`e2e-vm/20261225-120925`), 0 failed. The VM's full tier wasn't run. The mailbox's rename is tested against a stand-in server.
 - [x] The operator's Mac moved over by [doc/rename.md](doc/rename.md): the database opened as it was, and the first sync renamed the mailbox on Fastmail.
@@ -218,12 +218,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-22 — Moving to the Trash and out of the news asked first (`phase-7.11`, merged)
 
-- [x] `⌫` asks for any thread it would put in the Trash, mine too, but not for a draft or a thread already there. `⇧N` asks before taking a sender out of the news (96b8b33). Marked rows are asked about once. Discarding while writing (`⇧⌘⌫`) still doesn't ask.
+- [x] `⌫` asks for any thread it would put in the Trash, mine too, but not for a draft or a thread already there. `⇧N` asks before taking a sender out of the news (1e3c519). Marked rows are asked about once. Discarding while writing (`⇧⌘⌫`) still doesn't ask.
 - [x] Checks: 540 Rust tests; 2,137 off screen; VM core 243, full 588, 0 failed.
 
 ### 2026-12-22 — Phase 7.11: questions in a bubble, pill buttons, marking as read on the sheet's edge (`phase-7.11`, merged)
 
-- [x] The operator picked from mockups (`references/questions.html`, `buttons.html`, `read-countdown.html`): the countdown as a tinted pill on the sheet's bottom edge, gone at once (91fbe45); raised pills with the key at the right and the reviewed colors (52e7574); questions in a bubble pointing at what they're about, the page dimmed around it (8a7426d). The picture cropper stays a card in the middle.
+- [x] The operator picked from mockups (`references/questions.html`, `buttons.html`, `read-countdown.html`): the countdown as a tinted pill on the sheet's bottom edge, gone at once (fdefdf9); raised pills with the key at the right and the reviewed colors (0bf92e4); questions in a bubble pointing at what they're about, the page dimmed around it (bfd860b). The picture cropper stays a card in the middle.
 - [x] Spam with nothing older than 30 seconds says "Nothing to delete yet" in a bubble instead of shaking its button.
 - [x] Checks: 539 Rust tests; 2,124 off screen; VM core and five scenarios 379, full 586, 0 failed.
 
@@ -234,77 +234,77 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-22 — A spammer stays one once their spam is deleted for good
 
-- Decision: keep it so. Only approving, blocking or making them a new sender in Contacts takes them out once no spam of theirs is left. A store test covers it (5f446e9; 538 Rust tests).
+- Decision: keep it so. Only approving, blocking or making them a new sender in Contacts takes them out once no spam of theirs is left. A store test covers it (8afd452; 538 Rust tests).
 
 ### 2026-12-22 — Spam from the server makes a new sender a spammer
 
-- Decision, reversing 59a52dc at the operator's word: mail the server's filter or another app puts in Junk does as `x` does. Fastmail's filter alone can now file a new sender's Sort through in Spam. Approved, blocked and my own senders are never made spammers.
+- Decision, reversing e6c201d at the operator's word: mail the server's filter or another app puts in Junk does as `x` does. Fastmail's filter alone can now file a new sender's Sort through in Spam. Approved, blocked and my own senders are never made spammers.
 - [x] `Store::spammer_by_spam`; migration 31 did the same once for the mail already there.
 - [x] Checks: 537 Rust tests; 21 live; 2,113 off screen; VM core with `spam`, `contacts` and `jmap` 377, 0 failed.
 
 ### 2026-12-22 — Phase 7.10: Spam emptied but for the last 30 seconds; a contact's picture zoomed out (`phase-7.10`, merged)
 
-- [x] "Permanently delete all spam" (356e366) goes by `threads.arrived_at` (migration 30, kept by triggers), with the cutoff taken at the click. Mine in a thread there stays in Sent. The Trash's button keeps nothing back: only Spam's was asked for.
-- [x] The cropper zooms out past a picture's edges and fills in the color most of its edges are, or transparency (6b1eb37).
+- [x] "Permanently delete all spam" (a1825d1) goes by `threads.arrived_at` (migration 30, kept by triggers), with the cutoff taken at the click. Mine in a thread there stays in Sent. The Trash's button keeps nothing back: only Spam's was asked for.
+- [x] The cropper zooms out past a picture's edges and fills in the color most of its edges are, or transparency (b4d4f93).
 - [x] Checks: 535 Rust tests; 2,111 off screen; VM core and `spam` 253, full 582, 0 failed.
 
 ### 2026-12-22 — Links written in a popup, and a link's URL under the mouse (`link-url-popup`, merged)
 
-- [x] `⌘K` or a click on a link being written opens a popup for its URL, with an X that takes the link off (7b65e6e). It used to link to the clipboard's URL at once.
-- [x] A link in a message shows its URL after the mouse rests on it 0.3 seconds (aedde31).
+- [x] `⌘K` or a click on a link being written opens a popup for its URL, with an X that takes the link off (b44bc3d). It used to link to the clipboard's URL at once.
+- [x] A link in a message shows its URL after the mouse rests on it 0.3 seconds (f5471d2).
 - [x] Checks: 528 Rust tests; 2,077 off screen; VM core 241, core and `new-sender` 256, 0 failed.
 
 ### 2026-12-22 — Phase 7.9: small square images left out; contacts merged into the gold dot (`phase-7.9`, merged)
 
 - Decision: 32 pixels by default, from 2,626 images in the operator's mail: social icons and survey buttons go up to 32, a shop's thumbnails start at 40.
-- [x] Small squares (7a26c1a, 4cd348a), their setting kept in the settings record (migration 29). `m` merges into the selected contact when it's marked, or into me (c3bc0da).
+- [x] Small squares (f111d61, 253826e), their setting kept in the settings record (migration 29). `m` merges into the selected contact when it's marked, or into me (4c3d29a).
 - [x] Checks: 526 Rust tests; 2,041 off screen; VM core and `settings` 239, full 564, 0 failed.
 
 ### 2026-12-22 — Signatures and sign-offs
 
-- [x] A last line that's only the sender's name is faint, as a `-- ` signature is (0482fe2), both a little fainter than quotes (2aa1bd2). A signature that starts with a dash goes out without `-- ` over it (56ecc11).
+- [x] A last line that's only the sender's name is faint, as a `-- ` signature is (9f0630d), both a little fainter than quotes (7549b71). A signature that starts with a dash goes out without `-- ` over it (c36f9f5).
 - [x] Checks: 522 Rust tests; 2,021 off screen; VM core 232, 0 failed.
 
 ### 2026-12-21 — Menus on links and images; Escape up to Sort through
 
-- [x] A right-click on a link offers Copy URL (9868900), and on a drawn image Open Image in Browser, Use as Contact's Picture and Save to Downloads (19ae346). `Store::remote_content` is asked again before anything's done.
-- [x] Escape on any other list, or Contacts' index, goes to Sort through (30d9e3d).
+- [x] A right-click on a link offers Copy URL (a205197), and on a drawn image Open Image in Browser, Use as Contact's Picture and Save to Downloads (598a6bc). `Store::remote_content` is asked again before anything's done.
+- [x] Escape on any other list, or Contacts' index, goes to Sort through (a93402a).
 - [x] Checks: 520 Rust tests; 2,018 off screen; VM core and `new-sender` 253, full 554, core and `news` 232, 0 failed.
 
 ### 2026-12-21 — New mail comes in while Fastmail's push stream is deaf
 
 - Finding: a push stream went on pinging for 20 minutes but told of no change, while two others opened beside it did. Why isn't known; the account had changed meanwhile. The 5-minute poll also started its wait again after each change sent from here.
-- [x] Fixed (dc815e0): the poll goes by when the server was last asked, and a stream that misses a change sent from here within 60 seconds is polled around and started again.
+- [x] Fixed (332420f): the poll goes by when the server was last asked, and a stream that misses a change sent from here within 60 seconds is polled around and started again.
 - [x] Checks: 519 Rust tests; 21 live, the new one failing without the restart; VM `jmap` 53, 0 failed.
 
 ### 2026-12-21 — Phase 7.8: HEY's export imported into the account (`phase-7.8`, merged)
 
 - Decisions: our own import, not Fastmail's; the Imbox's and Paper Trail's mail to the archive, read; senders likely still in HEY's Screener as new senders. More in [doc/hey-import.md](doc/hey-import.md).
-- [x] `--import FILE [--dry-run]` (99f8584). A sender known but undecided has their mail in Sort through (f2e43fd).
+- [x] `--import FILE [--dry-run]` (6222504). A sender known but undecided has their mail in Sort through (414365d).
 - [x] Imported into the operator's Fastmail account: 2,162 messages in about 4 minutes, none refused, 348 contacts made and written as cards, 12 new senders. A dry run after it found nothing to import.
 - [x] Checks: 517 Rust tests; 20 live; VM full 544, 0 failed.
 
 ### 2026-12-20 — Mail sent from here: held in the Trash, and its replies in its thread
 
-- [x] A message not sent yet is held while it's in the Trash, and can be deleted for good there (fe84f2c). Decision: out of the Trash it's tried again, however late.
-- [x] A send keeps the thread the server gave it, so a reply comes in to it. Ones sent before are asked for (30c7510).
+- [x] A message not sent yet is held while it's in the Trash, and can be deleted for good there (9670d7e). Decision: out of the Trash it's tried again, however late.
+- [x] A send keeps the thread the server gave it, so a reply comes in to it. Ones sent before are asked for (0505617).
 - [x] Checks: 506 Rust tests; 19 live, each new one failing without its fix; 1,932 off screen; VM core and `jmap` 275, 0 failed.
 
 ### 2026-12-20 — Phase 7.7: attachments read, quoted, forwarded and attached while writing (`phase-7.7`, merged)
 
 - Decisions, in [doc/attachments.md](doc/attachments.md): rows with a remove on each; a removed file isn't brought back by `⌘Z`; a file too large is refused; nothing's refused while the server's limits aren't known; a forward carries its files.
-- [x] Reading and replies (6171505), writing, the sync and forwards (cc11365).
+- [x] Reading and replies (23a0db3), writing, the sync and forwards (3214c05).
 - [x] Checks: 502 Rust tests; 17 live; 1,914 off screen; VM `attach` 18, core 222, full 541 with 1 failed: a click landed on a macOS notification over the window, not on the app. Later full runs passed.
 
 ### 2026-12-20 — Phase 7.6: "you" in a memo shows my card; `⇧V` unmarks (`phase-7.6`, merged)
 
-- [x] "you" is linked to my contact (fbe4167), reversing an earlier decision at the operator's word. `⇧V` unmarks the selected row and takes no count (264eeea).
-- [x] The e2e kit's `log_since` failed when much log followed its match (`grep -q` and `pipefail`): fixed in the skill's kit and vendored here (a246070).
+- [x] "you" is linked to my contact (701d394), reversing an earlier decision at the operator's word. `⇧V` unmarks the selected row and takes no count (b463f24).
+- [x] The e2e kit's `log_since` failed when much log followed its match (`grep -q` and `pipefail`): fixed in the skill's kit and vendored here (94ae2f9).
 - [x] Checks: 496 Rust tests; 1,861 off screen; VM core and `contacts` 291, full 526, 0 failed.
 
 ### 2026-12-20 — Attachments in a box, photos in the text, HEY's quote
 
-- [x] Attachments are rows in a box: a double-click opens one, and one or all are saved to Downloads, never over a file (7df75f0).
+- [x] Attachments are rows in a box: a double-click opens one, and one or all are saved to Downloads, never over a file (b12d22d).
 - [x] Images up to 50 megapixels are taken, and drawn from at most 1,584 pixels wide, twice the text's widest.
 - [x] A quote HEY splits around the quoted message's photos is hidden whole. Previews kept from before stay as they were.
 - Rule: an interface link has no hover effect unless the operator asks for one (the wavelope-ui skill).
@@ -313,21 +313,21 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-20 — A contact's card lists all their addresses; a forward no stop for the gold dot
 
-- [x] The card (de67e3e), and the keys and the mouse passing a forward by (0fe242d).
+- [x] The card (fabc664), and the keys and the mouse passing a forward by (721c76d).
 - [x] Checks: 491 Rust tests; 1,837 off screen; VM core 224 and 222.
 
 ### 2026-12-20 — Cards made elsewhere kept in step; config.toml
 
-- Decisions: a card made elsewhere whose addresses are all one approved contact's, or mine, is linked and kept in step, never deleted (b1169a4). The address book is kept whenever the token reaches it, without asking. The account's server and username are in `config.toml`, read as the app starts and as Settings opens, only for my own database.
+- Decisions: a card made elsewhere whose addresses are all one approved contact's, or mine, is linked and kept in step, never deleted (a700ab2). The address book is kept whenever the token reaches it, without asking. The account's server and username are in `config.toml`, read as the app starts and as Settings opens, only for my own database.
 - [x] Checks: 490 Rust tests; 16 live; 1,836 off screen; VM core, `jmap` and `settings` 284, `installed`, `settings` and `jmap` 84.
 
 ### 2026-12-20 — Phase 7.5: records on the server, approved contacts as cards, News as a group (`phase-7.5`, merged)
 
 - Decisions, in [doc/remote-sync.md](doc/remote-sync.md): blocked senders and spammers in records only, never on a card; a card added elsewhere approves, one deleted elsewhere makes a new sender; leaving Approved deletes only the cards Wavelope made.
-- [x] Records (5a7afc9, migration 26), cards (598ba23, migration 27), checked on Fastmail (243aaaf), a restore keeping the address book's state (16a480c).
+- [x] Records (6d8e2b2, migration 26), cards (b5348d7, migration 27), checked on Fastmail (708ccc6), a restore keeping the address book's state (9e286a4).
 - [x] Checks: 482 Rust tests; 16 live; 1,828 off screen; VM core 224, `jmap` and `recovery` 81, full 523, 0 failed.
 
 ### 2026-12-20 — Phase 7.4: a contact's addresses in an order, no primary (`phase-7.4`, merged)
 
-- Decisions: the first address is the one shown on the index, whose language rule counts and, mine, the one mail is sent from. Only addresses that match what's typed are suggested (c4b0eda, 9bfae00).
+- Decisions: the first address is the one shown on the index, whose language rule counts and, mine, the one mail is sent from. Only addresses that match what's typed are suggested (27e52a1, 71d29d8).
 - [x] Checks: 461 Rust tests; 1,823 off screen; VM core and `contacts` 293, full 523, 0 failed.

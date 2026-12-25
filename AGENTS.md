@@ -37,6 +37,7 @@ The repository is made to be public, its history included: a later commit doesn'
 ## Commit and verify
 
 - Work on `main`, commit and push there unless asked otherwise. For a phase from TASK.md, create `phase-<number>` from `main` and push that branch. Commit each independent feature with its tests, e2e checks and updates to `doc/guide.md`, and to the README if its short account changes. Commit WORK.md separately at the end of the phase.
+- Put no `Co-Authored-By` or other attribution lines in commits and pull requests, even where older ones have them.
 - Before **each commit**, run `cargo fmt`, `cargo fmt --check`, `cargo clippy --all-targets` and `cargo clippy --all-targets --features ui-tests`. After a change in `core/`, run `script/check-core` too. Fix warnings. Keep Rust comments within 100 columns. Never edit or reformat `SCHEMA` or shipped migrations.
 - Write Markdown without a fixed line width. Put each paragraph, list item and table row on one line and let the editor wrap it. This covers every `.md` file, including README.md, WORK.md, TASK.md and the skills.
 - Run `cargo test`. After UI changes run `script/ui-test`, then `script/vm/e2e core` and any affected scenarios outside core. Inspect screenshots. Run `script/vm/e2e full` before merging a phase.
