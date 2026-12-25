@@ -410,6 +410,8 @@ Sticky thread title/subject. As content is scrolled past it, it decreases in fon
 
 Review automatic fetching of contact profile pictures, for approved contacts. Gravatar and the DNS standard for this. We want some reasonable periodic check for updated profile pictures.
 
+For later consideration: planned, not built. The plan is in [doc/contact-logos.md](doc/contact-logos.md), with company logos from DNS (BIMI) only, no Gravatar.
+
 ## Misc ideas
 
 ### Attachment security
