@@ -6,7 +6,9 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] A license for the code: there is none yet, so nobody may reuse it. The bundled fonts, icons and dictionaries have their own.
+- [ ] Upload `design/org-avatar.png` as the picture of the wavelope-app organization, and `design/social-preview.png` under the repository's Settings → General → Social preview. GitHub has no API for either.
+- [ ] Move to Wavelope on this Mac, by the steps in [doc/rename.md](doc/rename.md), and check that the Waterway mailbox on Fastmail is renamed at the first launch.
+- [ ] Make the repository public when it's ready to be.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
@@ -76,6 +78,16 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Self's copy of the e2e kit may not have the `log_since` fix (a246070): `bin/vendor ~/projects/self`, then its suite.
 
 ## Done
+
+### 2026-12-25 — Waterway is Wavelope, under wavelope-app
+
+- [x] Renamed throughout, with the bundle ID `com.wavelope` from wavelope.com. [doc/rename.md](doc/rename.md) has what changed and the steps to move a Mac over.
+- [x] MIT license, in `LICENSE`, the crates and the app's copyright line.
+- [x] The README is short now, and what it had is in [doc/guide.md](doc/guide.md) and [doc/development.md](doc/development.md). `AGENTS.md` says how private information is kept out.
+- [x] `design/org-avatar.png` and `design/social-preview.png`, drawn by `script/make-icon`.
+- [x] The repository is `wavelope-app/wavelope`, private till the operator opens it, with `main` alone. The phase branches stayed behind.
+- Decisions: nothing local is carried over by the app, as there's one user, and the steps are few. On the server the old names are still read, and the records' mailbox is renamed only by a database that has records there: a new one would otherwise take over a mailbox it knows nothing of.
+- [x] Checks: 467 core tests and 167 of the app's; 22 live sync tests against the local Stalwart; 2,510 off screen, all 50 scenarios; VM core 248 (`e2e-vm/20261225-120925`), 0 failed. The VM's full tier wasn't run. The mailbox's rename is tested against a stand-in server, not yet on Fastmail.
 
 ### 2026-12-25 — History prepared for a public release
 
