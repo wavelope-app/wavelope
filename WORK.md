@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Phase 8.2 (`phase-8.2`) is built and tested: try it in the preview, then it's merged.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
@@ -86,7 +85,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: in the main window a click on the subject does nothing, as the mouse there brings the tabs back.
 - Decision: while finding in a thread, the find's field has the toolbar and the subject scrolls away with the page. With the search open, its field makes way for the subject as the tabs do, but not while it's typed in.
 - [x] Checks: 632 Rust tests; 2,504 off screen (`subject` is new); VM full 601, 0 failed.
-- [x] Found by the operator in the preview: on a message with nothing to scroll, the mouse wheel made the subject jump toward the toolbar and back. The wheel pushes the column's offset past its end, and it's only put back at layout, after the subject was drawn by it. The subject now goes by the offset no further than the page's end. Checks after it: 632 Rust tests; 2,510 off screen; VM core and window 279, 0 failed (full not run again).
+- [x] Found by the operator in the preview: on a message with nothing to scroll, the mouse wheel made the subject jump toward the toolbar and back. The wheel pushes the column's offset past its end, and it's only put back at layout, after the subject was drawn by it. The subject now goes by the offset no further than the page's end. Checks after it: 632 Rust tests; 2,510 off screen; VM full 601, 0 failed.
+- [x] Merged to `main` at the operator's word.
 
 ### 2026-12-23 — The installed app signed with a certificate
 
