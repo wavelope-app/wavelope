@@ -448,6 +448,8 @@ Initially we can just receive all email into a single inbox.
 
 We should also allow to select the sender when writing or replying to emails.
 
+Planned, not built: [doc/imap.md](doc/imap.md).
+
 ## Non-editable and styled forwards
 
 When forwarding a message in the editor it should not be editable, rather rendered in the same way as when receiving a forwarded message. Start with HTML mockup first.
