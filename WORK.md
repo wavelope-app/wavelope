@@ -78,6 +78,10 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-26 — The GitHub organization is wavelopecom
+
+- [x] The operator renamed the organization from `wavelope-app`, so the repository is `wavelopecom/wavelope`. The README's CI badge and the Mac's `origin` point there. The entries below keep the name of their day.
+
 ### 2026-12-25 — CI on GitHub
 
 - [x] `.github/workflows/ci.yml`: the unit tests, Clippy, the core's check and the UI off screen on macOS 26 on Intel, and formatting, workflows and scripts linted on Linux. Dependabot updates the actions monthly. The README has its badge.

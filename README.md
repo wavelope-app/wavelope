@@ -4,7 +4,7 @@
 
 # Wavelope
 
-[![CI](https://github.com/wavelope-app/wavelope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wavelope-app/wavelope/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/wavelopecom/wavelope/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wavelopecom/wavelope/actions/workflows/ci.yml?query=branch%3Amain)
 
 </div>
 
