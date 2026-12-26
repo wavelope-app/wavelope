@@ -454,3 +454,10 @@ Planned, not built: [doc/imap.md](doc/imap.md).
 
 When forwarding a message in the editor it should not be editable, rather rendered in the same way as when receiving a forwarded message. Start with HTML mockup first.
 
+## RSS integration into the News (and possibly rename News into Feed)
+
+TODO
+
+## Top menu badges/dots
+
+In a new branch, implement top menu dot notifications: Yellow (sort through based color) dot on next to Inbox (right side) if there is any unread email in Sort through. Red dot if there is any in Get back to. There can be multiple dots next to a top menu item. News item - this behaves differently. A blue dot if there is any new email I haven't read from the last time I opened that section for at least 3 seconds. Change the "Latest news" underline to blue.
